@@ -1,7 +1,8 @@
 import { Navigate, Outlet, isRouteErrorResponse, useLocation, useRouteError } from 'react-router';
-import { RefreshCw, SearchX, TriangleAlert } from 'lucide-react';
+import { CloudOff, RefreshCw, SearchX, TriangleAlert, WifiOff } from 'lucide-react';
 import { EmptyState } from './feedback.jsx';
 import { Button } from './Button.jsx';
+import { useOnlineStatus } from '../hooks/useOnlineStatus.js';
 
 /** Renders the child routes only for signed-in users; others go to the login page. */
 export function RequireAuth({ allowed, redirectTo = '/login' }) {
@@ -15,6 +16,32 @@ export function GuestOnly({ allowed, redirectTo = '/' }) {
   const location = useLocation();
   if (allowed) return <Outlet />;
   return <Navigate to={location.state?.from ?? redirectTo} replace />;
+}
+
+/**
+ * The app couldn't ask the server who is signed in (no internet, server down). Nobody is signed out
+ * for that: the session is still there, and the check runs again by itself when the connection is back.
+ */
+export function ReconnectScreen({ onRetry, retrying }) {
+  const online = useOnlineStatus();
+  return (
+    <div className="grid min-h-dvh place-items-center p-6">
+      <EmptyState
+        icon={online ? CloudOff : WifiOff}
+        title={online ? 'مش قادرين نوصل للسيرفر' : 'إنت مش متصل بالإنترنت'}
+        description={
+          online
+            ? 'حسابك زي ما هو — بنحاول تاني لوحدنا كل شوية، أو اضغط «جرب تاني».'
+            : 'حسابك زي ما هو — أول ما النت يرجع هنكمل من مكانك.'
+        }
+        action={
+          <Button icon={RefreshCw} loading={retrying} onClick={onRetry}>
+            جرب تاني
+          </Button>
+        }
+      />
+    </div>
+  );
 }
 
 export function RouteError() {

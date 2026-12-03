@@ -4,7 +4,10 @@ import { sessionExpired } from '../../app/actions';
 
 const { me, login, logout } = authApi.endpoints;
 
-/** status: 'checking' | 'authenticated' | 'guest' */
+/**
+ * status: 'checking' | 'authenticated' | 'guest'
+ *         | 'unreachable' (couldn't ask the API — no internet / server down; retried, nobody is signed out for that)
+ */
 const initialState = { user: null, status: 'checking' };
 
 const signOut = (state) => {
@@ -21,7 +24,9 @@ const authSlice = createSlice({
       .addCase(sessionExpired, signOut)
       .addMatcher(logout.matchFulfilled, signOut)
       .addMatcher(me.matchRejected, (state, action) => {
-        if (!action.meta.condition) signOut(state);
+        if (action.meta.condition) return; // skipped: already answered
+        if (action.payload?.status === 401) signOut(state);
+        else if (state.status !== 'authenticated') state.status = 'unreachable';
       })
       .addMatcher(isAnyOf(me.matchFulfilled, login.matchFulfilled), (state, { payload }) => {
         state.user = payload ?? null; // /auth/me answers null for visitors

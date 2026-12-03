@@ -5,10 +5,18 @@ import { hashPassword } from '../src/core/password.js';
 
 export const app = createApp();
 
-/** A browser-like client: keeps cookies and sends the CSRF header like the React apps do. */
-export function client() {
-  const agent = request.agent(app);
-  const send = (method) => (url) => agent[method](url).set('X-Requested-With', 'XMLHttpRequest');
+/**
+ * A browser-like client: keeps cookies and sends the CSRF header like the React apps do.
+ * `userAgent` acts as a given phone/laptop; `forwardedFor` as a given network (with an app that trusts a proxy).
+ */
+export function client({ userAgent, forwardedFor, target = app } = {}) {
+  const agent = request.agent(target);
+  const send = (method) => (url) => {
+    const req = agent[method](url).set('X-Requested-With', 'XMLHttpRequest');
+    if (userAgent) req.set('User-Agent', userAgent);
+    if (forwardedFor) req.set('X-Forwarded-For', forwardedFor);
+    return req;
+  };
   return { get: send('get'), post: send('post'), patch: send('patch'), put: send('put'), delete: send('delete'), agent };
 }
 

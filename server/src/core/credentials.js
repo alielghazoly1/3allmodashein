@@ -1,19 +1,29 @@
 import { ApiError } from './ApiError.js';
 import { burnPasswordCheck, hashPassword, verifyPassword } from './password.js';
-import { issueSession } from './session.js';
+import { revokeSessions, startSession } from './session.js';
+import { assertLoginAllowed, clearLoginFailures, recordLoginFailure } from './loginGuard.js';
 import { LOGIN_PROTECTION } from '../models/plugins/loginProtection.js';
 
 /**
- * Shared sign-in logic for customers and admins:
- * - same error for "unknown account" and "wrong password" (no account enumeration)
- * - constant-ish timing, brute-force lock, disabled accounts refused.
+ * Shared sign-in check for customers and admins:
+ * - password guessing stopped per account + network (loginGuard) and per account (lock)
+ * - same error for "unknown account" and "wrong password", with the same timing (no account enumeration)
+ * - disabled accounts refused.
+ *
+ *   const account = await verifyCredentials(req, { kind: 'customer', Model: Customer, filter: { phone }, identifier: phone, password, invalidMessage })
  */
-export async function verifyCredentials(Model, filter, password, invalidMessage) {
+export async function verifyCredentials(req, { kind, Model, filter, identifier, password, invalidMessage }) {
+  await assertLoginAllowed(kind, identifier, req);
+
   const account = await Model.findOne(filter).select('+passwordHash +failedLoginAttempts +lockUntil');
+  const rejectCredentials = async () => {
+    await recordLoginFailure(kind, identifier, req);
+    return ApiError.unauthorized(invalidMessage, 'INVALID_CREDENTIALS');
+  };
 
   if (!account) {
     await burnPasswordCheck(password);
-    throw ApiError.unauthorized(invalidMessage, 'INVALID_CREDENTIALS');
+    throw await rejectCredentials();
   }
   if (account.isLocked()) {
     throw ApiError.tooMany(
@@ -23,17 +33,17 @@ export async function verifyCredentials(Model, filter, password, invalidMessage)
   }
   if (!(await verifyPassword(account.passwordHash, password))) {
     await Model.recordFailedLogin(account._id);
-    throw ApiError.unauthorized(invalidMessage, 'INVALID_CREDENTIALS');
+    throw await rejectCredentials();
   }
   if (!account.isActive) throw ApiError.forbidden('الحساب ده موقوف — تواصل مع خدمة العملاء', 'ACCOUNT_DISABLED');
 
-  await Model.recordSuccessfulLogin(account._id);
+  await Promise.all([Model.recordSuccessfulLogin(account._id), clearLoginFailures(kind, identifier, req)]);
   return account;
 }
 
 /**
- * PATCH /password for the signed-in account. Other devices are signed out
- * (token version bump) while the current device gets a fresh session.
+ * PATCH /password for the signed-in account. Every other device is signed out,
+ * and this device continues with a brand-new session.
  */
 export function changePasswordHandler(kind, Model) {
   return async (req, res) => {
@@ -49,7 +59,8 @@ export function changePasswordHandler(kind, Model) {
     account.tokenVersion += 1;
     await account.save();
 
-    issueSession(res, kind, account);
+    await revokeSessions(kind, account._id);
+    await startSession(req, res, kind, account);
     res.json({ message: 'تم تغيير كلمة المرور' });
   };
 }

@@ -1,15 +1,41 @@
-import { Outlet } from 'react-router';
-import { ReceiptText, ShieldCheck, Truck } from 'lucide-react';
+import { Link, Outlet, useLocation } from 'react-router';
+import { LogIn, ReceiptText, ShieldCheck, Truck, UserPlus } from 'lucide-react';
 import { BRAND } from '@3allmoda/shared';
-import { BrandName, InstagramIcon, LogoMark, WhatsAppIcon } from '@3allmoda/ui';
+import { BrandName, Button, InstagramIcon, LogoMark, WhatsAppIcon } from '@3allmoda/ui';
 import { LOGO_URL } from '../../../config';
 
 const FEATURES = [
   { icon: ReceiptText, title: 'أكّد طلبك في دقيقة', text: 'ارفع صورة وصل الدفع ولينكات منتجاتك من موبايلك.' },
   { icon: Truck, title: 'تابع طلبك خطوة بخطوة', text: 'من تأكيد الدفع لحد ما يوصل باب بيتك.' },
   { icon: WhatsAppIcon, title: 'تواصل سريع على واتساب', text: 'لو احتجنا أي حاجة هنكلمك على رقمك.' },
-  { icon: ShieldCheck, title: 'بياناتك في أمان', text: 'كلمة المرور متشفرة وكل بياناتك محمية.' },
+  { icon: ShieldCheck, title: 'بياناتك في أمان', text: 'كلمة المرور متشفرة، ودخولك بيفضل محفوظ بأمان على موبايلك.' },
 ];
+
+/** The other auth page, always in the same corner (top-left in Arabic): sign up ⇄ log in. */
+const SWITCH = {
+  register: { to: '/login', hint: 'عندك حساب؟', label: 'تسجيل الدخول', icon: LogIn },
+  login: { to: '/register', hint: 'أول مرة معانا؟', label: 'حساب جديد', icon: UserPlus },
+};
+
+function AuthTopBar() {
+  const location = useLocation();
+  const other = location.pathname.endsWith('/login') ? SWITCH.login : SWITCH.register;
+
+  return (
+    <header className="flex items-center gap-3 px-5 pt-5 sm:px-8 sm:pt-6">
+      <Link to="/" className="flex items-center gap-2.5 lg:hidden" aria-label={BRAND.name}>
+        <LogoMark src={LOGO_URL} className="size-10 shadow-lift" />
+        <BrandName className="text-xl" />
+      </Link>
+      <div className="ms-auto flex items-center gap-2.5">
+        <span className="hidden text-sm text-ink-soft sm:inline">{other.hint}</span>
+        <Button as={Link} to={other.to} state={location.state} variant="secondary" size="sm" icon={other.icon}>
+          {other.label}
+        </Button>
+      </div>
+    </header>
+  );
+}
 
 export default function AuthLayout() {
   return (
@@ -63,12 +89,7 @@ export default function AuthLayout() {
 
       {/* Form side */}
       <main className="flex min-h-dvh flex-col bg-brand-glow">
-        <div className="flex justify-center pt-10 lg:hidden">
-          <div className="flex flex-col items-center gap-2">
-            <LogoMark src={LOGO_URL} className="size-16 shadow-lift" />
-            <BrandName className="text-2xl" />
-          </div>
-        </div>
+        <AuthTopBar />
         <div className="flex flex-1 items-center justify-center px-5 py-8 sm:py-12">
           <div className="w-full max-w-md animate-fade-up">
             <Outlet />

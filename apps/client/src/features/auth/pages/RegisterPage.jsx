@@ -1,6 +1,6 @@
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { User, UserPlus } from 'lucide-react';
@@ -18,6 +18,7 @@ import {
   useDocumentTitle,
 } from '@3allmoda/ui';
 import { useRegisterMutation } from '../authApi';
+import { StaySignedInNote } from '../components/StaySignedInNote';
 import { GuestHelp, WhatsAppSupportButton } from '../../support/components/ContactSupport';
 
 /** Same rules as the API + a confirmation field that only exists in the form. */
@@ -30,6 +31,7 @@ const registerFormSchema = registerSchema
 
 export default function RegisterPage() {
   useDocumentTitle('حساب جديد');
+  const location = useLocation();
   const [registerAccount, { error, isLoading }] = useRegisterMutation();
   const {
     register,
@@ -106,11 +108,12 @@ export default function RegisterPage() {
         <Button type="submit" size="lg" fullWidth loading={isLoading} icon={UserPlus}>
           إنشاء الحساب
         </Button>
+        <StaySignedInNote />
       </form>
 
       <p className="mt-6 text-center text-sm text-ink-soft">
         عندك حساب بالفعل؟{' '}
-        <Link to="/login" className="font-bold text-blush-700 hover:underline">
+        <Link to="/login" state={location.state} className="font-bold text-blush-700 hover:underline">
           سجّل دخول
         </Link>
       </p>

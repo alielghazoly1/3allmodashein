@@ -1,44 +1,54 @@
 import { rateLimit } from 'express-rate-limit';
 import { env } from '../config/env.js';
 import { ApiError } from '../core/ApiError.js';
+import { MongoStore } from '../services/rateLimitStore.js';
 
 const MINUTE = 60 * 1000;
 
-const limiter = ({ minutes, limit, message, ...options }) =>
+/**
+ * `name` also prefixes the limiter's counters in MongoDB (shared by every server instance —
+ * see services/rateLimitStore.js). `shared: false` keeps the counters in this instance's memory
+ * (only for the whole-API flood guard, which runs on every request).
+ * Logins are protected separately, per account and network: core/loginGuard.js.
+ */
+const limiter = (name, { minutes, limit, message, shared = true, ...options }) =>
   rateLimit({
     windowMs: minutes * MINUTE,
     limit,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
+    identifier: name,
     skip: () => env.isTest,
     handler: (_req, _res, next) => next(ApiError.tooMany(message)),
+    ...(shared && { store: new MongoStore(`${name}:`) }),
     ...options,
   });
 
-/** Whole API, per IP. */
-export const apiLimiter = limiter({
+/** Whole API, per IP — a flood guard. Generous: many customers can share one mobile-network IP. */
+export const apiLimiter = limiter('api', {
   minutes: 15,
-  limit: 1000,
+  limit: 3000,
+  shared: false,
   message: 'طلبات كتير جداً، حاول تاني بعد شوية',
 });
 
-/** Login attempts, per IP (only failed attempts count). */
-export const loginLimiter = limiter({
-  minutes: 15,
-  limit: 10,
-  skipSuccessfulRequests: true,
-  message: 'محاولات دخول كتير، استنى ربع ساعة وحاول تاني',
+/** New accounts, per network. */
+export const registerLimiter = limiter('register', {
+  minutes: 60,
+  limit: 20,
+  message: 'اتعمل حسابات كتير من نفس الشبكة — استنى ساعة وجرب تاني، أو كلّم خدمة العملاء',
 });
 
-/** New accounts, per IP. */
-export const registerLimiter = limiter({
+/** Password changes, per signed-in account (each one checks the current password). */
+export const passwordChangeLimiter = limiter('password', {
   minutes: 60,
   limit: 10,
-  message: 'تم إنشاء حسابات كتير من نفس الجهاز، حاول بعد ساعة',
+  keyGenerator: (req) => `${req.customer ? 'customer' : 'admin'}:${(req.customer ?? req.admin)._id}`,
+  message: 'محاولات كتير لتغيير كلمة المرور — استنى ساعة وجرب تاني',
 });
 
 /** Uploads, per signed-in customer (generous: customers may place many orders at once). */
-export const customerUploadLimiter = limiter({
+export const customerUploadLimiter = limiter('upload', {
   minutes: 60,
   limit: 60,
   keyGenerator: (req) => `customer:${req.customer._id}`,
@@ -46,7 +56,7 @@ export const customerUploadLimiter = limiter({
 });
 
 /** Support messages, per signed-in customer. */
-export const supportLimiter = limiter({
+export const supportLimiter = limiter('support', {
   minutes: 15,
   limit: 30,
   keyGenerator: (req) => `support:${req.customer._id}`,

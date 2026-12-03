@@ -3,6 +3,7 @@ import { Customer } from '../../../models/Customer.js';
 import { Order } from '../../../models/Order.js';
 import { ApiError } from '../../../core/ApiError.js';
 import { hashPassword } from '../../../core/password.js';
+import { revokeSessions } from '../../../core/session.js';
 import { cursorPage, cursorQuery, cursorResponse, searchQuery } from '../../../core/http.js';
 import { customerSearchFilter } from '../../../services/search.js';
 import { logActivity, recentActivity, toActivityFor } from '../../../services/activity.js';
@@ -59,6 +60,7 @@ export async function updateCustomer(req, res) {
 
   const customer = await Customer.findByIdAndUpdate(req.validated.params.id, update, { returnDocument: 'after' }).lean();
   if (!customer) throw notFound();
+  if (!isActive) await revokeSessions('customer', customer._id);
 
   await logActivity(req.admin, isActive ? ACTIVITY.CUSTOMER_ENABLED : ACTIVITY.CUSTOMER_DISABLED, { customer });
   res.json({ customer: toAdminCustomer(customer) });
@@ -74,6 +76,7 @@ export async function resetCustomerPassword(req, res) {
     $inc: { tokenVersion: 1 },
   }).lean();
   if (!customer) throw notFound();
+  await revokeSessions('customer', customer._id); // signed out everywhere — they sign in with the new password
 
   await logActivity(req.admin, ACTIVITY.CUSTOMER_PASSWORD_RESET, { customer });
   res.json({ temporaryPassword });

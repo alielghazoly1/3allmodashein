@@ -1,33 +1,23 @@
 import { ApiError } from '../core/ApiError.js';
-import { SESSION, clearSession, readSessionToken } from '../core/session.js';
-import { Customer } from '../models/Customer.js';
-import { Admin } from '../models/Admin.js';
-
-const MODELS = { customer: Customer, admin: Admin };
+import { resolveSession } from '../core/session.js';
 
 /**
- * Reads the session cookie, verifies the signature and re-checks the account in
- * the database on every request — so a disabled account or a changed password
- * takes effect immediately.
+ * Reads the session cookie and loads the session and its account from the database on every
+ * request — so logging out, a disabled account or a changed password takes effect immediately.
+ * Sets req.customer / req.admin and req.authSession (the device's session).
  */
 const authenticate =
   (kind, { optional = false } = {}) =>
   async (req, res, next) => {
-    const token = req.cookies?.[SESSION[kind].cookie];
-    const payload = token ? readSessionToken(kind, token) : null;
-    const account = payload ? await MODELS[kind].findById(payload.sub) : null;
-    const valid = account?.isActive && account.tokenVersion === payload.tv;
+    const { account, expired } = await resolveSession(req, res, kind);
 
-    if (!valid) {
-      if (token) clearSession(res, kind);
-      if (!optional) {
-        throw token
-          ? ApiError.unauthorized('انتهت الجلسة، سجّل دخول تاني', 'SESSION_EXPIRED')
-          : ApiError.unauthorized(undefined, 'UNAUTHENTICATED');
-      }
+    if (!account && !optional) {
+      throw expired
+        ? ApiError.unauthorized('انتهت الجلسة، سجّل دخول تاني', 'SESSION_EXPIRED')
+        : ApiError.unauthorized(undefined, 'UNAUTHENTICATED');
     }
 
-    req[kind] = valid ? account : null;
+    req[kind] = account ?? null;
     next();
   };
 

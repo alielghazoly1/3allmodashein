@@ -17,9 +17,10 @@ export { RemoteImage, ProgressRing, UploadOverlay, UploadProgressBar } from './c
 export { AudioPlayer } from './components/AudioPlayer.jsx';
 export { LinkList } from './components/LinkList.jsx';
 export { ChangePasswordCard } from './components/ChangePasswordCard.jsx';
+export { SessionsCard } from './components/SessionsCard.jsx';
 export { SupportStatusBadge, MessageThread, MessageComposer } from './components/support.jsx';
 export { PageHeader, Pagination, LoadMore, FilterTabs, SearchInput } from './components/navigation.jsx';
-export { RequireAuth, GuestOnly, RouteError } from './components/routing.jsx';
+export { RequireAuth, GuestOnly, RouteError, ReconnectScreen } from './components/routing.jsx';
 
 // Hooks
 export { useDisclosure } from './hooks/useDisclosure.js';

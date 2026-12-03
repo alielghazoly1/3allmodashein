@@ -12,7 +12,7 @@ export const api = createApi({
     baseUrl: import.meta.env.VITE_API_URL || '/api',
     onUnauthorized: ({ dispatch }) => dispatch(sessionExpired()),
   }),
-  tagTypes: ['Order', 'Ticket'],
+  tagTypes: ['Order', 'Ticket', 'Session'],
   refetchOnFocus: true,
   refetchOnReconnect: true,
   endpoints: () => ({}),

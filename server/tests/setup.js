@@ -6,6 +6,8 @@ import '../src/models/Order.js';
 import '../src/models/SupportTicket.js';
 import '../src/models/Settings.js';
 import '../src/models/Activity.js';
+import '../src/models/Session.js';
+import '../src/models/RateLimitCounter.js';
 import { clearSettingsCache } from '../src/services/settings.js';
 
 /* Cloudinary is replaced by an in-memory fake — tests never touch the network. */

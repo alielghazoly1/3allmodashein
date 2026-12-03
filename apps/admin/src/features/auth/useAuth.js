@@ -11,11 +11,15 @@ export function useAuth() {
   return { user, status, isAuthenticated: status === 'authenticated' };
 }
 
-/** Runs once when the dashboard opens: is the admin session cookie still valid? */
+/**
+ * When the dashboard opens: is the admin session cookie still valid?
+ * Without an answer (offline / server down) it keeps asking — every 15 s and as soon as the connection is back.
+ */
 export function useSessionCheck() {
   const { status } = useSelector(selectAuth);
-  useMeQuery(undefined, { skip: status !== 'checking' });
-  return status;
+  const waiting = status === 'checking' || status === 'unreachable';
+  const { refetch, isFetching } = useMeQuery(undefined, { skip: !waiting, pollingInterval: status === 'unreachable' ? 15_000 : 0 });
+  return { status, retry: refetch, isRetrying: isFetching };
 }
 
 /**

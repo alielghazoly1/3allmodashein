@@ -80,6 +80,58 @@ async function openOrderFromSearch(page, code) {
   await expect(page.getByRole('heading', { name: 'الخطوة الجاية' })).toBeVisible();
 }
 
+test('a new visitor lands on sign-up, and the phone stays signed in after reopening the browser', async ({ browser }) => {
+  const errors = [];
+  const context = await newContext(browser, PHONE);
+  const page = await context.newPage();
+  watchForCrashes(page, errors);
+
+  // 1) First visit → «اعمل حسابك», with «تسجيل الدخول» in the top-left corner
+  await page.goto(CLIENT);
+  await expect(page).toHaveURL(/\/register$/);
+  await expect(page.getByRole('heading', { name: 'اعمل حسابك' })).toBeVisible();
+  const loginButton = page.locator('header').getByRole('link', { name: 'تسجيل الدخول' });
+  await expect(loginButton).toBeVisible();
+  const box = await loginButton.boundingBox();
+  expect(box.x + box.width).toBeLessThan(PHONE.viewport.width / 2);
+  expect(box.y).toBeLessThan(80);
+
+  await page.fill('#name', 'ياسمين خالد');
+  await page.fill('#phone', '01598765432');
+  await page.fill('#password', 'Mona2026!');
+  await page.fill('#confirmPassword', 'Mona2026!');
+  await page.getByRole('button', { name: 'إنشاء الحساب' }).click();
+  await expect(page).toHaveURL(/\/orders$/);
+
+  // 2) The session: an httpOnly cookie (page scripts can't read it) kept for a year
+  const session = (await context.cookies()).find((cookie) => cookie.name === 'session');
+  expect(session).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/' });
+  expect(session.expires * 1000).toBeGreaterThan(Date.now() + 360 * 24 * 60 * 60 * 1000);
+  expect(await page.evaluate(() => document.cookie)).not.toContain('session=');
+
+  // 3) The browser is closed and opened again later → still signed in
+  const saved = await context.storageState();
+  await context.close();
+  const reopened = await (await newContext(browser, { ...PHONE, storageState: saved })).newPage();
+  watchForCrashes(reopened, errors);
+  await reopened.goto(CLIENT);
+  await expect(reopened).toHaveURL(/\/orders$/);
+
+  // 4) «حسابي» lists this phone
+  await reopened.goto(`${CLIENT}/account`);
+  await expect(reopened.getByRole('heading', { name: 'الأجهزة المسجّل منها' })).toBeVisible();
+  await expect(reopened.getByText('الجهاز ده', { exact: true })).toBeVisible();
+
+  // 5) After logging out, this phone sees «تسجيل الدخول» first (it already has an account)
+  await reopened.getByRole('button', { name: 'تسجيل الخروج', exact: true }).click();
+  await expect(reopened).toHaveURL(/\/login$/);
+  await reopened.goto(CLIENT);
+  await expect(reopened).toHaveURL(/\/login$/);
+  await expect(reopened.locator('header').getByRole('link', { name: 'حساب جديد' })).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
 test('a customer confirms an order and follows it until delivery', async ({ browser }) => {
   const errors = [];
 

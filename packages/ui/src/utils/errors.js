@@ -5,6 +5,7 @@ const TITLES = {
   VALIDATION_ERROR: 'راجع البيانات',
   INVALID_CREDENTIALS: 'بيانات الدخول غلط',
   ACCOUNT_LOCKED: 'الدخول متوقف مؤقتاً',
+  TOO_MANY_ATTEMPTS: 'محاولات غلط كتير',
   ACCOUNT_DISABLED: 'الحساب موقوف',
   SESSION_EXPIRED: 'الجلسة انتهت',
   RATE_LIMITED: 'استنى شوية',
@@ -28,7 +29,7 @@ const TITLES = {
 };
 
 /** Codes where talking to a human is the real solution. */
-const SUPPORT_CODES = new Set(['ACCOUNT_DISABLED', 'ACCOUNT_LOCKED', 'PENDING_LIMIT', 'UPLOAD_MISCONFIGURED', 'UPLOAD_DISABLED']);
+const SUPPORT_CODES = new Set(['ACCOUNT_DISABLED', 'ACCOUNT_LOCKED', 'TOO_MANY_ATTEMPTS', 'PENDING_LIMIT', 'UPLOAD_MISCONFIGURED', 'UPLOAD_DISABLED']);
 
 /**
  * Turns ANY failure into something a customer understands:

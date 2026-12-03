@@ -1,16 +1,18 @@
 import { Suspense } from 'react';
 import { Outlet, ScrollRestoration } from 'react-router';
-import { OfflineBanner, PageLoader } from '@3allmoda/ui';
+import { OfflineBanner, PageLoader, ReconnectScreen } from '@3allmoda/ui';
 import { useSessionCheck } from '../../features/auth/useAuth';
 
 export default function RootLayout() {
-  const status = useSessionCheck();
+  const { status, retry, isRetrying } = useSessionCheck();
 
   return (
     <>
       <OfflineBanner />
       {status === 'checking' ? (
         <PageLoader />
+      ) : status === 'unreachable' ? (
+        <ReconnectScreen onRetry={retry} retrying={isRetrying} />
       ) : (
         <>
           <ScrollRestoration />

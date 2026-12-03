@@ -32,15 +32,23 @@ const schema = z
 
     CORS_ORIGINS: list.default(['http://localhost:5173', 'http://localhost:5174']),
 
+    /** Server-side keys for the session tokens (customers / team). Changing one signs everybody of that kind out. */
     JWT_CUSTOMER_SECRET: z.string({ error: 'is required — run "npm run setup"' }).min(32, 'must be at least 32 characters'),
     JWT_ADMIN_SECRET: z.string({ error: 'is required — run "npm run setup"' }).min(32, 'must be at least 32 characters'),
-    CUSTOMER_SESSION_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+    /** Customers stay signed in: each day they use the site, their session moves this many days forward (browsers allow up to 400). */
+    CUSTOMER_SESSION_DAYS: z.coerce.number().int().min(1).max(400).default(365),
+    /** Team sessions end this many hours after login. */
     ADMIN_SESSION_HOURS: z.coerce.number().int().min(1).max(72).default(12),
 
     COOKIE_SECURE: bool.optional(),
     COOKIE_SAMESITE: z.enum(['strict', 'lax', 'none']).default('lax'),
     COOKIE_DOMAIN: z.string().optional(),
-    TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+    /** Proxies in front of the API (Vercel = 1) — needed to see each visitor's real IP for the rate limits. */
+    TRUST_PROXY: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .default(process.env.VERCEL ? 1 : 0),
 
     CLOUDINARY_URL: z
       .string()
@@ -110,6 +118,10 @@ export const env = Object.freeze({
   ...data,
   isProd: data.NODE_ENV === 'production',
   isTest: data.NODE_ENV === 'test',
+  /** Running on Vercel — its edge sets trustworthy visitor headers (IP, city, country). */
+  isVercel: Boolean(process.env.VERCEL),
+  /** Session cookies only travel over HTTPS (on by default in production). */
+  cookieSecure: data.COOKIE_SECURE ?? data.NODE_ENV === 'production',
   cloudinaryEnabled: Boolean(data.CLOUDINARY_CLOUD_NAME && data.CLOUDINARY_API_KEY && data.CLOUDINARY_API_SECRET),
   cloudinaryHint,
 });

@@ -1,9 +1,10 @@
 /**
- * Brute-force protection shared by customers and admins:
- * after 5 wrong passwords the account is locked for 15 minutes.
+ * Account-wide brute-force protection shared by customers and admins:
+ * after 10 wrong passwords in a row — from any networks — the account is locked for 15 minutes.
+ * (One network is already stopped after 5 wrong tries on the account: core/loginGuard.js.)
  * Counters are updated atomically, so parallel attempts cannot bypass the limit.
  */
-export const LOGIN_PROTECTION = Object.freeze({ maxAttempts: 5, lockMinutes: 15 });
+export const LOGIN_PROTECTION = Object.freeze({ maxAttempts: 10, lockMinutes: 15 });
 
 export function loginProtection(schema) {
   schema.add({

@@ -1,15 +1,17 @@
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { toast } from 'sonner';
 import { LogIn } from 'lucide-react';
 import { BRAND, loginSchema } from '@3allmoda/shared';
 import { Button, ErrorAlert, Field, PasswordInput, PhoneInput, applyServerErrors, useDocumentTitle } from '@3allmoda/ui';
 import { useLoginMutation } from '../authApi';
+import { StaySignedInNote } from '../components/StaySignedInNote';
 import { GuestHelp, WhatsAppSupportButton } from '../../support/components/ContactSupport';
 
 export default function LoginPage() {
   useDocumentTitle('تسجيل الدخول');
+  const location = useLocation();
   const [login, { error, isLoading }] = useLoginMutation();
   const {
     register,
@@ -60,11 +62,12 @@ export default function LoginPage() {
         <Button type="submit" size="lg" fullWidth loading={isLoading} icon={LogIn}>
           تسجيل الدخول
         </Button>
+        <StaySignedInNote />
       </form>
 
       <p className="mt-6 text-center text-sm text-ink-soft">
         معندكش حساب؟{' '}
-        <Link to="/register" className="font-bold text-blush-700 hover:underline">
+        <Link to="/register" state={location.state} className="font-bold text-blush-700 hover:underline">
           اعمل حساب جديد
         </Link>
       </p>

@@ -4,6 +4,7 @@ import { GuestOnly, RequireAuth, RouteError } from '@3allmoda/ui';
 import RootLayout from './components/layout/RootLayout';
 import AppLayout from './components/layout/AppLayout';
 import { useAuth } from './features/auth/useAuth';
+import { guestLandingPath } from './features/auth/returningVisitor';
 
 // Pages are split into their own chunks and loaded on demand.
 const AuthLayout = lazy(() => import('./features/auth/components/AuthLayout'));
@@ -18,9 +19,10 @@ const NewTicketPage = lazy(() => import('./features/support/pages/NewTicketPage'
 const TicketPage = lazy(() => import('./features/support/pages/TicketPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
+/** Signed-out visitors land on «اعمل حسابك» — or on «تسجيل الدخول» if this device had an account before. */
 function PrivateRoutes() {
   const { isAuthenticated } = useAuth();
-  return <RequireAuth allowed={isAuthenticated} redirectTo="/login" />;
+  return <RequireAuth allowed={isAuthenticated} redirectTo={guestLandingPath()} />;
 }
 
 function PublicRoutes() {

@@ -1,10 +1,12 @@
 import { Customer } from '../../models/Customer.js';
 import { ApiError } from '../../core/ApiError.js';
 import { hashPassword } from '../../core/password.js';
-import { clearSession, issueSession } from '../../core/session.js';
+import { endSession, startSession } from '../../core/session.js';
 import { changePasswordHandler, verifyCredentials } from '../../core/credentials.js';
+import { sessionHandlers } from '../../core/sessionHandlers.js';
 import { toCustomerUser } from '../../serializers/user.serializer.js';
 
+/** New account → signed in right away on this device. */
 export async function register(req, res) {
   const { name, phone, password } = req.validated.body;
 
@@ -14,19 +16,27 @@ export async function register(req, res) {
   }
 
   const customer = await Customer.create({ name, phone, passwordHash: await hashPassword(password) });
-  issueSession(res, 'customer', customer);
+  await startSession(req, res, 'customer', customer);
   res.status(201).json({ user: toCustomerUser(customer) });
 }
 
 export async function login(req, res) {
   const { phone, password } = req.validated.body;
-  const customer = await verifyCredentials(Customer, { phone }, password, 'رقم الموبايل أو كلمة المرور غير صحيحة');
-  issueSession(res, 'customer', customer);
+  const customer = await verifyCredentials(req, {
+    kind: 'customer',
+    Model: Customer,
+    filter: { phone },
+    identifier: phone,
+    password,
+    invalidMessage: 'رقم الموبايل أو كلمة المرور غير صحيحة',
+  });
+  await startSession(req, res, 'customer', customer);
   res.json({ user: toCustomerUser(customer) });
 }
 
-export function logout(_req, res) {
-  clearSession(res, 'customer');
+/** Ends this device's session on the server too — a copied cookie is useless afterwards. */
+export async function logout(req, res) {
+  await endSession(req, res, 'customer');
   res.json({ message: 'تم تسجيل الخروج' });
 }
 
@@ -36,3 +46,4 @@ export function me(req, res) {
 }
 
 export const changePassword = changePasswordHandler('customer', Customer);
+export const sessions = sessionHandlers('customer');

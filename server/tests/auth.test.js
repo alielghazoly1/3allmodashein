@@ -13,7 +13,7 @@ describe('customer authentication', () => {
     expect(JSON.stringify(res.body)).not.toMatch(/password/i);
 
     const cookie = res.headers['set-cookie'].join(';');
-    expect(cookie).toMatch(/sid=/);
+    expect(cookie).toMatch(/(^|;)\s*session=/);
     expect(cookie).toMatch(/HttpOnly/i);
 
     const stored = await Customer.findOne({ phone: '+201012345678' }).select('+passwordHash').lean();
@@ -61,13 +61,14 @@ describe('customer authentication', () => {
     expect(wrong.body.message).toBe(unknown.body.message);
   });
 
-  it('locks the account after 5 wrong passwords', async () => {
+  it('stops password guessing after 5 wrong passwords from the same network', async () => {
     await registerCustomer(client());
     for (let i = 0; i < 5; i += 1) {
       await client().post('/api/auth/login').send({ phone: '01012345678', password: `wrong-pass${i}` });
     }
     const res = await client().post('/api/auth/login').send({ phone: '01012345678', password: 'secret123' });
     expect(res.status).toBe(429);
+    expect(res.body.code).toBe('TOO_MANY_ATTEMPTS');
   });
 
   it('logs in and out', async () => {

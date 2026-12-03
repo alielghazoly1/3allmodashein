@@ -2,6 +2,7 @@ import { ACTIVITY, ROLES } from '@3allmoda/shared';
 import { Admin } from '../../../models/Admin.js';
 import { ApiError } from '../../../core/ApiError.js';
 import { hashPassword } from '../../../core/password.js';
+import { revokeSessions } from '../../../core/session.js';
 import { logActivity } from '../../../services/activity.js';
 import { toAdminUser } from '../../../serializers/user.serializer.js';
 import { teamWorkload } from './team.stats.js';
@@ -50,9 +51,11 @@ export async function updateMember(req, res) {
   if (roles !== undefined) target.roles = roles;
   if (isActive !== undefined) target.isActive = isActive;
   if (password !== undefined) target.passwordHash = await hashPassword(password);
-  if (password !== undefined || isActive === false) target.tokenVersion += 1; // sign them out everywhere
+  const signOutEverywhere = password !== undefined || isActive === false;
+  if (signOutEverywhere) target.tokenVersion += 1;
 
   await target.save();
+  if (signOutEverywhere) await revokeSessions('admin', target._id);
 
   if (isActive !== undefined && isActive !== wasActive) {
     await logActivity(req.admin, isActive ? ACTIVITY.MEMBER_ENABLED : ACTIVITY.MEMBER_DISABLED, { member: target });

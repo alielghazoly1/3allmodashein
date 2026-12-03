@@ -1,14 +1,29 @@
 import { LogOut, UserRound } from 'lucide-react';
 import { ROLE_META, formatDateTime } from '@3allmoda/shared';
-import { Avatar, Button, Card, CardBody, CardHeader, ChangePasswordCard, InfoRow, Ltr, PageHeader, useDocumentTitle } from '@3allmoda/ui';
+import {
+  Avatar,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  ChangePasswordCard,
+  InfoRow,
+  Ltr,
+  PageHeader,
+  SessionsCard,
+  useDocumentTitle,
+} from '@3allmoda/ui';
 import { useAuth, useLogout } from '../auth/useAuth';
-import { useChangePasswordMutation } from '../auth/authApi';
+import { useChangePasswordMutation, useGetSessionsQuery, useRevokeOtherSessionsMutation, useRevokeSessionMutation } from '../auth/authApi';
 
 export default function AccountPage() {
   useDocumentTitle('حسابي');
   const { user } = useAuth();
   const { logout, isLoggingOut } = useLogout();
   const [changePassword] = useChangePasswordMutation();
+  const sessions = useGetSessionsQuery();
+  const [revokeSession] = useRevokeSessionMutation();
+  const [revokeOtherSessions] = useRevokeOtherSessionsMutation();
 
   return (
     <>
@@ -36,7 +51,17 @@ export default function AccountPage() {
           </CardBody>
         </Card>
 
-        <ChangePasswordCard onSubmit={(values) => changePassword(values).unwrap()} />
+        <div className="space-y-5">
+          <SessionsCard
+            sessions={sessions.data}
+            isLoading={sessions.isLoading}
+            error={sessions.error}
+            onRetry={sessions.refetch}
+            onRevoke={(id) => revokeSession(id).unwrap()}
+            onRevokeOthers={() => revokeOtherSessions().unwrap()}
+          />
+          <ChangePasswordCard onSubmit={(values) => changePassword(values).unwrap()} />
+        </div>
       </div>
     </>
   );
