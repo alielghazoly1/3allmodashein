@@ -1,0 +1,76 @@
+export const BRAND = Object.freeze({
+  name: '3allmodashein',
+  tagline: 'تابع طلبك خطوة بخطوة',
+  instagram: 'https://www.instagram.com/3allmodashein/',
+});
+
+export const UPLOAD_LIMITS = Object.freeze({
+  /** Max size the server accepts (after the browser has compressed the photo). */
+  maxImageSizeMB: 8,
+  maxImageBytes: 8 * 1024 * 1024,
+  /** Phones take huge photos — the picker accepts up to this and compresses before uploading. */
+  maxPickSizeMB: 30,
+  maxPickBytes: 30 * 1024 * 1024,
+  /** Stored images never exceed this many pixels on their longest side (small Cloudinary storage). */
+  maxStoredDimension: 1600,
+  allowedImageMimeTypes: Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/avif']),
+  maxSortingPhotos: 10,
+  /** Voice notes */
+  maxAudioSizeMB: 6,
+  maxAudioBytes: 6 * 1024 * 1024,
+  maxVoiceSeconds: 120,
+  allowedAudioMimeTypes: Object.freeze([
+    'audio/webm',
+    'video/webm',
+    'audio/ogg',
+    'audio/opus',
+    'audio/mp4',
+    'video/mp4',
+    'audio/x-m4a',
+    'audio/aac',
+    'audio/mpeg',
+    'audio/wav',
+    'audio/vnd.wave',
+  ]),
+});
+
+export const ORDER_LIMITS = Object.freeze({
+  maxLinks: 30,
+  /** A bag link split by the payment reviewer into the products inside it. */
+  maxSplitProducts: 100,
+  maxSplitQty: 99,
+  maxSplitNoteLength: 120,
+  maxNoteLength: 500,
+  /** Anti-spam only — customers can have many orders under review at the same time. */
+  maxPendingPerCustomer: 20,
+});
+
+export const SUPPORT_LIMITS = Object.freeze({
+  maxMessageLength: 2000,
+  maxOpenTicketsPerCustomer: 10,
+  maxImagesPerMessage: 4,
+  maxAutoReplyLength: 500,
+  maxWaveformBars: 64,
+});
+
+export const PASSWORD_RULES = Object.freeze({ min: 8, max: 128 });
+
+export const PAGINATION = Object.freeze({ defaultLimit: 20, maxLimit: 100 });
+
+/** Order codes look like 3M-K7Q2M9 (no 0/O/1/I to avoid confusion when read over the phone). */
+export const ORDER_CODE = Object.freeze({
+  prefix: '3M-',
+  alphabet: '23456789ABCDEFGHJKLMNPQRSTUVWXYZ',
+  length: 6,
+});
+
+/** "3m-k7q2m9", "#K7Q2M9", "k7q2m9" → "3M-K7Q2M9" (or null). */
+export function normalizeOrderCode(value) {
+  const raw = String(value ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/^#/, '')
+    .replace(/^3M-?/, '');
+  const pattern = new RegExp(`^[${ORDER_CODE.alphabet}]{${ORDER_CODE.length}}$`);
+  return pattern.test(raw) ? `${ORDER_CODE.prefix}${raw}` : null;
+}

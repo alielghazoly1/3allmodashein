@@ -1,0 +1,22 @@
+# Never upload secrets — production values are set in the Vercel dashboard (Settings → Environment Variables)
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Rebuilt on Vercel
+node_modules
+**/node_modules
+dist
+**/dist
+
+# Local only
+server/.data
+e2e
+coverage
+*.log
+.claude
+.vscode
+.idea

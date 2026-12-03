@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ACTIVITY_GROUPS,
+  ACTIVITY_LIST,
+  ACTIVITY_META,
+  activitiesOfGroup,
+  describeSheinLink,
+  settingsSchema,
+  splitLinkSchema,
+  ticketReplySchema,
+  ORDER_FLOW,
+  ROLE_LIST,
+  availableTransitions,
+  createOrderSchema,
+  createTicketSchema,
+  extractLinks,
+  normalizeEgyptianPhone,
+  normalizeOrderCode,
+  normalizeProductLink,
+  parseAmount,
+  passwordScore,
+  permissionsForRoles,
+  registerSchema,
+  sanitizeText,
+  transitionPermission,
+  verifyPaymentSchema,
+  formatPhone,
+  whatsappLink,
+} from '../src/index.js';
+
+describe('Egyptian phone numbers', () => {
+  it.each([
+    ['01012345678', '+201012345678'],
+    ['1012345678', '+201012345678'],
+    ['+201012345678', '+201012345678'],
+    ['00201012345678', '+201012345678'],
+    ['+20 01012345678', '+201012345678'],
+    ['٠١٠١٢٣٤٥٦٧٨', '+201012345678'],
+    ['۰۱۱۲۳۴۵۶۷۸۹', '+201123456789'],
+    ['012-3456-7890', '+201234567890'],
+    ['015 1234 5678', '+201512345678'],
+  ])('%s → %s', (input, expected) => {
+    expect(normalizeEgyptianPhone(input)).toBe(expected);
+  });
+
+  it.each(['01312345678', '0101234567', '010123456789', '2012345678', 'abc', '', null])('rejects %s', (input) => {
+    expect(normalizeEgyptianPhone(input)).toBeNull();
+  });
+
+  it('formats for people and for WhatsApp', () => {
+    expect(formatPhone('+201012345678')).toBe('010 1234 5678');
+    expect(whatsappLink('+201012345678', 'أهلاً')).toBe('https://wa.me/201012345678?text=%D8%A3%D9%87%D9%84%D8%A7%D9%8B');
+  });
+});
+
+describe('SHEIN links', () => {
+  it.each([
+    ['https://ar.shein.com/Dress-p-1.html', 'https://ar.shein.com/Dress-p-1.html'],
+    ['ar.shein.com/abc', 'https://ar.shein.com/abc'],
+    ['http://m.shein.co.uk/x', 'https://m.shein.co.uk/x'],
+    ['https://onelink.shein.com/14/abc', 'https://onelink.shein.com/14/abc'],
+    ['https://api-shein.shein.com/h5/sharejump/appsharejump?lan=ar', 'https://api-shein.shein.com/h5/sharejump/appsharejump?lan=ar'],
+  ])('accepts %s', (input, expected) => {
+    expect(normalizeProductLink(input)).toBe(expected);
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,<script>',
+    'https://evilshein.com/x',
+    'https://shein.com.evil.io/x',
+    'https://shein.evil.com',
+    'https://user:pass@shein.com/',
+    'https://shein.com:8443/x',
+    'https://shein.com/<script>',
+    'https://xn--shin-ma.com',
+    '//evil.com',
+    'https://amazon.eg/x',
+  ])('rejects %s', (input) => {
+    expect(normalizeProductLink(input)).toBeNull();
+  });
+
+  it('extracts links from a pasted share message', () => {
+    expect(extractLinks('شوفي ده https://ar.shein.com/a-p-1.html و https://onelink.shein.com/x?y=1 حلو')).toEqual([
+      'https://ar.shein.com/a-p-1.html',
+      'https://onelink.shein.com/x?y=1',
+    ]);
+  });
+});
+
+describe('text and numbers typed by people', () => {
+  it('strips HTML, invisible characters and extra spaces', () => {
+    const zeroWidth = String.fromCodePoint(0x200b);
+    const rtlOverride = String.fromCodePoint(0x202e);
+    expect(sanitizeText(`  <b>مقاس</b>${zeroWidth} M${rtlOverride}  \n\n\n\n تمام `)).toBe('مقاس M\n\nتمام');
+    expect(sanitizeText('السعر < 500 جنيه')).toBe('السعر < 500 جنيه');
+  });
+
+  it.each([
+    ['2500', 2500],
+    ['2,500.75', 2500.75],
+    ['٢٬٥٠٠', 2500],
+    ['١٢٥٠٫٥', 1250.5],
+    ['', undefined],
+  ])('reads the amount %s', (input, expected) => {
+    expect(parseAmount(input)).toBe(expected);
+  });
+
+  it('rates password strength', () => {
+    expect(passwordScore('')).toBe(0);
+    expect(passwordScore('abc12345')).toBeLessThan(passwordScore('Abc12345!xyz'));
+  });
+
+  it('understands order codes however they are typed', () => {
+    expect(normalizeOrderCode('#3m-k7q2m9')).toBe('3M-K7Q2M9');
+    expect(normalizeOrderCode('k7q2m9')).toBe('3M-K7Q2M9');
+    expect(normalizeOrderCode('3M-K7Q2M0')).toBeNull(); // 0 is never used in codes
+  });
+});
+
+describe('validation schemas', () => {
+  it('registration normalizes and refuses unknown fields', () => {
+    expect(registerSchema.parse({ name: ' منى   أحمد ', phone: '٠١٠١٢٣٤٥٦٧٨', password: 'mona2026' })).toEqual({
+      name: 'منى أحمد',
+      phone: '+201012345678',
+      password: 'mona2026',
+    });
+    expect(registerSchema.safeParse({ name: 'منى', phone: '01012345678', password: 'mona2026', role: 'owner' }).success).toBe(false);
+    expect(registerSchema.safeParse({ name: 'منى', phone: { $gt: '' }, password: 'mona2026' }).success).toBe(false);
+  });
+
+  it('orders: links arrive as JSON, are cleaned and de-duplicated', () => {
+    const parsed = createOrderSchema.parse({ links: JSON.stringify(['ar.shein.com/a', 'https://ar.shein.com/a']), note: '<i>hi</i>' });
+    expect(parsed).toEqual({ links: ['https://ar.shein.com/a'], note: 'hi' });
+    expect(createOrderSchema.safeParse({ links: '[]' }).success).toBe(false);
+    expect(createOrderSchema.safeParse({ links: 'not json' }).success).toBe(false);
+  });
+
+  it('payment amounts accept Arabic digits and must be positive', () => {
+    expect(verifyPaymentSchema.parse({ receivedAmount: '٢٬٥٠٠', orderCost: '1980.555' })).toMatchObject({ receivedAmount: 2500, orderCost: 1980.56 });
+    expect(verifyPaymentSchema.safeParse({ receivedAmount: '0' }).success).toBe(false);
+    expect(verifyPaymentSchema.safeParse({ receivedAmount: 'abc' }).success).toBe(false);
+  });
+
+  it('support messages need a topic; blank text counts as "no text" (a photo or voice note can be sent alone)', () => {
+    expect(createTicketSchema.safeParse({ topic: 'order', message: 'وصل لحد فين؟', orderId: '' }).success).toBe(true);
+    expect(createTicketSchema.parse({ topic: 'order', message: ' \n ' }).message).toBeUndefined();
+    expect(createTicketSchema.parse({ topic: 'order' }).message).toBeUndefined();
+    expect(createTicketSchema.safeParse({ topic: 'nope', message: 'hi' }).success).toBe(false);
+    expect(createTicketSchema.safeParse({ topic: 'order', message: 'hi there', orderId: 'not-an-id' }).success).toBe(false);
+    expect(createTicketSchema.safeParse({ topic: 'order', message: 'x', extra: 1 }).success).toBe(false);
+  });
+
+  it('voice waveforms are kept when valid and silently dropped otherwise', () => {
+    expect(ticketReplySchema.parse({ waveform: '[0,40,100,12]' }).waveform).toEqual([0, 40, 100, 12]);
+    expect(ticketReplySchema.parse({ waveform: '[0,400]' }).waveform).toBeUndefined();
+    expect(ticketReplySchema.parse({ waveform: 'not json' }).waveform).toBeUndefined();
+    expect(ticketReplySchema.parse({ waveform: JSON.stringify(Array(65).fill(1)) }).waveform).toBeUndefined();
+  });
+
+  it('site settings: WhatsApp number normalized, empty clears, links must be https', () => {
+    expect(settingsSchema.parse({ supportWhatsapp: '٠١٠١٢٣٤٥٦٧٨' }).supportWhatsapp).toBe('+201012345678');
+    expect(settingsSchema.parse({ supportWhatsapp: '' }).supportWhatsapp).toBe('');
+    expect(settingsSchema.safeParse({ supportWhatsapp: '12345' }).success).toBe(false);
+    expect(settingsSchema.safeParse({ supportInstagram: 'http://instagram.com/x' }).success).toBe(false);
+    expect(settingsSchema.safeParse({ supportInstagram: 'javascript:alert(1)' }).success).toBe(false);
+    expect(settingsSchema.parse({ autoReplyEnabled: false }).autoReplyEnabled).toBe(false);
+    expect(settingsSchema.parse({ autoReplyMessage: '  أهلاً  ' }).autoReplyMessage).toBe('أهلاً');
+    expect(settingsSchema.safeParse({}).success).toBe(false);
+    expect(settingsSchema.safeParse({ isOwner: true }).success).toBe(false);
+  });
+});
+
+describe('splitting a bag link into products', () => {
+  it('reads the product name and number from SHEIN links (display only)', () => {
+    expect(describeSheinLink('https://ar.shein.com/Floral-Midi-Dress-p-12345678.html?src=x')).toEqual({
+      kind: 'product',
+      goodsId: '12345678',
+      title: 'Floral Midi Dress',
+      host: 'ar.shein.com',
+    });
+    expect(describeSheinLink('https://ar.shein.com/SHEIN-Priv%C3%A9-Top-p-23456789-cat-1738.html')).toMatchObject({ goodsId: '23456789', title: 'SHEIN Privé Top' });
+    expect(describeSheinLink('https://api-shein.shein.com/h5/sharejump/appsharejump?share_type=goods&id=34567890')).toMatchObject({ kind: 'product', goodsId: '34567890' });
+    expect(describeSheinLink('https://m.shein.com/ar/cart/share/landing?group=55')).toMatchObject({ kind: 'bag', goodsId: null });
+    expect(describeSheinLink('https://onelink.shein.com/14/abc123')).toMatchObject({ kind: 'link', host: 'onelink.shein.com' });
+    expect(describeSheinLink('not a url')).toMatchObject({ kind: 'link', goodsId: null });
+  });
+
+  it('validates the products: real SHEIN links, quantity, details, no duplicates', () => {
+    const ok = splitLinkSchema.parse({
+      products: [
+        { link: 'ar.shein.com/Dress-p-11111111.html', qty: '٢', note: '  مقاس M — أسود  ' },
+        { link: 'https://ar.shein.com/Bag-p-22222222.html' },
+      ],
+    });
+    expect(ok.products).toEqual([
+      { link: 'https://ar.shein.com/Dress-p-11111111.html', qty: 2, note: 'مقاس M — أسود' },
+      { link: 'https://ar.shein.com/Bag-p-22222222.html', qty: 1, note: undefined },
+    ]);
+
+    const duplicate = splitLinkSchema.safeParse({ products: [{ link: 'https://ar.shein.com/A-p-11111111.html' }, { link: 'ar.shein.com/A-p-11111111.html' }] });
+    expect(duplicate.error.issues[0]).toMatchObject({ path: ['products', 1, 'link'], message: expect.stringMatching(/متكرر/) });
+    expect(splitLinkSchema.safeParse({ products: [{ link: 'https://evil.com/p-1.html' }] }).error.issues[0].path).toEqual(['products', 0, 'link']);
+    expect(splitLinkSchema.safeParse({ products: [{ link: 'https://ar.shein.com/A-p-11111111.html', qty: 0 }] }).success).toBe(false);
+    expect(splitLinkSchema.safeParse({ products: [] }).success).toBe(false);
+    expect(splitLinkSchema.safeParse({ products: [{ link: 'https://ar.shein.com/A-p-11111111.html', price: 5 }] }).success).toBe(false);
+  });
+});
+
+describe('activity log', () => {
+  it('every action has a label and a filter group', () => {
+    for (const action of ACTIVITY_LIST) {
+      expect(ACTIVITY_META[action]?.label).toBeTruthy();
+      expect(ACTIVITY_GROUPS[ACTIVITY_META[action].group]).toBeTruthy();
+    }
+    expect(activitiesOfGroup('orders')).toContain('order.payment_verified');
+    expect(activitiesOfGroup('support')).not.toContain('order.payment_verified');
+  });
+
+  it('only the owner manages settings and reads the whole log', () => {
+    expect(permissionsForRoles(['owner'])).toEqual(expect.arrayContaining(['settings:manage', 'activity:read']));
+    for (const role of ROLE_LIST.filter((r) => r !== 'owner')) {
+      expect(permissionsForRoles([role])).not.toContain('settings:manage');
+      expect(permissionsForRoles([role])).not.toContain('activity:read');
+    }
+  });
+});
+
+describe('order flow and roles', () => {
+  it('only allows the next step, and only to the right role', () => {
+    expect(transitionPermission('pending', 'shipping')).toBeNull();
+    expect(availableTransitions('pending', permissionsForRoles(['accountant']))).toEqual(['payment_verified', 'rejected']);
+    expect(availableTransitions('pending', permissionsForRoles(['warehouse']))).toEqual([]);
+    expect(availableTransitions('in_warehouse', permissionsForRoles(['warehouse']))).toEqual(['sorted']);
+    expect(availableTransitions('sorted', permissionsForRoles(['shipping']))).toEqual(['shipping']);
+    expect(availableTransitions('delivered', permissionsForRoles(['owner']))).toEqual([]);
+  });
+
+  it('the owner can do every step of the happy path', () => {
+    const owner = permissionsForRoles(['owner']);
+    for (let i = 0; i < ORDER_FLOW.length - 1; i += 1) {
+      expect(availableTransitions(ORDER_FLOW[i], owner)).toContain(ORDER_FLOW[i + 1]);
+    }
+  });
+
+  it('every role can read orders, customers and answer support; only some see money', () => {
+    for (const role of ROLE_LIST) {
+      const permissions = permissionsForRoles([role]);
+      expect(permissions).toEqual(expect.arrayContaining(['orders:read', 'customers:read', 'support:manage']));
+    }
+    expect(permissionsForRoles(['warehouse'])).not.toContain('finance:read');
+    expect(permissionsForRoles(['support'])).not.toContain('finance:read');
+    expect(permissionsForRoles(['accountant'])).toContain('finance:read');
+  });
+});

@@ -1,0 +1,17 @@
+{
+  "name": "@3allmoda/shared",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shared business rules (statuses, roles, validation schemas, formatters) used by the API and both React apps",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "test": "vitest run"
+  }
+}

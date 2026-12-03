@@ -1,0 +1,596 @@
+import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * The whole platform in a real browser:
+ * customers on phones, the team on laptops, and every error explained clearly.
+ */
+
+const CLIENT = 'http://localhost:6173';
+const ADMIN = 'http://localhost:6174';
+const API = 'http://localhost:5055';
+const fixture = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
+const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
+const SHEIN_SHARE = 'شوفي الفستان ده https://ar.shein.com/Floral-Dress-p-12345678.html والشنطة https://onelink.shein.com/14/abc123';
+
+test.describe.configure({ mode: 'serial' });
+
+/**
+ * Every window a scenario opens is closed when it ends — otherwise dozens of idle pages keep
+ * polling the API and the browser slows to a crawl in later scenarios.
+ */
+const openContexts = new Set();
+async function newContext(browser, options) {
+  const context = await browser.newContext(options);
+  openContexts.add(context);
+  return context;
+}
+test.afterEach(async () => {
+  await Promise.all([...openContexts].map((context) => context.close().catch(() => {})));
+  openContexts.clear();
+});
+
+/** Fails the test if any page throws a JavaScript error. */
+function watchForCrashes(page, errors) {
+  page.on('pageerror', (error) => errors.push(`${page.url()} → ${error.message}`));
+}
+
+async function registerCustomer(browser, { name, phone, errors }) {
+  const context = await newContext(browser, { ...PHONE, permissions: ['microphone'] });
+  const page = await context.newPage();
+  watchForCrashes(page, errors);
+  await page.goto(`${CLIENT}/register`);
+  await page.fill('#name', name);
+  await page.fill('#phone', phone);
+  await page.fill('#password', 'Mona2026!');
+  await page.fill('#confirmPassword', 'Mona2026!');
+  await page.getByRole('button', { name: 'إنشاء الحساب' }).click();
+  await expect(page).toHaveURL(/\/orders$/);
+  return page;
+}
+
+async function submitOrder(page) {
+  await page.goto(`${CLIENT}/orders/new`);
+  await page.locator('input[type=file]').setInputFiles(fixture('receipt.png'));
+  await page.locator('input[aria-label="لينك رقم 1"]').evaluate((input, text) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, SHEIN_SHARE);
+  await expect(page.locator('input[aria-label="لينك رقم 2"]')).toHaveValue('https://onelink.shein.com/14/abc123');
+  await page.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
+}
+
+async function adminLogin(browser, username, errors) {
+  const context = await newContext(browser, { viewport: { width: 1440, height: 900 }, permissions: ['microphone'] });
+  const page = await context.newPage();
+  watchForCrashes(page, errors);
+  await page.goto(`${ADMIN}/login`);
+  await page.fill('#username', username);
+  await page.fill('#password', 'Admin12345');
+  await page.getByRole('button', { name: 'دخول' }).click();
+  await expect(page.getByText('أهلاً،')).toBeVisible();
+  return page;
+}
+
+async function openOrderFromSearch(page, code) {
+  await page.getByLabel('بحث شامل').fill(code);
+  await page.getByRole('link', { name: new RegExp(code) }).first().click();
+  await expect(page.getByRole('heading', { name: 'الخطوة الجاية' })).toBeVisible();
+}
+
+test('a customer confirms an order and follows it until delivery', async ({ browser }) => {
+  const errors = [];
+
+  // Customer — phone typed with Arabic digits
+  const customer = await registerCustomer(browser, { name: 'منى أحمد', phone: '٠١٠١٢٣٤٥٦٧٨', errors });
+  await expect(customer.getByText('لسه مفيش طلبات')).toBeVisible();
+
+  // Validation messages before anything is sent
+  await customer.goto(`${CLIENT}/orders/new`);
+  await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
+  await expect(customer.getByText('ارفع صورة وصل الدفع').first()).toBeVisible();
+  await customer.locator('input[aria-label="لينك رقم 1"]').fill('https://evil.com/phish');
+  await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
+  await expect(customer.getByText('اللينك لازم يكون من موقع أو تطبيق SHEIN')).toBeVisible();
+
+  await submitOrder(customer);
+  await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/);
+  await expect(customer.getByText('جاري التحقق من عملية الدفع').first()).toBeVisible();
+  const code = (await customer.locator('bdi').filter({ hasText: '3M-' }).first().textContent()).trim();
+
+  // Accountant confirms the money (amount typed the Arabic way)
+  const accountant = await adminLogin(browser, 'accountant', errors);
+  await openOrderFromSearch(accountant, code);
+  await accountant.getByRole('button', { name: 'تأكيد الدفع' }).click();
+  await accountant.fill('#receivedAmount', '٢٬٥٠٠');
+  await accountant.fill('#orderCost', '1980.5');
+  await expect(accountant.getByText('519.50')).toBeVisible(); // live profit preview
+  await accountant.locator('form#verify-payment-form').evaluate((form) => form.requestSubmit());
+  await expect(accountant.getByText('تم التحقق من الدفع').first()).toBeVisible();
+
+  // Sorting team: arrived → sorted with photos; never sees money
+  const sorter = await adminLogin(browser, 'sorter', errors);
+  await openOrderFromSearch(sorter, code);
+  await expect(sorter.getByText('المبلغ الواصل')).toHaveCount(0);
+  await sorter.getByRole('button', { name: 'تأكيد الوصول للمخزن' }).click();
+  await sorter.getByRole('dialog').getByRole('button', { name: 'وصل المخزن' }).click();
+  await sorter.getByRole('button', { name: 'تم الفرز ورفع الصور' }).click();
+  await sorter.getByRole('dialog').locator('input[type=file]').setInputFiles([fixture('product-1.png'), fixture('product-2.png')]);
+  await sorter.fill('#sortNote', 'كل القطع وصلت سليمة ✨');
+  await sorter.getByRole('dialog').getByRole('button', { name: /تأكيد الفرز ورفع 2 صور/ }).click();
+  await expect(sorter.getByRole('heading', { name: 'صور الفرز' })).toBeVisible();
+
+  // Shipping: to the courier → delivered
+  const shipper = await adminLogin(browser, 'shipper', errors);
+  await openOrderFromSearch(shipper, code);
+  await shipper.getByRole('button', { name: 'تسليم لشركة الشحن' }).click();
+  await shipper.fill('#statusNote', 'مع شركة بوسطة — بوليصة 99812');
+  await shipper.getByRole('dialog').getByRole('button', { name: 'تم التسليم للشحن' }).click();
+  await shipper.getByRole('button', { name: 'تأكيد التوصيل' }).click();
+  await shipper.getByRole('dialog').getByRole('button', { name: 'تم التوصيل' }).click();
+  await expect(shipper.getByText('الطلب وصل للعميل — مفيش خطوات تانية.')).toBeVisible();
+
+  // Customer sees the whole journey with timestamps, notes and photos
+  await customer.reload();
+  await expect(customer.getByText('تم توصيل طلبك').first()).toBeVisible();
+  await expect(customer.getByText('كل القطع وصلت سليمة ✨')).toBeVisible();
+  await expect(customer.getByText('مع شركة بوسطة — بوليصة 99812')).toBeVisible();
+  await expect(customer.getByRole('button', { name: 'عرض الصورة 1' }).first()).toBeVisible();
+
+  // The orders list counts it as delivered
+  await customer.goto(`${CLIENT}/orders`);
+  await customer.getByRole('tab', { name: /اتوصلت/ }).click();
+  await expect(customer.getByText(code)).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test('the payment reviewer splits a bag link into its products — the customer never sees it', async ({ browser }) => {
+  const errors = [];
+  const customer = await registerCustomer(browser, { name: 'رنا مصطفى', phone: '01077777777', errors });
+  await submitOrder(customer); // a product link + a shared bag (onelink)
+  await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/);
+  const code = (await customer.locator('bdi').filter({ hasText: '3M-' }).first().textContent()).trim();
+
+  const accountant = await adminLogin(browser, 'accountant', errors);
+  await openOrderFromSearch(accountant, code);
+  await expect(accountant.getByRole('link', { name: /ممكن يكون باج/ })).toBeVisible(); // reminder in "next step"
+
+  const links = accountant.locator('#order-links');
+  await links.getByRole('listitem').filter({ hasText: 'onelink.shein.com' }).getByRole('button', { name: 'تقسيم لمنتجات' }).click();
+  const dialog = accountant.getByRole('dialog');
+  await expect(dialog.getByText('لينك العميل رقم 2')).toBeVisible();
+
+  // paste a whole message: 2 products + a non-SHEIN link + a duplicate
+  await dialog.locator('#split-paste').evaluate((element, text) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, 'دول المنتجات: https://ar.shein.com/Satin-Dress-p-11111111.html و https://ar.shein.com/Block-Heels-p-22222222.html https://evil.com/x https://ar.shein.com/Satin-Dress-p-11111111.html');
+  await expect(dialog.getByText('✓ اتضاف 2 منتج')).toBeVisible();
+  await expect(dialog.getByText(/1 لينك اتشال لأنه مش من SHEIN/)).toBeVisible();
+  await expect(dialog.getByText(/1 لينك موجود قبل كده/)).toBeVisible();
+
+  // …then one more typed by hand
+  await dialog.locator('#split-paste').fill('ar.shein.com/Mini-Bag-p-33333333.html');
+  await dialog.locator('#split-paste').press('Enter');
+  await expect(dialog.locator('ol > li')).toHaveCount(3);
+
+  // quantity + size for the dress
+  await dialog.getByRole('group', { name: 'كمية المنتج 1' }).getByRole('button', { name: 'زوّد الكمية' }).click();
+  await dialog.getByLabel('تفاصيل المنتج 1').fill('مقاس M — أسود');
+  await expect(dialog.getByText('3 منتج · 4 قطعة')).toBeVisible();
+  await dialog.getByRole('button', { name: /حفظ التقسيم/ }).click();
+  await expect(accountant.getByText('اتقسم اللينك لـ 3 منتج')).toBeVisible();
+
+  // the card: the bag's products under it, with quantity, size and who split it
+  await expect(links.getByText('اتقسم لـ 3 منتج')).toBeVisible();
+  await expect(links.getByText('بواسطة Mariam Accountant')).toBeVisible();
+  await expect(links.getByText('Satin Dress')).toBeVisible();
+  await expect(links.getByText('×2')).toBeVisible();
+  await expect(links.getByText('مقاس M — أسود')).toBeVisible();
+  await expect(links.getByText('2 لينك من العميل ← 4 منتج (5 قطعة) بعد التقسيم')).toBeVisible();
+  await expect(accountant.getByText('تقسيم لينك لمنتجات').first()).toBeVisible(); // order activity log
+  await expectFitsEveryScreen(accountant, 'order page with a split bag');
+
+  // the sorting team sees the products (to check them on arrival) but can't change the split
+  const sorter = await adminLogin(browser, 'sorter', errors);
+  await openOrderFromSearch(sorter, code);
+  await expect(sorter.locator('#order-links').getByText('Satin Dress')).toBeVisible();
+  await expect(sorter.getByRole('button', { name: /تقسيم لمنتجات|تعديل التقسيم/ })).toHaveCount(0);
+
+  // the customer keeps seeing exactly the links they sent
+  await customer.reload();
+  await expect(customer.getByText('onelink.shein.com')).toBeVisible();
+  await expect(customer.getByText('Satin Dress')).toHaveCount(0);
+
+  // undo → back to the customer's link
+  await accountant.setViewportSize({ width: 1440, height: 900 });
+  await links.getByRole('button', { name: 'تعديل التقسيم' }).click();
+  await dialog.getByRole('button', { name: 'رجّع اللينك زي ما هو' }).click();
+  await dialog.getByRole('button', { name: 'متأكد؟ اضغط تاني' }).click();
+  await expect(accountant.getByText('اللينك رجع زي ما العميل بعته')).toBeVisible();
+  await expect(links.getByText('اتقسم لـ 3 منتج')).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});
+
+test('customers message support and any team member answers from the dashboard', async ({ browser }) => {
+  const errors = [];
+  const customer = await registerCustomer(browser, { name: 'سارة حسن', phone: '01112345678', errors });
+  await submitOrder(customer);
+  await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/);
+
+  // From the order page → a message about this order (text + a photo)
+  await customer.getByRole('link', { name: 'ابعت رسالة' }).click();
+  await expect(customer.locator('#orderId')).not.toHaveValue('');
+  await customer.getByLabel('رسالتك').fill('لو سمحتوا الطلب هيوصل امتى؟');
+  await customer.locator('input[type=file]').setInputFiles(fixture('product-1.png'));
+  await expect(customer.getByRole('list', { name: 'الصور المرفقة' }).getByRole('listitem')).toHaveCount(1);
+  await customer.getByRole('button', { name: 'إرسال', exact: true }).click();
+  await expect(customer).toHaveURL(/\/support\/[a-f0-9]{24}$/);
+  await expect(customer.getByText('لو سمحتوا الطلب هيوصل امتى؟')).toBeVisible();
+  await expect(customer.getByRole('button', { name: 'عرض الصورة 1' })).toBeVisible();
+  await expect(customer.getByText('مستنية رد الفريق')).toBeVisible();
+
+  // The automatic reply arrives right away — once — with a WhatsApp button
+  await expect(customer.getByText('رد تلقائي', { exact: true })).toHaveCount(1);
+  await expect(customer.getByRole('link', { name: 'كلّمنا على واتساب' })).toHaveAttribute('href', /wa\.me\/201000000000/);
+
+  // A voice note: record (Chrome's fake microphone), stop, listen, send
+  await customer.getByRole('button', { name: 'تسجيل رسالة صوتية' }).click();
+  await expect(customer.getByRole('group', { name: 'تسجيل رسالة صوتية' })).toBeVisible();
+  await customer.waitForTimeout(1800);
+  await customer.getByRole('button', { name: 'إيقاف التسجيل واسمعه' }).click();
+  await expect(customer.getByRole('button', { name: 'حذف الفويس' })).toBeVisible();
+  await customer.getByRole('button', { name: 'إرسال', exact: true }).click();
+  await expect(customer.getByRole('button', { name: 'تشغيل الرسالة الصوتية' })).toHaveCount(1);
+  await expect(customer.getByText('رد تلقائي', { exact: true })).toHaveCount(1); // not repeated
+
+  // Customer-service agent: badge in the menu, inbox, hears the voice note, replies with a quick template
+  const agent = await adminLogin(browser, 'support', errors);
+  const supportLink = agent.getByRole('link', { name: /الدعم/ });
+  await expect(supportLink).toContainText('1');
+  await supportLink.click();
+  await expect(agent.getByText('🎤 رسالة صوتية').first()).toBeVisible();
+  await agent.getByText('سارة حسن').first().click();
+  await expect(agent.getByText('رد تلقائي اتبعت للعميل')).toBeVisible();
+  await agent.getByRole('button', { name: 'تشغيل الرسالة الصوتية' }).click();
+  await expect.poll(() => agent.locator('audio').evaluate((audio) => audio.played.length)).toBeGreaterThan(0);
+  await expect(agent.getByText('تعذر التشغيل')).toHaveCount(0);
+
+  await agent.getByRole('button', { name: 'طلبك وصل المخزن وجاري فرزه 📦' }).click();
+  await agent.locator('input[type=file]').setInputFiles(fixture('product-2.png'));
+  await agent.getByRole('button', { name: 'إرسال', exact: true }).click();
+  await expect(agent.getByText('تم الرد').first()).toBeVisible();
+
+  // Customer: unread badge, then reads the answer (with the photo) signed with the agent's first name
+  await customer.goto(`${CLIENT}/orders`);
+  await expect(customer.getByRole('link', { name: /الدعم/ })).toContainText('1');
+  await customer.goto(`${CLIENT}/support`);
+  await customer.getByText('استفسار عن طلب').first().click();
+  await expect(customer.getByText('طلبك وصل المخزن وجاري فرزه 📦')).toBeVisible();
+  await expect(customer.getByText('Nour من فريق الدعم')).toBeVisible();
+  await customer.getByRole('button', { name: 'عرض الصورة 1' }).last().click();
+  await expect(customer.getByRole('dialog').locator('img').last()).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test('the team finds any customer and their orders from one search box', async ({ browser }) => {
+  const errors = [];
+  const sorter = await adminLogin(browser, 'sorter', errors);
+
+  await sorter.getByLabel('بحث شامل').fill('01012345678');
+  const customerResult = sorter.getByRole('link', { name: /منى أحمد.*1 طلب/ });
+  await expect(customerResult).toBeVisible();
+  await expect(sorter.getByRole('link', { name: /3M-.*تم التوصيل/ })).toBeVisible(); // their order + its status
+  await customerResult.click();
+
+  await expect(sorter.getByRole('heading', { name: 'طلبات العميل' })).toBeVisible();
+  // table or cards depending on the space available — whichever is shown must list the order
+  await expect(sorter.getByText('تم التوصيل').filter({ visible: true }).first()).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test('every failure is explained clearly, with a way to reach support', async ({ browser, request }) => {
+  const errors = [];
+  const customer = await registerCustomer(browser, { name: 'هدى علي', phone: '01212345678', errors });
+
+  // 1) A PDF instead of a photo → explained before uploading
+  await customer.goto(`${CLIENT}/orders/new`);
+  await customer.locator('input[type=file]').setInputFiles(fixture('receipt.pdf'));
+  await expect(customer.getByText('ده ملف PDF — خد سكرين شوت للوصل وارفعه كصورة')).toBeVisible();
+
+  // 2) Image service down → precise message + reference number + retry + support
+  await request.post('http://localhost:5056/__fail-next');
+  await submitOrder(customer);
+  const alert = customer.getByRole('alert').filter({ hasText: 'الطلب متبعتش' });
+  await expect(alert).toContainText('رفع الصور واقف مؤقتاً');
+  await expect(alert).toContainText('رقم المرجع');
+  await expect(alert.getByRole('link', { name: 'كلّم الدعم' })).toBeVisible();
+  await expect(alert.getByRole('link', { name: /واتساب/ })).toBeVisible();
+  await alert.getByRole('button', { name: 'جرب تاني' }).click(); // service is back → goes through
+  await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/);
+
+  // 3) Wrong password → exact reason (and the WhatsApp help for visitors)
+  const visitor = await (await newContext(browser, PHONE)).newPage();
+  watchForCrashes(visitor, errors);
+  await visitor.goto(`${CLIENT}/login`);
+  await visitor.fill('#phone', '01212345678');
+  await visitor.fill('#password', 'wrong-pass1');
+  await visitor.getByRole('button', { name: 'تسجيل الدخول' }).click();
+  await expect(visitor.getByText('رقم الموبايل أو كلمة المرور غير صحيحة')).toBeVisible();
+  await expect(visitor.getByRole('link', { name: 'كلّمنا على واتساب' })).toBeVisible();
+
+  // 4) No internet → banner + clear message instead of a silent failure
+  await visitor.context().setOffline(true);
+  await expect(visitor.getByText('إنت مش متصل بالإنترنت — هنكمل أول ما النت يرجع')).toBeVisible();
+  await visitor.getByRole('button', { name: 'تسجيل الدخول' }).click();
+  await expect(visitor.getByText('مفيش إنترنت')).toBeVisible();
+  await visitor.context().setOffline(false);
+
+  expect(errors).toEqual([]);
+});
+
+/* ───────────── real-world data: long SHEIN links, tall phone screenshots, links inside notes ───────────── */
+
+const REAL_LINKS = [
+  'https://ar.shein.com/SHEIN-Priv%C3%A9-Women-s-Solid-Color-Round-Neck-Short-Sleeve-Casual-T-shirt-Summer-Basic-Top-p-23456789.html?src_identifier=fc%3DWomen%60sc%3DWomen%60tc%3D0%60oc%3D0%60ps%3Dtab01navbar04%60jc%3Dreal_2030&src_module=topcat&mallCode=1',
+  'https://api-shein.shein.com/h5/sharejump/appsharejump?lan=ar&share_type=goods&site=iosshar&localcountry=eg&currency=EGP&id=34567890&url_from=GM7429613281234567890123',
+];
+const LONG_NOTE =
+  'الفستان مقاس M واللون الأسود، ودي لينك المنتج التاني: https://ar.shein.com/SHEIN-Women-Dress-p-98765432.html?src_identifier=on%3DIMAGE_COMPONENT%60cn%3Dcat%60hz%3DhotZone_1%60ps%3D1_1';
+const SCREEN_WIDTHS = [360, 390, 768, 1024, 1366, 1920];
+
+/** The page must never be wider than the screen (no sideways scrolling, nothing cut off). */
+async function expectFitsEveryScreen(page, label) {
+  for (const width of SCREEN_WIDTHS) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(400);
+    const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(scrollWidth, `${label} is wider than a ${width}px screen`).toBeLessThanOrEqual(clientWidth);
+  }
+}
+
+test('every page fits phones, tablets and laptops with real-world data', async ({ browser }) => {
+  const errors = [];
+  const customer = await registerCustomer(browser, { name: 'منى عبد الرحمن السيد محمد', phone: '01033333333', errors });
+
+  await customer.goto(`${CLIENT}/orders/new`);
+  await customer.locator('input[type=file]').setInputFiles(fixture('receipt-phone-screenshot.png'));
+  await customer.locator('input[aria-label="لينك رقم 1"]').fill(REAL_LINKS[0]);
+  await customer.getByRole('button', { name: 'إضافة لينك تاني' }).click();
+  await customer.locator('input[aria-label="لينك رقم 2"]').fill(REAL_LINKS[1]);
+  await customer.fill('textarea[aria-label="ملاحظات"]', LONG_NOTE);
+  await expectFitsEveryScreen(customer, 'new order form');
+
+  await customer.setViewportSize({ width: 390, height: 844 });
+  await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
+  await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/);
+  await expect(customer.getByRole('heading', { name: 'مراحل الطلب' })).toBeVisible();
+  const code = (await customer.locator('bdi').filter({ hasText: '3M-' }).first().textContent()).trim();
+  await expectFitsEveryScreen(customer, 'order page (right after uploading the receipt)');
+
+  await customer.setViewportSize({ width: 390, height: 844 });
+  await customer.getByRole('link', { name: 'ابعت رسالة' }).click();
+  await customer.getByLabel('رسالتك').fill(LONG_NOTE);
+  await customer.getByRole('button', { name: 'إرسال', exact: true }).click();
+  await expect(customer).toHaveURL(/\/support\/[a-f0-9]{24}$/);
+  await expectFitsEveryScreen(customer, 'support conversation');
+
+  await customer.goto(`${CLIENT}/orders`);
+  await expect(customer.getByText(code)).toBeVisible();
+  await expectFitsEveryScreen(customer, 'my orders');
+
+  // Team side: order page, customer page (orders table inside a narrow column), support inbox
+  const owner = await adminLogin(browser, 'owner', errors);
+  await openOrderFromSearch(owner, code);
+  await expectFitsEveryScreen(owner, 'dashboard order page');
+
+  await owner.setViewportSize({ width: 1440, height: 900 });
+  await owner.getByRole('link', { name: 'الملف' }).click();
+  await expect(owner.getByRole('heading', { name: 'طلبات العميل' })).toBeVisible();
+  await expectFitsEveryScreen(owner, 'dashboard customer page');
+
+  await owner.goto(`${ADMIN}/support`);
+  await expectFitsEveryScreen(owner, 'support inbox');
+  await owner.goto(`${ADMIN}/orders`);
+  await expectFitsEveryScreen(owner, 'orders list');
+  await owner.goto(`${ADMIN}/activity`);
+  await expect(owner.getByRole('heading', { name: 'سجل العمليات' })).toBeVisible();
+  await expectFitsEveryScreen(owner, 'activity log');
+  await owner.goto(`${ADMIN}/settings`);
+  await expect(owner.getByText('الرد التلقائي على أول رسالة')).toBeVisible();
+  await expectFitsEveryScreen(owner, 'site settings');
+
+  expect(errors).toEqual([]);
+});
+
+test('uploads show live progress, and photos load with a placeholder', async ({ browser }) => {
+  const errors = [];
+  const customer = await registerCustomer(browser, { name: 'نهى فتحي', phone: '01055555555', errors });
+
+  // a slow mobile connection: ~10 KB/s upload
+  const cdp = await customer.context().newCDPSession(customer);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 80, downloadThroughput: -1, uploadThroughput: 10 * 1024 });
+
+  await customer.goto(`${CLIENT}/orders/new`);
+  await customer.locator('input[type=file]').setInputFiles(fixture('receipt-phone-screenshot.png'));
+  await customer.locator('input[aria-label="لينك رقم 1"]').fill(REAL_LINKS[0]);
+  await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
+
+  // the receipt itself shows the progress, and so does the button
+  await expect(customer.getByRole('status').filter({ hasText: 'جاري رفع الوصل' }).first()).toBeVisible();
+  await expect(customer.getByRole('progressbar').first()).toBeVisible();
+  await expect(customer.getByRole('button', { name: /جاري رفع الوصل… \d+%/ })).toBeVisible();
+
+  await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/, { timeout: 60_000 });
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+
+  // the receipt photo fades in once loaded (no broken image)
+  const receipt = customer.getByRole('img', { name: 'وصل الدفع' });
+  await expect(receipt).toBeVisible();
+  await expect.poll(() => receipt.evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
+
+  expect(errors).toEqual([]);
+});
+
+test('the owner sets the WhatsApp number and sees who did what on every order', async ({ browser }) => {
+  const errors = [];
+  const owner = await adminLogin(browser, 'owner', errors);
+
+  // Site settings: support WhatsApp + the automatic reply (no server restart needed)
+  await owner.getByRole('link', { name: 'إعدادات الموقع' }).click();
+  await owner.fill('#supportWhatsapp', '011 5555 6666');
+  await owner.fill('#autoReplyMessage', 'أهلاً بيك في 3allmodashein 💖 هنرد عليك حالاً');
+  await owner.getByRole('button', { name: 'حفظ التعديلات' }).click();
+  await expect(owner.getByText('اتحفظت الإعدادات')).toBeVisible();
+  await expect(owner.getByText(/آخر تعديل .* بواسطة Yasmine Owner/)).toBeVisible();
+
+  // Customers see the new number and the new automatic reply
+  const customer = await registerCustomer(browser, { name: 'دينا كمال', phone: '01066666666', errors });
+  await customer.goto(`${CLIENT}/support`);
+  await expect(customer.getByRole('link', { name: /واتساب/ }).first()).toHaveAttribute('href', /wa\.me\/201155556666/);
+  await customer.goto(`${CLIENT}/support/new?topic=other`);
+  await customer.getByLabel('رسالتك').fill('مساء الخير');
+  await customer.getByRole('button', { name: 'إرسال', exact: true }).click();
+  await expect(customer.getByText('أهلاً بيك في 3allmodashein 💖 هنرد عليك حالاً')).toBeVisible();
+
+  // The activity log: every action with the name of who did it (from the first scenario)
+  await owner.getByRole('link', { name: 'سجل العمليات' }).click();
+  const log = owner.getByRole('main');
+  await expect(log.getByText('تعديل إعدادات الموقع').first()).toBeVisible();
+  await expect(log.getByText('بواسطة Yasmine Owner').first()).toBeVisible();
+  await expect(log.getByText('تأكيد الدفع', { exact: true }).first()).toBeVisible();
+  await expect(log.getByText('بواسطة Mariam Accountant').first()).toBeVisible();
+  await expect(log.getByText('بواسطة Omar Sorter').first()).toBeVisible();
+  await expect(log.getByText('بواسطة Hassan Shipping').first()).toBeVisible();
+  await expect(log.getByText('بواسطة Nour Support').first()).toBeVisible();
+
+  // …filtered to one person
+  await owner.getByLabel('عضو الفريق').selectOption({ label: 'Omar Sorter' });
+  await expect(log.getByText('فرز الطلب', { exact: true }).first()).toBeVisible();
+  await expect(log.getByText('بواسطة Mariam Accountant')).toHaveCount(0);
+
+  // On the order itself: who did each step
+  await owner.getByText('فرز الطلب', { exact: true }).first().locator('xpath=..').getByRole('link').first().click();
+  await expect(owner.getByRole('heading', { name: 'سجل العمليات على الطلب' })).toBeVisible();
+  await expect(owner.getByText('بواسطة Hassan Shipping').first()).toBeVisible();
+  await expect(owner.getByText('بواسطة العميل').first()).toBeVisible(); // the customer uploaded the receipt
+
+  // Orders list: who did the latest step
+  await owner.goto(`${ADMIN}/orders`);
+  await expect(owner.getByText('بواسطة Hassan Shipping').filter({ visible: true }).first()).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+/** Customers that send orders straight to the API (fast way to fill the lists). */
+async function seedOrders(playwright, count) {
+  const receipt = { name: 'receipt.png', mimeType: 'image/png', buffer: readFileSync(fixture('receipt.png')) };
+  const perCustomer = 15; // below the anti-spam limit of orders waiting for review
+  for (let i = 0; i * perCustomer < count; i += 1) {
+    const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'X-Requested-With': 'XMLHttpRequest' } });
+    const phone = `0109${String(1000000 + i).slice(-7)}`;
+    expect((await api.post('/api/auth/register', { data: { name: ["سلمى حسن", "هالة محمود", "ريم سامي"][i], phone, password: 'Mona2026!' } })).status()).toBe(201);
+    for (let n = 0; n < Math.min(perCustomer, count - i * perCustomer); n += 1) {
+      const res = await api.post('/api/orders', { multipart: { links: JSON.stringify(['https://ar.shein.com/Floral-Dress-p-12345678.html']), receipt } });
+      expect(res.status()).toBe(201);
+    }
+    await api.dispose();
+  }
+}
+
+test('the owner sees what each team member did today and who worked on every order', async ({ browser, playwright }, testInfo) => {
+  const errors = [];
+  const owner = await adminLogin(browser, 'owner', errors);
+
+  // Team page → one member's work today (the first scenario: Mariam verified a payment)
+  await owner.getByRole('link', { name: 'الفريق والصلاحيات' }).click();
+  const card = owner.locator('section').filter({ hasText: 'Mariam Accountant' });
+  await expect(card.getByText('النهارده')).toBeVisible();
+  await card.getByRole('link', { name: /التفاصيل/ }).click();
+
+  await expect(owner).toHaveURL(/\/team\/[a-f0-9]{24}$/);
+  await expect(owner.getByRole('heading', { name: 'شغل Mariam Accountant' })).toBeVisible();
+  await expect(owner.getByText('العمليات النهارده')).toBeVisible();
+  await expect(owner.getByRole('heading', { name: 'العمليات في كل ساعة النهارده' })).toBeVisible();
+  await owner.screenshot({ path: testInfo.outputPath('member-page.png'), fullPage: true });
+
+  // what exactly she did → only that kind of action in the list
+  await owner.getByRole('button', { name: /^تأكيد الدفع/ }).click();
+  await expect(owner.getByText('معروض بس:')).toBeVisible();
+  await expect(owner.getByRole('main').getByText('تأكيد الدفع', { exact: true }).last()).toBeVisible();
+
+  // …and the orders she worked on, with her steps marked
+  await owner.getByRole('tab', { name: /الطلبات اللي اشتغل عليها/ }).click();
+  await expect(owner.locator('tbody tr').first()).toBeVisible();
+  await expect(owner.locator('tbody tr').getByTitle(/Mariam Accountant/).first()).toBeVisible();
+
+  // Orders list: who did every step, next to each order — and a filter by team member
+  await owner.goto(`${ADMIN}/orders`);
+  await expect(owner.getByRole('columnheader', { name: 'الفريق' })).toBeVisible();
+  await owner.getByRole('combobox', { name: 'فلتر حسب عضو الفريق' }).selectOption({ label: 'اشتغل عليه: Omar Sorter' });
+  await expect(owner.getByText('الطلبات اللي العضو ده عمل فيها أي خطوة')).toBeVisible();
+  const rows = owner.locator('tbody tr');
+  await expect(rows.first().getByTitle(/Omar Sorter/).first()).toBeVisible();
+  await owner.screenshot({ path: testInfo.outputPath('orders-by-member.png') });
+
+  // Infinite scroll: 25 orders first, the rest arrive while scrolling — each order once
+  await seedOrders(playwright, 26);
+  await owner.goto(`${ADMIN}/orders`);
+  await expect(rows).toHaveCount(25);
+  const summary = owner.getByText(/طلب · معروض/);
+  const total = Number((await summary.textContent()).match(/\d+/)[0]);
+  expect(total).toBeGreaterThan(25);
+  await expect(async () => {
+    await owner.mouse.wheel(0, 4000);
+    await expect(owner.getByText('ده آخر طلب في القائمة.')).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 30_000 });
+  await expect(rows).toHaveCount(total);
+
+  // the support inbox and the customers list scroll the same way
+  await owner.goto(`${ADMIN}/customers`);
+  await expect(owner.getByText(/^\d+ عميل/)).toBeVisible();
+  await owner.goto(`${ADMIN}/support`);
+  await expect(owner.getByRole('heading', { name: 'الدعم وخدمة العملاء' })).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test('when image uploads are broken, the owner sees why and customers are warned up front', async ({ browser, request }) => {
+  const errors = [];
+  const detail = 'CLOUDINARY_CLOUD_NAME is "Root" — that is the name of the API key, not the cloud name.';
+  await request.post(`http://localhost:5056/__uploads?state=misconfigured&detail=${encodeURIComponent(detail)}`);
+
+  try {
+    // Owner: red banner with the exact technical reason
+    const owner = await adminLogin(browser, 'owner', errors);
+    await expect(owner.getByText('رفع الصور متوقف: Cloudinary رافض الإعدادات')).toBeVisible();
+    await expect(owner.getByText(detail)).toBeVisible();
+
+    // Other team members: the banner without technical details
+    const sorter = await adminLogin(browser, 'sorter', errors);
+    await expect(sorter.getByText('رفع الصور متوقف: Cloudinary رافض الإعدادات')).toBeVisible();
+    await expect(sorter.getByText(detail)).toHaveCount(0);
+
+    // Customer: warned before filling the form, with a WhatsApp alternative
+    const customer = await registerCustomer(browser, { name: 'ريم سامي', phone: '01512345678', errors });
+    await customer.goto(`${CLIENT}/orders/new`);
+    const warning = customer.getByRole('status').filter({ hasText: 'رفع الصور واقف مؤقتاً عندنا' });
+    await expect(warning).toBeVisible();
+    await expect(warning.getByRole('link', { name: /واتساب/ })).toBeVisible();
+  } finally {
+    await request.post('http://localhost:5056/__uploads?state=ok');
+  }
+
+  expect(errors).toEqual([]);
+});

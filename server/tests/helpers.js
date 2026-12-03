@@ -1,0 +1,72 @@
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { Admin } from '../src/models/Admin.js';
+import { hashPassword } from '../src/core/password.js';
+
+export const app = createApp();
+
+/** A browser-like client: keeps cookies and sends the CSRF header like the React apps do. */
+export function client() {
+  const agent = request.agent(app);
+  const send = (method) => (url) => agent[method](url).set('X-Requested-With', 'XMLHttpRequest');
+  return { get: send('get'), post: send('post'), patch: send('patch'), put: send('put'), delete: send('delete'), agent };
+}
+
+/** 1×1 transparent PNG — a real image. */
+export const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+/** 0.1 s of silence as a real WAV file — a voice note. */
+export const WAV = (() => {
+  const samples = 800;
+  const data = samples * 2;
+  const b = Buffer.alloc(44 + data);
+  b.write('RIFF', 0);
+  b.writeUInt32LE(36 + data, 4);
+  b.write('WAVE', 8);
+  b.write('fmt ', 12);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20); // PCM
+  b.writeUInt16LE(1, 22); // mono
+  b.writeUInt32LE(8000, 24);
+  b.writeUInt32LE(16000, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write('data', 36);
+  b.writeUInt32LE(data, 40);
+  return b;
+})();
+
+export const SHEIN_LINK = 'https://ar.shein.com/Floral-Dress-p-12345678.html';
+
+/** Who the session cookie belongs to (null = signed out). */
+export async function sessionUser(c, path = '/api/auth/me') {
+  const res = await c.get(path);
+  if (res.status !== 200) throw new Error(`${path} → ${res.status}`);
+  return res.body.user;
+}
+
+export function registerCustomer(c, overrides = {}) {
+  return c.post('/api/auth/register').send({ name: 'Mona Ali', phone: '01012345678', password: 'secret123', ...overrides });
+}
+
+export function createOrder(c, { links = [SHEIN_LINK], note } = {}) {
+  const req = c.post('/api/orders').field('links', JSON.stringify(links));
+  if (note) req.field('note', note);
+  return req.attach('receipt', PNG, { filename: 'receipt.png', contentType: 'image/png' });
+}
+
+export async function createAdmin({ username = 'owner', roles = ['owner'], password = 'Admin12345', name = 'Admin User' } = {}) {
+  return Admin.create({ name, username, roles, passwordHash: await hashPassword(password) });
+}
+
+/** Creates an admin with the given roles and returns a signed-in client. */
+export async function adminClient(roles, username = roles.join('-'), name = 'Admin User') {
+  await createAdmin({ username, roles, name });
+  const c = client();
+  const res = await c.post('/api/admin/auth/login').send({ username, password: 'Admin12345' });
+  if (res.status !== 200) throw new Error(`Admin login failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return c;
+}

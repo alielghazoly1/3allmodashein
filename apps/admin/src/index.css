@@ -1,0 +1,5 @@
+@import 'tailwindcss';
+@import '../../../packages/ui/src/styles/theme.css';
+
+/* scan the shared component library for Tailwind classes too */
+@source '../../../packages/ui/src';

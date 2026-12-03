@@ -1,0 +1,90 @@
+import { BadgeCheck, CircleX, Hourglass, House, PackageCheck, Truck, Warehouse } from 'lucide-react';
+import { ORDER_FLOW, ORDER_STATUS, STATUS_META, flowIndex } from '@3allmoda/shared';
+import { cn } from '../utils/cn.js';
+
+/** Every color class is written in full so Tailwind can find it. */
+export const TONES = {
+  amber: { soft: 'bg-amber-50 text-amber-800 ring-amber-600/20', dot: 'bg-amber-500', tile: 'bg-amber-100 text-amber-700' },
+  teal: { soft: 'bg-teal-50 text-teal-800 ring-teal-600/20', dot: 'bg-teal-500', tile: 'bg-teal-100 text-teal-700' },
+  indigo: { soft: 'bg-indigo-50 text-indigo-800 ring-indigo-600/20', dot: 'bg-indigo-500', tile: 'bg-indigo-100 text-indigo-700' },
+  violet: { soft: 'bg-violet-50 text-violet-800 ring-violet-600/20', dot: 'bg-violet-500', tile: 'bg-violet-100 text-violet-700' },
+  sky: { soft: 'bg-sky-50 text-sky-800 ring-sky-600/20', dot: 'bg-sky-500', tile: 'bg-sky-100 text-sky-700' },
+  emerald: { soft: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20', dot: 'bg-emerald-500', tile: 'bg-emerald-100 text-emerald-700' },
+  rose: { soft: 'bg-rose-50 text-rose-800 ring-rose-600/20', dot: 'bg-rose-500', tile: 'bg-rose-100 text-rose-700' },
+  gray: { soft: 'bg-stone-100 text-stone-700 ring-stone-500/20', dot: 'bg-stone-400', tile: 'bg-stone-100 text-stone-600' },
+};
+
+export const STATUS_ICONS = {
+  [ORDER_STATUS.PENDING]: Hourglass,
+  [ORDER_STATUS.PAYMENT_VERIFIED]: BadgeCheck,
+  [ORDER_STATUS.IN_WAREHOUSE]: Warehouse,
+  [ORDER_STATUS.SORTED]: PackageCheck,
+  [ORDER_STATUS.SHIPPING]: Truck,
+  [ORDER_STATUS.DELIVERED]: House,
+  [ORDER_STATUS.REJECTED]: CircleX,
+};
+
+export const statusTone = (status) => TONES[STATUS_META[status]?.tone] ?? TONES.gray;
+
+export function StatusBadge({ status, size = 'md', className }) {
+  const tone = statusTone(status);
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-full font-semibold whitespace-nowrap ring-1 ring-inset',
+        size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-[13px]',
+        tone.soft,
+        className,
+      )}
+    >
+      <span className={cn('size-1.5 rounded-full', tone.dot)} aria-hidden />
+      {STATUS_META[status]?.label ?? status}
+    </span>
+  );
+}
+
+/** Rounded tile with the status icon in its color. */
+export function StatusIcon({ status, className, iconClassName }) {
+  const Icon = STATUS_ICONS[status] ?? Hourglass;
+  return (
+    <span className={cn('grid size-12 shrink-0 place-items-center rounded-2xl', statusTone(status).tile, className)}>
+      <Icon className={cn('size-6', iconClassName)} aria-hidden />
+    </span>
+  );
+}
+
+/** Compact 6-segment progress bar for order cards and table rows. */
+export function OrderProgress({ status, className }) {
+  if (status === ORDER_STATUS.REJECTED) {
+    return (
+      <div className={cn('flex gap-1.5', className)} aria-label="مرفوض">
+        <span className="h-1.5 flex-1 rounded-full bg-rose-500" />
+        {ORDER_FLOW.slice(1).map((step) => (
+          <span key={step} className="h-1.5 flex-1 rounded-full bg-rose-100" />
+        ))}
+      </div>
+    );
+  }
+
+  const current = flowIndex(status);
+  return (
+    <div
+      className={cn('flex gap-1.5', className)}
+      role="progressbar"
+      aria-valuemin={1}
+      aria-valuemax={ORDER_FLOW.length}
+      aria-valuenow={current + 1}
+      aria-label={STATUS_META[status]?.label}
+    >
+      {ORDER_FLOW.map((step, i) => (
+        <span
+          key={step}
+          className={cn(
+            'h-1.5 flex-1 rounded-full transition-colors duration-500',
+            i <= current ? 'bg-linear-to-l from-blush-500 to-blush-400' : i === current + 1 ? 'animate-pulse bg-blush-200' : 'bg-cream-300',
+          )}
+        />
+      ))}
+    </div>
+  );
+}

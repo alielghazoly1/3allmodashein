@@ -1,0 +1,157 @@
+import { useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { ArrowRight, Camera, Link2, NotebookPen, ReceiptText, Route, SearchX } from 'lucide-react';
+import { ORDER_STATUS } from '@3allmoda/shared';
+import {
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  EmptyState,
+  ErrorAlert,
+  ImageViewer,
+  LinkList,
+  OrderTimeline,
+  RemoteImage,
+  Skeleton,
+  useDocumentTitle,
+} from '@3allmoda/ui';
+import { useGetMyOrderQuery } from '../ordersApi';
+import { StatusHero } from '../components/StatusHero';
+import { ResubmitReceipt } from '../components/ResubmitReceipt';
+import { OrderHelpCard } from '../../support/components/ContactSupport';
+
+function DetailsSkeleton() {
+  return (
+    <div className="space-y-5">
+      <Skeleton className="h-52 w-full rounded-3xl" />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <Skeleton className="h-96 rounded-3xl" />
+        <Skeleton className="h-64 rounded-3xl" />
+      </div>
+    </div>
+  );
+}
+
+export default function OrderDetailsPage() {
+  const { id } = useParams();
+  const { data: order, isLoading, isError, error, refetch } = useGetMyOrderQuery(id, {
+    pollingInterval: 60_000, // live-ish status updates while the page is open
+    skipPollingIfUnfocused: true,
+  });
+  const [viewer, setViewer] = useState(null); // { images, index }
+  useDocumentTitle(order ? `طلب ${order.code}` : 'تفاصيل الطلب');
+
+  if (isLoading) return <DetailsSkeleton />;
+
+  if (isError) {
+    if (error?.status === 404 || error?.status === 422) {
+      return (
+        <Card>
+          <EmptyState
+            icon={SearchX}
+            title="الطلب ده مش موجود"
+            description="ممكن يكون الرابط غلط. ارجع لطلباتك واختار الطلب من القائمة."
+            action={
+              <Button as={Link} to="/orders" variant="secondary">
+                طلباتي
+              </Button>
+            }
+          />
+        </Card>
+      );
+    }
+    return <ErrorAlert error={error} title="مقدرناش نجيب الطلب" onRetry={refetch} />;
+  }
+
+  const openViewer = (images, index = 0) => setViewer({ images, index });
+
+  return (
+    <div className="space-y-5">
+      <Link to="/orders" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-soft transition hover:text-blush-700">
+        <ArrowRight className="size-4" /> طلباتي
+      </Link>
+
+      <StatusHero order={order} />
+
+      {order.status === ORDER_STATUS.REJECTED && <ResubmitReceipt order={order} />}
+
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <Card className="lg:sticky lg:top-24">
+          <CardHeader icon={Route} title="مراحل الطلب" description="كل خطوة بتتحدث هنا أول بأول." />
+          <CardBody>
+            <OrderTimeline status={order.status} timeline={order.timeline} photos={order.photos} onPhotoClick={(index) => openViewer(order.photos, index)} />
+          </CardBody>
+        </Card>
+
+        <div className="space-y-5">
+          {order.photos.length > 0 && (
+            <Card>
+              <CardHeader icon={Camera} title="صور منتجاتك" description="صورناها لك بعد الفرز عشان تطمن." />
+              <CardBody className="grid grid-cols-3 gap-2">
+                {order.photos.map((photo, index) => (
+                  <button
+                    key={photo.thumbUrl}
+                    type="button"
+                    onClick={() => openViewer(order.photos, index)}
+                    className="group aspect-square overflow-hidden rounded-2xl bg-cream-200 ring-1 ring-line"
+                    aria-label={`عرض الصورة ${index + 1}`}
+                  >
+                    <RemoteImage src={photo.thumbUrl} className="size-full" imgClassName="transition duration-300 group-hover:scale-105" />
+                  </button>
+                ))}
+              </CardBody>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader icon={Link2} title="لينكات المنتجات" description={`${order.links.length} لينك`} />
+            <CardBody>
+              <LinkList links={order.links} />
+            </CardBody>
+          </Card>
+
+          {order.receipt && (
+            <Card>
+              <CardHeader icon={ReceiptText} title="وصل الدفع" />
+              <CardBody>
+                <button
+                  type="button"
+                  onClick={() => openViewer([order.receipt])}
+                  className="group block w-full overflow-hidden rounded-2xl bg-cream-200 ring-1 ring-line"
+                  aria-label="عرض صورة الوصل"
+                >
+                  <RemoteImage
+                    src={order.receipt.thumbUrl}
+                    alt="وصل الدفع"
+                    fit="contain"
+                    className="h-72 w-full bg-white"
+                    imgClassName="transition duration-300 group-hover:scale-[1.02]"
+                  />
+                </button>
+              </CardBody>
+            </Card>
+          )}
+
+          {order.note && (
+            <Card>
+              <CardHeader icon={NotebookPen} title="ملاحظاتك" />
+              <CardBody>
+                <p className="leading-relaxed whitespace-pre-line wrap-anywhere text-ink-soft">{order.note}</p>
+              </CardBody>
+            </Card>
+          )}
+
+          <OrderHelpCard order={order} />
+        </div>
+      </div>
+
+      <ImageViewer
+        images={viewer?.images ?? []}
+        index={viewer?.index ?? null}
+        onIndexChange={(index) => setViewer((current) => ({ ...current, index }))}
+        onClose={() => setViewer(null)}
+      />
+    </div>
+  );
+}

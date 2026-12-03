@@ -1,0 +1,40 @@
+{
+  "name": "3allmodashein",
+  "version": "1.0.0",
+  "private": true,
+  "description": "3allmodashein — منصة تأكيد ومتابعة طلبات العملاء (Customer app + Admin dashboard + API)",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "server",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "setup": "npm run setup -w server",
+    "dev": "concurrently -k -n api,client,admin -c magenta,cyan,yellow \"npm run dev -w server\" \"npm run dev -w apps/client\" \"npm run dev -w apps/admin\"",
+    "dev:api": "npm run dev -w server",
+    "dev:client": "npm run dev -w apps/client",
+    "dev:admin": "npm run dev -w apps/admin",
+    "build": "npm run build -w apps/client && npm run build -w apps/admin",
+    "build:vercel": "node scripts/build-vercel.mjs",
+    "start": "npm run start -w server",
+    "test": "npm run test -w packages/shared && npm run test -w server",
+    "lint": "eslint .",
+    "create-owner": "npm run create-owner -w server --",
+    "db:local": "npm run db:local -w server",
+    "test:api": "npm run test -w server",
+    "test:e2e": "playwright test -c e2e/playwright.config.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.0"
+  }
+}
