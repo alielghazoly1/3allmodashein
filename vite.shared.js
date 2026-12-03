@@ -12,6 +12,13 @@ const vendor = (name, packages) => ({
  *   base — the path the app is served from ("/" locally; the dashboard is "/admin/" on Vercel — set BASE_PATH)
  */
 export function createAppConfig({ port, extraVendors = [], base = '/' }) {
+  // full site address for link previews (og:image must be absolute): set VITE_SITE_URL, or on Vercel the
+  // production domain is used automatically (it follows a custom domain once one is added)
+  process.env.VITE_SITE_URL = (
+    process.env.VITE_SITE_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : `http://localhost:${port}`)
+  ).replace(/\/$/, '');
+
   return defineConfig({
     base,
     plugins: [react(), tailwindcss()],

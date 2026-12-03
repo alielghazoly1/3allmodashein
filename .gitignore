@@ -25,3 +25,6 @@ Thumbs.db
 # end-to-end test output
 e2e/report/
 e2e/results/
+
+.vercel
+.env*
