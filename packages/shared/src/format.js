@@ -124,6 +124,36 @@ export function formatDuration(seconds) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/**
+ * Counting in Arabic — one and two have their own words, 3–10 take the plural, 11 and more the singular:
+ *   formatCount(1, VISITS) → "زيارة واحدة" · 2 → "زيارتين" · 5 → "5 زيارات" · 12 → "12 زيارة" · 0 → zero ?? "0 زيارة"
+ */
+export function formatCount(count, { zero, one, two, few, many }) {
+  const n = Math.max(0, Math.round(Number(count) || 0));
+  if (n === 0 && zero) return zero;
+  if (n === 1) return one;
+  if (n === 2) return two;
+  return `${formatNumber(n)} ${n >= 3 && n <= 10 ? few : many}`;
+}
+
+const MINUTES = { one: 'دقيقة', two: 'دقيقتين', few: 'دقايق', many: 'دقيقة' };
+const HOURS = { one: 'ساعة', two: 'ساعتين', few: 'ساعات', many: 'ساعة' };
+
+/**
+ * Time spent, in words: 40 → "أقل من دقيقة", 150 → "دقيقتين", 4500 → "ساعة و 15 دقيقة".
+ * (formatDuration is the "1:05" clock of a voice note.)
+ */
+export function formatTimeSpent(seconds) {
+  const total = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds / 60) : 0;
+  if (total < 1) return 'أقل من دقيقة';
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  const minutesText = minutes ? formatCount(minutes, MINUTES) : '';
+  if (!hours) return minutesText;
+  const hoursText = formatCount(hours, HOURS);
+  return minutes ? `${hoursText} و ${minutesText}` : hoursText;
+}
+
 /** 1536000 → "1.5 ميجا" */
 export function formatBytes(bytes) {
   if (!bytes) return '0';

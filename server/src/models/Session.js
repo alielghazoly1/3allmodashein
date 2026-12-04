@@ -1,7 +1,29 @@
 import mongoose from 'mongoose';
+import { DEVICE_KINDS } from '@3allmoda/shared';
 
 export const SESSION_KINDS = Object.freeze(['customer', 'admin']);
 export const DEVICE_TYPES = Object.freeze(['mobile', 'tablet', 'desktop']);
+
+/**
+ * The device in detail, for the team («Samsung Galaxy A52 · Android 14 · Chrome 131») — read from the browser's
+ * user-agent and client hints by core/device.js. Also copied into every visit.
+ */
+export const deviceSchema = new mongoose.Schema(
+  {
+    /** Fingerprint of what it was read from — the device is read again only when that changes. */
+    key: { type: String, maxlength: 32 },
+    type: { type: String, enum: DEVICE_KINDS },
+    brand: { type: String, maxlength: 40 },
+    model: { type: String, maxlength: 80 },
+    os: { type: String, maxlength: 40 },
+    osVersion: { type: String, maxlength: 20 },
+    browser: { type: String, maxlength: 40 },
+    browserVersion: { type: String, maxlength: 20 },
+    /** The app whose built-in browser opened the site (Instagram, Facebook, TikTok…). */
+    app: { type: String, maxlength: 40 },
+  },
+  { _id: false },
+);
 
 /**
  * One signed-in browser (a phone, a laptop…). The browser holds the token in an httpOnly
@@ -23,7 +45,18 @@ const sessionSchema = new mongoose.Schema(
     os: { type: String, maxlength: 40 },
     deviceType: { type: String, enum: DEVICE_TYPES },
     city: { type: String, maxlength: 60 },
+    /** Governorate / state (ISO 3166-2 code without the country). */
+    region: { type: String, maxlength: 3 },
     country: { type: String, maxlength: 2 },
+
+    /* Customer presence — see services/presence.js. Only the team sees these. */
+    device: { type: deviceSchema, default: undefined },
+    /** Last moment the site was open and in use on this device (ends the current visit). */
+    lastActiveAt: { type: Date },
+    /** «Online» until then — extended by the page's beats, cut short when it says «away». */
+    onlineUntil: { type: Date },
+    /** The visit going on (or last) on this device. */
+    visit: { type: mongoose.Schema.Types.ObjectId },
 
     /* For security investigations only — never sent to the apps. */
     ip: { type: String, maxlength: 64 },

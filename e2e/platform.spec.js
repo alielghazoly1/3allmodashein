@@ -132,6 +132,82 @@ test('a new visitor lands on sign-up, and the phone stays signed in after reopen
   expect(errors).toEqual([]);
 });
 
+/** A Samsung Galaxy A52 with Chrome: Chrome on Android hides the model in its user-agent ("K") — the client hints give it. */
+const GALAXY_A52 = {
+  userAgent: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+  platform: 'Linux armv8l',
+  userAgentMetadata: {
+    brands: [
+      { brand: 'Google Chrome', version: '131' },
+      { brand: 'Chromium', version: '131' },
+      { brand: 'Not_A Brand', version: '24' },
+    ],
+    fullVersionList: [
+      { brand: 'Google Chrome', version: '131.0.6778.135' },
+      { brand: 'Chromium', version: '131.0.6778.135' },
+      { brand: 'Not_A Brand', version: '24.0.0.0' },
+    ],
+    platform: 'Android',
+    platformVersion: '14.0.0',
+    architecture: '',
+    model: 'SM-A525F',
+    mobile: true,
+  },
+};
+/** What Vercel's edge adds to every request from Alexandria (the e2e API trusts it: TRUST_GEO_HEADERS). */
+const ALEXANDRIA = { 'x-vercel-ip-country': 'EG', 'x-vercel-ip-country-region': 'ALX', 'x-vercel-ip-city': 'Alexandria' };
+
+test('the team sees where each customer came from, who is on the site right now, and on which phone', async ({ browser }) => {
+  const errors = [];
+
+  // 1) A visitor in Alexandria opens the shop from an Instagram story, on a Samsung Galaxy A52
+  const context = await newContext(browser, { ...PHONE, extraHTTPHeaders: ALEXANDRIA });
+  const page = await context.newPage();
+  watchForCrashes(page, errors);
+  await (await context.newCDPSession(page)).send('Emulation.setUserAgentOverride', GALAXY_A52);
+  await page.goto(`${CLIENT}/?utm_source=instagram&utm_medium=story&utm_campaign=eid`);
+  // the labels leave the address bar at once: a link the customer copies doesn't carry them to a friend
+  await expect(page).toHaveURL(`${CLIENT}/register`);
+  await page.fill('#name', 'سلمى يوسف');
+  await page.fill('#phone', '01044444444');
+  await page.fill('#password', 'Mona2026!');
+  await page.fill('#confirmPassword', 'Mona2026!');
+  await page.getByRole('button', { name: 'إنشاء الحساب' }).click();
+  await expect(page).toHaveURL(/\/orders$/);
+
+  // 2) The owner's customers list: «نشط دلوقتي», and she came from Instagram
+  const owner = await adminLogin(browser, 'owner', errors);
+  await owner.goto(`${ADMIN}/customers?show=online`);
+  const row = owner.getByRole('row').filter({ hasText: 'سلمى يوسف' });
+  await expect(row).toContainText('إنستجرام');
+  await expect(row).toContainText('نشط دلوقتي');
+  await expect(owner.getByRole('tab', { name: /إنستجرام/ })).toBeVisible();
+
+  // 3) Her page: where she came from, her phone, where she is, and this visit — live
+  await row.click();
+  await expect(owner.getByText('نشط دلوقتي على الموقع')).toBeVisible();
+  await expect(owner.getByText('من اللينك نفسه (لينك تتبع)')).toBeVisible();
+  await expect(owner.getByText('eid', { exact: true })).toBeVisible();
+  await expect(owner.getByText('في نفس الزيارة')).toBeVisible();
+  await expect(owner.getByText('Samsung Galaxy A52')).toHaveCount(2); // her devices + the visit
+  await expect(owner.getByText('Android 14 · Chrome 131')).toHaveCount(2);
+  await expect(owner.getByText('الإسكندرية')).toHaveCount(2);
+  await expect(owner.getByText(/^1 زيارة —/)).toBeVisible();
+  await expect(owner.getByText('لسه فاتح')).toBeVisible();
+
+  // 4) She leaves the site → her page turns «offline» by itself, no reload
+  await page.goto('about:blank');
+  await expect(owner.getByText(/مش على الموقع · آخر ظهور/)).toBeVisible({ timeout: 30_000 });
+  await expect(owner.getByText('لسه فاتح')).toHaveCount(0);
+
+  // 5) Tracking links for every place the shop is shared
+  await owner.goto(`${ADMIN}/customers`);
+  await owner.getByRole('button', { name: 'لينكات التتبع' }).click();
+  await expect(owner.getByText(`${CLIENT}/?utm_source=instagram&utm_medium=story`)).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
 test('a customer confirms an order and follows it until delivery', async ({ browser }) => {
   const errors = [];
 

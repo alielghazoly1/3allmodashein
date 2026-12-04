@@ -31,7 +31,7 @@ export function createApp() {
       credentials: true,
       methods: ['GET', 'POST', 'PATCH', 'DELETE'],
       allowedHeaders: ['Content-Type', 'X-Requested-With'],
-      exposedHeaders: ['X-Request-Id'],
+      exposedHeaders: ['X-Request-Id', 'Date'], // Date: the dashboard keeps its clock in step with the server's
       maxAge: 600,
     }),
   );

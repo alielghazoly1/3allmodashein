@@ -19,6 +19,7 @@ import {
 } from '@3allmoda/ui';
 import { useRegisterMutation } from '../authApi';
 import { StaySignedInNote } from '../components/StaySignedInNote';
+import { firstSource } from '../../tracking/entry';
 import { GuestHelp, WhatsAppSupportButton } from '../../support/components/ContactSupport';
 
 /** Same rules as the API + a confirmation field that only exists in the form. */
@@ -47,7 +48,8 @@ export default function RegisterPage() {
 
   const onSubmit = handleSubmit(async ({ confirmPassword: _confirm, ...values }) => {
     try {
-      const user = await registerAccount(values).unwrap();
+      // + where they first came from (WhatsApp, Instagram…), kept by the browser since their first visit
+      const user = await registerAccount({ ...values, source: firstSource() ?? undefined }).unwrap();
       toast.success(`أهلاً بيك يا ${user.name.split(' ')[0]}! حسابك جاهز 🎉`);
     } catch (err) {
       applyServerErrors(err, setError, ['name', 'phone', 'password']);

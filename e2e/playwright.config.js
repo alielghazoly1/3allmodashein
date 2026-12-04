@@ -47,7 +47,7 @@ export default defineConfig({
       command: 'npm run build -w apps/admin && npm run preview -w apps/admin -- --port 6174 --strictPort',
       cwd: ROOT,
       url: 'http://localhost:6174',
-      env: { API_PROXY_TARGET: API },
+      env: { API_PROXY_TARGET: API, VITE_CLIENT_URL: 'http://localhost:6173' }, // tracking links point at the customer site
       timeout: 180_000,
       reuseExistingServer: false,
     },

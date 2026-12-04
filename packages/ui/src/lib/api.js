@@ -1,5 +1,6 @@
 import { fetchBaseQuery } from '@reduxjs/toolkit/query';
 import { uploadProgress } from './uploadProgress.js';
+import { learnServerTime } from './serverClock.js';
 
 const TIMEOUT_MS = 90_000;
 
@@ -64,6 +65,7 @@ function uploadWithProgress({ url, method = 'POST', body, uploadId }, baseUrl, s
  * - sends the session cookie (credentials: 'include')
  * - adds the CSRF header the API requires
  * - reports 401 (session expired) through `onUnauthorized`
+ * - keeps serverNow() in step with the server's clock (Date header)
  * - `{ body: formData, uploadId }` → upload with live progress (see useUploadProgress)
  */
 export function createBaseQuery({ baseUrl, onUnauthorized }) {
@@ -79,10 +81,12 @@ export function createBaseQuery({ baseUrl, onUnauthorized }) {
 
   return async (args, api, extraOptions) => {
     const { uploadId, ...request } = typeof args === 'string' ? { url: args } : args;
+    const sentAt = Date.now();
     const result =
       uploadId && typeof FormData !== 'undefined' && request.body instanceof FormData
         ? await uploadWithProgress({ ...request, uploadId }, baseUrl, api.signal)
         : await rawBaseQuery(request, api, extraOptions);
+    learnServerTime(result.meta?.response?.headers.get('date'), sentAt, Date.now()); // (uploads have no headers here)
 
     if (result.error?.status === 401) onUnauthorized?.(api);
     return result;

@@ -1,22 +1,25 @@
 import { useMemo } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { formatDate, formatHour, formatNumber, formatShortDate, lastCairoDays } from '@3allmoda/shared';
-import { CHART } from '../../../config';
+import { CHART } from '../config';
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
 /**
- * The server sends only the hours/days with work → every hour of today (0–23) or every day of the range,
- * with 0 where nothing was done (gaps are information: "didn't work between 1 and 3").
+ * The server sends only the hours/days that have something → every hour of the day (0–23) or every day of the
+ * range, with 0 where there was nothing (gaps are information: "never between 1 and 7 in the morning").
  */
-function fillSeries(series = [], days) {
+function fillSeries(series = [], { hourly, days }) {
   const counts = new Map(series.map((row) => [String(row.key), row.count]));
-  if (days === 1) return HOURS.map((hour) => ({ key: hour, label: formatHour(hour), count: counts.get(String(hour)) ?? 0 }));
+  if (hourly) return HOURS.map((hour) => ({ key: hour, label: formatHour(hour), count: counts.get(String(hour)) ?? 0 }));
   return lastCairoDays(days).map((day) => ({ key: day, label: formatShortDate(`${day}T12:00:00Z`), count: counts.get(day) ?? 0 }));
 }
 
+/** [singular, plural (0, 3–10)] → the noun after a count: 0 زيارات · 1 زيارة · 5 زيارات · 12 زيارة */
+const nounFor = (count, [one, few]) => (count === 0 || (count >= 3 && count <= 10) ? few : one);
+
 /** Tooltip: the value leads, the period follows. */
-function WorkTooltip({ active, payload, hourly }) {
+function CountTooltip({ active, payload, hourly, unit }) {
   if (!active || !payload?.length) return null;
   const point = payload[0].payload;
   return (
@@ -27,22 +30,22 @@ function WorkTooltip({ active, payload, hourly }) {
       <p className="mt-1.5 flex items-center gap-2">
         <span className="size-2.5 rounded-[3px]" style={{ backgroundColor: CHART.series }} aria-hidden />
         <b className="text-ink">{formatNumber(point.count)}</b>
-        <span className="text-ink-muted">عملية</span>
+        <span className="text-ink-muted">{nounFor(point.count, unit)}</span>
       </p>
     </div>
   );
 }
 
 /**
- * A team member's actions per hour (today) or per day (7 / 30 days).
- *   <WorkChart series={stats.series} days={1} />
+ * How many things happened per hour of the day or per day — a team member's actions, a customer's visits.
+ *   <CountChart series={stats.series} days={7} unit={['عملية', 'عمليات']} caption="عدد العمليات في كل يوم" />
+ *   <CountChart series={insights.hours} hourly unit={['زيارة', 'زيارات']} caption="…" />
  * One series → no legend box (the card title names it); a hidden table gives screen readers the same numbers.
  */
-export function WorkChart({ series, days }) {
-  const hourly = days === 1;
-  const data = useMemo(() => fillSeries(series, days), [series, days]);
+export function CountChart({ series, days = 30, hourly = false, unit, caption, className }) {
+  const data = useMemo(() => fillSeries(series, { hourly, days }), [series, hourly, days]);
   return (
-    <figure>
+    <figure className={className}>
       <div dir="ltr" className="h-56 w-full" aria-hidden>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }} barCategoryGap={2}>
@@ -58,7 +61,7 @@ export function WorkChart({ series, days }) {
             />
             <YAxis tick={{ fill: CHART.axisText, fontSize: 11 }} axisLine={false} tickLine={false} width={36} allowDecimals={false} />
             {/* the whole column band is the hover target — much bigger than a thin bar */}
-            <Tooltip cursor={{ fill: CHART.track }} content={<WorkTooltip hourly={hourly} />} />
+            <Tooltip cursor={{ fill: CHART.track }} content={<CountTooltip hourly={hourly} unit={unit} />} />
             <Bar
               dataKey="count"
               fill={CHART.series}
@@ -72,11 +75,11 @@ export function WorkChart({ series, days }) {
         </ResponsiveContainer>
       </div>
       <table className="sr-only">
-        <caption>عدد العمليات {hourly ? 'في كل ساعة النهارده' : 'في كل يوم'}</caption>
+        <caption>{caption}</caption>
         <thead>
           <tr>
             <th scope="col">{hourly ? 'الساعة' : 'اليوم'}</th>
-            <th scope="col">العمليات</th>
+            <th scope="col">العدد</th>
           </tr>
         </thead>
         <tbody>

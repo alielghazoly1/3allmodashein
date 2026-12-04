@@ -49,6 +49,11 @@ const schema = z
       .int()
       .min(0)
       .default(process.env.VERCEL ? 1 : 0),
+    /**
+     * Read the visitor's city / country from the CDN's headers (x-vercel-ip-*). On by default on Vercel, whose edge sets
+     * them; anywhere else anyone could type them, so leave it off unless your own proxy sets them.
+     */
+    TRUST_GEO_HEADERS: bool.optional(),
 
     CLOUDINARY_URL: z
       .string()
@@ -120,6 +125,8 @@ export const env = Object.freeze({
   isTest: data.NODE_ENV === 'test',
   /** Running on Vercel — its edge sets trustworthy visitor headers (IP, city, country). */
   isVercel: Boolean(process.env.VERCEL),
+  /** The visitor's city / country headers can be believed (see TRUST_GEO_HEADERS). */
+  trustGeoHeaders: data.TRUST_GEO_HEADERS ?? Boolean(process.env.VERCEL),
   /** Session cookies only travel over HTTPS (on by default in production). */
   cookieSecure: data.COOKIE_SECURE ?? data.NODE_ENV === 'production',
   cloudinaryEnabled: Boolean(data.CLOUDINARY_CLOUD_NAME && data.CLOUDINARY_API_KEY && data.CLOUDINARY_API_SECRET),

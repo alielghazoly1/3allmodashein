@@ -5,6 +5,7 @@ import { getSettings } from './services/settings.js';
 import authRoutes from './modules/auth/auth.routes.js';
 import orderRoutes from './modules/orders/orders.routes.js';
 import supportRoutes from './modules/support/support.routes.js';
+import presenceRoutes from './modules/presence/presence.routes.js';
 import adminRoutes from './modules/admin/admin.routes.js';
 
 export const apiRouter = Router();
@@ -33,4 +34,5 @@ apiRouter.get('/config', async (_req, res) => {
 apiRouter.use('/auth', authRoutes); // customer accounts
 apiRouter.use('/orders', orderRoutes); // customer orders
 apiRouter.use('/support', supportRoutes); // customer ↔ team messages
+apiRouter.use('/presence', presenceRoutes); // «online now» and visits of signed-in customers
 apiRouter.use('/admin', adminRoutes); // dashboard

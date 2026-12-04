@@ -7,5 +7,6 @@ export * from './phone.js';
 export * from './links.js';
 export * from './text.js';
 export * from './format.js';
+export * from './tracking.js';
 export * from './password.js';
 export * from './schemas.js';

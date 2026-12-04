@@ -62,3 +62,16 @@ export const supportLimiter = limiter('support', {
   keyGenerator: (req) => `support:${req.customer._id}`,
   message: 'بعت رسايل كتير في وقت قصير — استنى شوية، الفريق هيرد عليك',
 });
+
+/**
+ * Presence beats, per signed-in device. A page sends about one a minute at most (PRESENCE in shared/tracking.js),
+ * so this only stops a broken or hostile client. Counted in memory: a shared counter would cost a database
+ * write per beat — the very thing the beats are designed to avoid.
+ */
+export const presenceLimiter = limiter('presence', {
+  minutes: 1,
+  limit: 20,
+  shared: false,
+  keyGenerator: (req) => `presence:${req.authSession._id}`,
+  message: 'طلبات كتير جداً، حاول تاني بعد شوية',
+});

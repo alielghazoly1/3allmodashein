@@ -27,7 +27,7 @@ import {
   useInfiniteList,
 } from '@3allmoda/ui';
 import { useGetMemberStatsQuery } from '../teamApi';
-import { WorkChart } from '../components/WorkChart';
+import { CountChart } from '../../../components/CountChart';
 import { StatTile } from '../../../components/StatTile';
 import { useGetActivityListInfiniteQuery } from '../../activity/activityApi';
 import { ActivityList, ActivitySkeleton } from '../../activity/components/ActivityList';
@@ -243,7 +243,13 @@ export default function MemberPage() {
                 description="عشان تعرف كان شغال إمتى (بتوقيت القاهرة)."
               />
               <CardBody className="pt-4">
-                <WorkChart series={stats.series} days={days} />
+                <CountChart
+                  series={stats.series}
+                  days={days}
+                  hourly={days === 1}
+                  unit={['عملية', 'عمليات']}
+                  caption={days === 1 ? 'عدد العمليات في كل ساعة النهارده' : 'عدد العمليات في كل يوم'}
+                />
               </CardBody>
             </Card>
           </div>

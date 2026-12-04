@@ -11,6 +11,7 @@ import { ORDER_LIMITS, PASSWORD_RULES, SUPPORT_LIMITS } from './constants.js';
 import { ROLE_LIST } from './roles.js';
 import { SIMPLE_STATUS_TARGETS } from './orderStatus.js';
 import { SUPPORT_TOPIC_LIST } from './support.js';
+import { SOURCE_EVIDENCE_LIST, TRAFFIC_CHANNELS } from './tracking.js';
 
 /* ───────────────────────── building blocks ───────────────────────── */
 
@@ -85,12 +86,73 @@ const parseJson = (value) => {
 
 const hasAnyValue = (data) => Object.values(data).some((value) => value !== undefined);
 
+/* ───────────────────────── tracking (customer site → API) ─────────────────────────
+ * Analytics must never block a customer: anything invalid here is silently dropped, never a 422.
+ */
+
+const trackingText = (max) =>
+  z
+    .string()
+    .max(500)
+    .transform((value) => sanitizeText(value).slice(0, max) || undefined)
+    .optional()
+    .catch(undefined);
+
+/** Where the visitor came from — see detectTrafficSource(). */
+export const trafficSourceSchema = z
+  .object({
+    channel: z.enum(TRAFFIC_CHANNELS),
+    via: z.enum(SOURCE_EVIDENCE_LIST).optional().catch(undefined),
+    label: trackingText(60),
+    medium: trackingText(60),
+    campaign: trackingText(80),
+    referrer: trackingText(120),
+    /** The first page opened (a path of this site). */
+    landing: z
+      .string()
+      .max(500)
+      .regex(/^\/[^\s]*$/)
+      .transform((path) => path.slice(0, 200))
+      .optional()
+      .catch(undefined),
+    /** When this source was first seen in the browser (before signing up). */
+    at: z.iso.datetime().optional().catch(undefined),
+  })
+  .optional()
+  .catch(undefined);
+
+/** The browser's own description of the device (navigator.userAgentData, Chromium browsers only). */
+export const deviceHintsSchema = z
+  .object({
+    mobile: z.boolean().optional().catch(undefined),
+    platform: trackingText(40),
+    platformVersion: trackingText(30),
+    model: trackingText(80),
+    fullVersionList: z
+      .array(z.object({ brand: z.string().max(80), version: z.string().max(40) }))
+      .max(8)
+      .optional()
+      .catch(undefined),
+  })
+  .optional()
+  .catch(undefined);
+
+/** POST /presence — sent by a signed-in page: «active» while on screen and in use, «away» when hidden, idle or closed. */
+export const presenceBeatSchema = z.strictObject({
+  state: z.enum(['active', 'away'], { error: 'حالة غير صالحة' }),
+  /** Only with the first beat of a page: where this visit came from, and the device. */
+  source: trafficSourceSchema,
+  device: deviceHintsSchema,
+});
+
 /* ───────────────────────── customers ───────────────────────── */
 
 export const registerSchema = z.strictObject({
   name: nameSchema,
   phone: phoneSchema,
   password: passwordSchema,
+  /** Where the customer first came from (kept by the browser since their first visit). */
+  source: trafficSourceSchema,
 });
 
 export const loginSchema = z.strictObject({

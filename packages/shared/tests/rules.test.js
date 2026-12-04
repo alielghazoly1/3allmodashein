@@ -26,6 +26,18 @@ import {
   verifyPaymentSchema,
   formatPhone,
   whatsappLink,
+  PRESENCE,
+  TRACKING_PARAMS,
+  channelLabel,
+  detectTrafficSource,
+  deviceName,
+  deviceSoftware,
+  formatPlace,
+  formatTimeSpent,
+  formatCount,
+  VISITS,
+  mediumLabel,
+  trackingLink,
 } from '../src/index.js';
 
 describe('Egyptian phone numbers', () => {
@@ -251,5 +263,131 @@ describe('order flow and roles', () => {
     expect(permissionsForRoles(['warehouse'])).not.toContain('finance:read');
     expect(permissionsForRoles(['support'])).not.toContain('finance:read');
     expect(permissionsForRoles(['accountant'])).toContain('finance:read');
+  });
+});
+
+describe('where a visitor came from', () => {
+  const SITE = 'https://3allmodashein.vercel.app';
+  const detect = (path = '/', referrer = '', userAgent = 'Mozilla/5.0 (Linux; Android 10; K) Chrome/131.0.0.0 Mobile') =>
+    detectTrafficSource({ url: `${SITE}${path}`, referrer, userAgent });
+
+  it.each([
+    ['/?utm_source=instagram&utm_medium=story', { channel: 'instagram', via: 'link', medium: 'story' }],
+    ['/?utm_source=WhatsApp&utm_medium=status&utm_campaign=eid', { channel: 'whatsapp', via: 'link', medium: 'status', campaign: 'eid' }],
+    ['/?src=wa', { channel: 'whatsapp', via: 'link' }],
+    ['/?utm_source=l.instagram.com', { channel: 'instagram', via: 'link' }],
+    ['/?utm_source=mona_blog', { channel: 'other', via: 'link', label: 'mona_blog' }],
+    ['/?utm_source=facebook&utm_medium=cpc', { channel: 'facebook', via: 'ad', medium: 'cpc' }],
+    ['/?gclid=abc', { channel: 'google', via: 'ad' }],
+    ['/?ttclid=abc', { channel: 'tiktok', via: 'ad' }],
+    ['/?igsh=abc', { channel: 'instagram', via: 'link' }],
+    ['/?fbclid=abc', { channel: 'facebook', via: 'link' }],
+  ])('a link like %s', (path, expected) => {
+    expect(detect(path)).toEqual(expected);
+  });
+
+  it('in-app browsers name their app (and settle fbclid between Facebook and Instagram)', () => {
+    const instagram = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Mobile/15E148 Instagram 337.0.3.23.54 (iPhone14,5; iOS 17_5)';
+    expect(detect('/', '', instagram)).toEqual({ channel: 'instagram', via: 'app' });
+    expect(detect('/?fbclid=x', '', instagram)).toEqual({ channel: 'instagram', via: 'link' });
+    expect(detect('/', '', 'Mozilla/5.0 (Linux; Android 12; wv) Chrome/131 [FB_IAB/FB4A;FBAV/490.0.0.40.108;]')).toEqual({ channel: 'facebook', via: 'app' });
+    expect(detect('/', '', 'Mozilla/5.0 [FBAN/MessengerForiOS;FBAV/400.0]')).toEqual({ channel: 'messenger', via: 'app' });
+    expect(detect('/', '', 'Mozilla/5.0 (Linux; Android 13) trill_350001 BytedanceWebview/d8a21c6')).toEqual({ channel: 'tiktok', via: 'app' });
+  });
+
+  it.each([
+    ['android-app://com.whatsapp/', { channel: 'whatsapp', via: 'referrer', referrer: 'com.whatsapp' }],
+    ['https://l.instagram.com/', { channel: 'instagram', via: 'referrer', referrer: 'l.instagram.com' }],
+    ['https://lm.facebook.com/', { channel: 'facebook', via: 'referrer', referrer: 'lm.facebook.com' }],
+    ['https://www.google.com.eg/', { channel: 'google', via: 'referrer', referrer: 'google.com.eg' }],
+    ['https://mail.google.com/', { channel: 'email', via: 'referrer', referrer: 'mail.google.com' }],
+    ['https://t.me/somechannel', { channel: 'telegram', via: 'referrer', referrer: 't.me' }],
+    ['https://some-blog.com/post', { channel: 'referral', via: 'referrer', label: 'some-blog.com', referrer: 'some-blog.com' }],
+  ])('the page that linked here: %s', (referrer, expected) => {
+    expect(detect('/', referrer)).toEqual(expected);
+  });
+
+  it('nothing to tell → direct; our own pages are not a source', () => {
+    expect(detect('/')).toEqual({ channel: 'direct', via: 'none' });
+    expect(detect('/', `${SITE}/login`)).toEqual({ channel: 'direct', via: 'none' });
+    expect(detectTrafficSource({})).toEqual({ channel: 'direct', via: 'none' });
+    expect(detect('/', 'not a url')).toEqual({ channel: 'direct', via: 'none' });
+  });
+
+  it('never keeps markup or overly long values', () => {
+    const { label, campaign } = detect(`/?utm_source=${encodeURIComponent('<img src=x onerror=alert(1)>evil')}&utm_campaign=${'x'.repeat(300)}`);
+    expect(label).toBe('evil');
+    expect(campaign).toHaveLength(80);
+  });
+
+  it('tracking links, and the parameters removed from the address bar', () => {
+    expect(trackingLink(`${SITE}/`, { channel: 'instagram', medium: 'story', campaign: 'عرض العيد' })).toBe(
+      `${SITE}/?utm_source=instagram&utm_medium=story&utm_campaign=%D8%B9%D8%B1%D8%B6+%D8%A7%D9%84%D8%B9%D9%8A%D8%AF`,
+    );
+    expect(TRACKING_PARAMS).toEqual(expect.arrayContaining(['utm_source', 'src', 'fbclid', 'gclid']));
+    expect(TRACKING_PARAMS).not.toContain('ref'); // «رقم المرجع» in support links
+    expect(channelLabel('other', 'mona_blog')).toBe('mona_blog');
+    expect(channelLabel('instagram')).toBe('إنستجرام');
+    expect(channelLabel(null)).toBe('مش معروف');
+    expect(mediumLabel('story')).toBe('ستوري');
+    expect(mediumLabel('custom')).toBe('custom');
+  });
+});
+
+describe('places, devices and time spent, in words', () => {
+  it.each([
+    [{ city: 'Nasr City', region: 'C', country: 'EG' }, 'مدينة نصر، القاهرة'],
+    [{ city: 'Cairo', region: 'C', country: 'EG' }, 'القاهرة'],
+    [{ city: 'Al Mansurah', region: 'DK', country: 'EG' }, 'المنصورة، الدقهلية'],
+    [{ city: 'Some Village', region: 'BH', country: 'EG' }, 'Some Village، البحيرة'],
+    [{ region: 'GZ', country: 'EG' }, 'الجيزة'],
+    [{ country: 'EG' }, 'مصر'],
+    [{ city: 'Riyadh', country: 'SA' }, 'Riyadh، المملكة العربية السعودية'],
+    [{}, null],
+  ])('%o → %s', (place, expected) => {
+    expect(formatPlace(place)).toBe(expected);
+  });
+
+  it('names devices the way people say them', () => {
+    expect(deviceName({ type: 'phone', brand: 'Samsung', model: 'Galaxy A52' })).toBe('Samsung Galaxy A52');
+    expect(deviceName({ type: 'phone', brand: 'Apple', model: 'iPhone 13' })).toBe('iPhone 13');
+    expect(deviceName({ type: 'phone', brand: 'Xiaomi', model: 'Xiaomi 13T' })).toBe('Xiaomi 13T');
+    expect(deviceName({ type: 'desktop', brand: 'Apple' })).toBe('Mac');
+    expect(deviceName({ type: 'desktop', os: 'Windows' })).toBe('كمبيوتر Windows');
+    expect(deviceName(null)).toBeNull();
+    expect(deviceSoftware({ os: 'Android', osVersion: '14', browser: 'Chrome', browserVersion: '131' })).toBe('Android 14 · Chrome 131');
+    expect(deviceSoftware({ os: 'iOS', osVersion: '17.5', app: 'Instagram' })).toBe('iOS 17.5 · متصفح Instagram');
+  });
+
+  it.each([
+    [0, 'أقل من دقيقة'],
+    [59, 'دقيقة'],
+    [130, 'دقيقتين'],
+    [300, '5 دقايق'],
+    [900, '15 دقيقة'],
+    [3600, 'ساعة'],
+    [4500, 'ساعة و 15 دقيقة'],
+    [7380, 'ساعتين و 3 دقايق'],
+  ])('%i seconds → %s', (seconds, words) => {
+    expect(formatTimeSpent(seconds)).toBe(words);
+  });
+
+  it('counts the Arabic way', () => {
+    expect([0, 1, 2, 3, 10, 11, 1500].map((n) => formatCount(n, VISITS))).toEqual([
+      'مفيش زيارات',
+      'زيارة واحدة',
+      'زيارتين',
+      '3 زيارات',
+      '10 زيارات',
+      '11 زيارة',
+      '1,500 زيارة',
+    ]);
+  });
+
+  it('online leases outlast the beats, and visits restart after the usual 30 minutes', () => {
+    expect(PRESENCE.leaseMs).toBeGreaterThan(PRESENCE.beatMs);
+    expect(PRESENCE.renewAfterMs).toBeLessThan(PRESENCE.beatMs);
+    expect(PRESENCE.newVisitAfterMs).toBe(30 * 60 * 1000);
+    expect(PRESENCE.idleAfterMs).toBeLessThan(PRESENCE.newVisitAfterMs);
   });
 });

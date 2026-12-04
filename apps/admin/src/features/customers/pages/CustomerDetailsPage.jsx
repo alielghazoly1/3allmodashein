@@ -19,7 +19,12 @@ import {
   notifyError,
   useDocumentTitle,
 } from '@3allmoda/ui';
-import { useGetCustomerQuery, useUpdateCustomerMutation } from '../customersApi';
+import { useGetCustomerInsightsQuery, useGetCustomerPresenceQuery, useGetCustomerQuery, useUpdateCustomerMutation } from '../customersApi';
+import { AcquisitionCard } from '../tracking/AcquisitionCard';
+import { DevicesCard } from '../tracking/DevicesCard';
+import { PresenceBadge } from '../tracking/Presence';
+import { SiteActivityCard } from '../tracking/SiteActivityCard';
+import { VisitsLog } from '../tracking/VisitsLog';
 import { OrdersTable } from '../../orders/components/OrdersTable';
 import { ResetPasswordDialog } from '../components/ResetPasswordDialog';
 import { Can } from '../../../components/RequirePermission';
@@ -27,6 +32,13 @@ import { useGetTicketsQuery } from '../../support/supportApi';
 import { TicketsList } from '../../support/components/TicketsList';
 import { usePermissions } from '../../auth/useAuth';
 import { ActivityList } from '../../activity/components/ActivityList';
+
+/**
+ * «Online now» stays live while the page is on screen: one tiny read every 20 seconds (none while the tab is in the
+ * background). The insights and the visits reload only when that read says something changed (customersApi).
+ */
+const PRESENCE_LIVE = { pollingInterval: 20_000, skipPollingIfUnfocused: true, refetchOnMountOrArgChange: 10 };
+const QUIET = { refetchOnFocus: false };
 
 function CustomerTickets({ customerId }) {
   const { data, isLoading } = useGetTicketsQuery({ customer: customerId, limit: 20 });
@@ -43,6 +55,8 @@ function CustomerTickets({ customerId }) {
 export default function CustomerDetailsPage() {
   const { id } = useParams();
   const { data, isLoading, isError } = useGetCustomerQuery(id);
+  const presence = useGetCustomerPresenceQuery(id, PRESENCE_LIVE);
+  const insights = useGetCustomerInsightsQuery(id, QUIET);
   const [updateCustomer, { isLoading: isUpdating }] = useUpdateCustomerMutation();
   const [resetOpen, setResetOpen] = useState(false);
   const { can } = usePermissions();
@@ -78,56 +92,68 @@ export default function CustomerDetailsPage() {
 
   return (
     <>
-      <PageHeader backTo="/customers" backLabel="العملاء" title={customer.name} description={`عميل منذ ${formatDate(customer.createdAt)}`} />
+      <PageHeader
+        backTo="/customers"
+        backLabel="العملاء"
+        title={customer.name}
+        description={`عميل منذ ${formatDate(customer.createdAt)}`}
+        actions={<PresenceBadge presence={presence.data} />}
+      />
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <Card>
-          <CardBody className="space-y-5">
-            <div className="flex items-center gap-3">
-              <Avatar name={customer.name} className="size-14 text-lg" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-lg font-bold">{customer.name}</p>
-                <p className="text-sm text-ink-soft">
-                  <Ltr>{formatPhone(customer.phone)}</Ltr>
-                </p>
+        <div className="space-y-5">
+          <Card>
+            <CardBody className="space-y-5">
+              <div className="flex items-center gap-3">
+                <Avatar name={customer.name} className="size-14 text-lg" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-lg font-bold">{customer.name}</p>
+                  <p className="text-sm text-ink-soft">
+                    <Ltr>{formatPhone(customer.phone)}</Ltr>
+                  </p>
+                </div>
+                <CopyButton value={customer.phone} label="نسخ الرقم" />
               </div>
-              <CopyButton value={customer.phone} label="نسخ الرقم" />
-            </div>
 
-            <Button
-              as="a"
-              href={whatsappLink(customer.phone, `أهلاً ${customer.name.split(' ')[0]} 👋\nمعاك فريق ${BRAND.name}.`)}
-              target="_blank"
-              rel="noopener noreferrer"
-              variant="whatsapp"
-              icon={WhatsAppIcon}
-              fullWidth
-            >
-              واتساب
-            </Button>
+              <Button
+                as="a"
+                href={whatsappLink(customer.phone, `أهلاً ${customer.name.split(' ')[0]} 👋\nمعاك فريق ${BRAND.name}.`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="whatsapp"
+                icon={WhatsAppIcon}
+                fullWidth
+              >
+                واتساب
+              </Button>
 
-            <div className="divide-y divide-line">
-              <InfoRow label="عدد الطلبات">{customer.ordersCount}</InfoRow>
-              <InfoRow label="آخر طلب">{customer.lastOrderAt ? formatDateTime(customer.lastOrderAt) : '—'}</InfoRow>
-              <InfoRow label="آخر دخول">{customer.lastLoginAt ? formatDateTime(customer.lastLoginAt) : '—'}</InfoRow>
-              <InfoRow label="الحساب">{customer.isActive ? <span className="text-emerald-700">نشط</span> : <span className="text-rose-700">موقوف</span>}</InfoRow>
-            </div>
-
-            <Can permission={P.CUSTOMERS_MANAGE}>
-              <div className="grid grid-cols-1 gap-2 border-t border-line pt-5">
-                <Button variant="secondary" icon={KeyRound} onClick={() => setResetOpen(true)}>
-                  كلمة مرور مؤقتة
-                </Button>
-                <Button variant={customer.isActive ? 'danger-soft' : 'success'} icon={customer.isActive ? Ban : UserCheck} loading={isUpdating} onClick={toggleActive}>
-                  {customer.isActive ? 'إيقاف الحساب' : 'تفعيل الحساب'}
-                </Button>
+              <div className="divide-y divide-line">
+                <InfoRow label="عدد الطلبات">{customer.ordersCount}</InfoRow>
+                <InfoRow label="آخر طلب">{customer.lastOrderAt ? formatDateTime(customer.lastOrderAt) : '—'}</InfoRow>
+                <InfoRow label="آخر دخول">{customer.lastLoginAt ? formatDateTime(customer.lastLoginAt) : '—'}</InfoRow>
+                <InfoRow label="الحساب">{customer.isActive ? <span className="text-ink">مفعّل</span> : <span className="text-rose-700">موقوف</span>}</InfoRow>
               </div>
-              <ResetPasswordDialog customer={customer} open={resetOpen} onClose={() => setResetOpen(false)} />
-            </Can>
-          </CardBody>
-        </Card>
+
+              <Can permission={P.CUSTOMERS_MANAGE}>
+                <div className="grid grid-cols-1 gap-2 border-t border-line pt-5">
+                  <Button variant="secondary" icon={KeyRound} onClick={() => setResetOpen(true)}>
+                    كلمة مرور مؤقتة
+                  </Button>
+                  <Button variant={customer.isActive ? 'danger-soft' : 'success'} icon={customer.isActive ? Ban : UserCheck} loading={isUpdating} onClick={toggleActive}>
+                    {customer.isActive ? 'إيقاف الحساب' : 'تفعيل الحساب'}
+                  </Button>
+                </div>
+                <ResetPasswordDialog customer={customer} open={resetOpen} onClose={() => setResetOpen(false)} />
+              </Can>
+            </CardBody>
+          </Card>
+          <AcquisitionCard acquisition={insights.data?.acquisition} createdAt={customer.createdAt} isLoading={insights.isLoading} />
+          <DevicesCard devices={insights.data?.devices} isLoading={insights.isLoading} />
+        </div>
 
         <div className="space-y-5">
+          <SiteActivityCard insights={insights.data} isLoading={insights.isLoading} isFetching={insights.isFetching} />
+          <VisitsLog customerId={customer.id} />
           <Card>
             <CardHeader icon={Package} title="طلبات العميل" description={`${orders.length} طلب — اضغط على أي طلب لتشوف مراحله`} />
             <div className="p-2 sm:p-3">

@@ -17,6 +17,7 @@ export default defineConfig({
       CLOUDINARY_CLOUD_NAME: 'demo',
       CLOUDINARY_API_KEY: '000000000000000',
       CLOUDINARY_API_SECRET: 'test-cloudinary-secret',
+      TRUST_GEO_HEADERS: 'true', // tests send Vercel's city / country headers themselves
     },
   },
 });

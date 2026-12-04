@@ -18,6 +18,11 @@ export const toAdminCustomer = (customer) => ({
   lastOrderAt: customer.lastOrderAt ?? null,
   lastLoginAt: customer.lastLoginAt ?? null,
   createdAt: customer.createdAt,
+  // tracking (services/presence.js)
+  source: customer.acquisition?.channel ? { channel: customer.acquisition.channel, label: customer.acquisition.label ?? null } : null,
+  visits: customer.visits ?? 0,
+  lastSeenAt: customer.lastSeenAt ?? null,
+  onlineUntil: customer.onlineUntil ?? null,
 });
 
 /** An admin account (never includes the password hash). */

@@ -1,3 +1,4 @@
+import './features/tracking/capture'; // first: where the visit came from, before the router reads the address
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';

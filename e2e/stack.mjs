@@ -19,7 +19,7 @@ registerHooks({
 });
 
 const { MongoMemoryServer } = await import('mongodb-memory-server');
-const mongod = await MongoMemoryServer.create();
+const mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 60_000 } }); // the 10 s default is tight while Windows Defender scans mongod
 
 Object.assign(process.env, {
   NODE_ENV: 'test', // never reads server/.env, quiet logs, no rate limits
@@ -30,6 +30,7 @@ Object.assign(process.env, {
   JWT_ADMIN_SECRET: 'e2e-admin-secret-0123456789-stuvwxyzabcdefghijklm',
   CORS_ORIGINS: 'http://localhost:6173,http://localhost:6174',
   SUPPORT_WHATSAPP: '01000000000',
+  TRUST_GEO_HEADERS: 'true', // the tracking scenario sends the city / country headers Vercel's edge adds
 });
 
 const { connectDB } = await import(SERVER('config/db.js'));

@@ -100,17 +100,25 @@ const clearSessionCookie = (res, kind) => res.clearCookie(POLICIES[kind].cookie,
 
 /* ───────────── the device ───────────── */
 
-/** City / country from Vercel's edge. Only there: anywhere else these headers could be typed by anyone. */
-function requestLocation(req) {
-  if (!env.isVercel) return {};
+/**
+ * City / governorate / country from Vercel's edge (approximate: often the mobile network's city).
+ * Only where they can be believed (env.trustGeoHeaders): anywhere else these headers could be typed by anyone.
+ */
+export function requestLocation(req) {
+  if (!env.trustGeoHeaders) return {};
   const country = req.get('x-vercel-ip-country');
+  const region = req.get('x-vercel-ip-country-region');
   let city;
   try {
     city = decodeURIComponent(req.get('x-vercel-ip-city') ?? '').trim().slice(0, 60) || undefined;
   } catch {
     city = undefined;
   }
-  return { ...(/^[A-Z]{2}$/.test(country ?? '') && { country }), ...(city && { city }) };
+  return {
+    ...(/^[A-Z]{2}$/.test(country ?? '') && { country }),
+    ...(/^[A-Z0-9]{1,3}$/.test(region ?? '') && { region }),
+    ...(city && { city }),
+  };
 }
 
 function describeRequest(req) {
@@ -174,13 +182,19 @@ export async function resolveSession(req, res, kind) {
   return found;
 }
 
-/** Logs this browser out: deletes its session on the server and removes the cookie. */
+/**
+ * Logs this browser out: deletes its session on the server and removes the cookie.
+ * → the session that ended (null if there was none), for what must follow it (the customer goes offline).
+ */
 export async function endSession(req, res, kind, { keepCookie = false } = {}) {
   const raw = req.cookies?.[POLICIES[kind].cookie];
   const token = parseToken(raw);
-  if (token) await Session.deleteOne({ _id: token.id, kind, tokenHash: hashSecret(kind, token.secret) });
+  const ended = token
+    ? await Session.findOneAndDelete({ _id: token.id, kind, tokenHash: hashSecret(kind, token.secret) }).select('user onlineUntil visit').lean()
+    : null;
   if (!keepCookie && raw !== undefined) clearSessionCookie(res, kind);
   if (req.cookies?.[LEGACY_COOKIES[kind]] !== undefined) clearLegacyCookie(res, kind);
+  return ended;
 }
 
 /** Ends every session of an account — except `except` (the device that asked) when given. */

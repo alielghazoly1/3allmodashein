@@ -33,6 +33,7 @@ export { useCamera } from './hooks/useCamera.js';
 export { useOnlineStatus } from './hooks/useOnlineStatus.js';
 export { useUploadProgress } from './hooks/useUploadProgress.js';
 export { useInfiniteList } from './hooks/useInfiniteList.js';
+export { useNow } from './hooks/useNow.js';
 export { useVoiceRecorder, VOICE_ERRORS } from './hooks/useVoiceRecorder.js';
 
 // Utilities
@@ -41,3 +42,4 @@ export { getErrorDetails, getErrorMessage, notifyError, applyServerErrors } from
 export { compressImage, prepareImage, prepareImages } from './utils/image.js';
 export { toMessageBody } from './utils/support.js';
 export { createBaseQuery, cursorPages, listTags } from './lib/api.js';
+export { serverNow } from './lib/serverClock.js';

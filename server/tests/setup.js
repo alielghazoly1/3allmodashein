@@ -7,6 +7,7 @@ import '../src/models/SupportTicket.js';
 import '../src/models/Settings.js';
 import '../src/models/Activity.js';
 import '../src/models/Session.js';
+import '../src/models/Visit.js';
 import '../src/models/RateLimitCounter.js';
 import { clearSettingsCache } from '../src/services/settings.js';
 

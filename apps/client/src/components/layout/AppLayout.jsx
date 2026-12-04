@@ -5,6 +5,7 @@ import { BRAND } from '@3allmoda/shared';
 import { Avatar, Button, InstagramIcon, Logo, PageLoader, cn } from '@3allmoda/ui';
 import { useAuth, useLogout } from '../../features/auth/useAuth';
 import { useGetUnreadSupportQuery } from '../../features/support/supportApi';
+import { usePresence } from '../../features/tracking/usePresence';
 import { LOGO_URL } from '../../config';
 
 /** Unread replies from the team (polled every minute). */
@@ -62,6 +63,7 @@ export default function AppLayout() {
   const { user } = useAuth();
   const { logout, isLoggingOut } = useLogout();
   const unread = useUnreadSupport();
+  usePresence(); // the team sees the customer «online now»
 
   return (
     <div className="flex min-h-dvh flex-col bg-brand-glow">
