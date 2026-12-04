@@ -1,6 +1,6 @@
 /**
  * What the team sees about a customer's visits and devices (services/presence.js).
- * Never sent to customers. No IP address and no user-agent string — the readable device and an approximate place.
+ * Never sent to customers. No IP address and no user-agent string — the readable device and the country.
  */
 
 const pick = (object, keys) =>
@@ -8,18 +8,12 @@ const pick = (object, keys) =>
 
 const DEVICE_FIELDS = ['type', 'brand', 'model', 'os', 'osVersion', 'browser', 'browserVersion', 'app'];
 const SOURCE_FIELDS = ['channel', 'via', 'label', 'medium', 'campaign', 'referrer', 'landing'];
-const PLACE_FIELDS = ['city', 'region', 'country'];
 
 /** Sessions opened before devices were read in detail only have the short labels of «الأجهزة المسجّل منها». */
 const LEGACY_TYPES = { mobile: 'phone', tablet: 'tablet', desktop: 'desktop' };
 
 export const toAdminDevice = (device) => {
   const fields = pick(device, DEVICE_FIELDS);
-  return Object.keys(fields).length ? fields : null;
-};
-
-const toPlace = (doc) => {
-  const fields = pick(doc, PLACE_FIELDS);
   return Object.keys(fields).length ? fields : null;
 };
 
@@ -31,7 +25,7 @@ export const toAdminCustomerDevice = (session, now = Date.now()) => ({
   device:
     toAdminDevice(session.device) ??
     toAdminDevice({ type: LEGACY_TYPES[session.deviceType], os: session.os === 'iPhone' ? 'iOS' : session.os, browser: session.browser }),
-  place: toPlace(session),
+  country: session.country ?? null,
   signedInAt: session.createdAt,
   lastActiveAt: session.lastActiveAt ?? session.lastSeenAt,
   online: session.onlineUntil?.getTime() > now,
@@ -46,6 +40,6 @@ export const toAdminVisit = (visit, liveVisits = new Set()) => ({
   durationSec: Math.max(0, Math.round((visit.lastActiveAt - visit.startedAt) / 1000)),
   source: pick(visit, SOURCE_FIELDS),
   device: toAdminDevice(visit.device),
-  place: toPlace(visit),
+  country: visit.country ?? null,
   live: liveVisits.has(String(visit._id)),
 });

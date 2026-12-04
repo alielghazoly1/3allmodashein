@@ -1,8 +1,6 @@
 import { formatCount, formatDateTime } from '@3allmoda/shared';
 import { Avatar, cn, useNow } from '@3allmoda/ui';
-import { isOnline, seenAgo } from './display';
-
-const DEVICES = { one: 'جهاز', two: 'جهازين', few: 'أجهزة', many: 'جهاز' };
+import { DEVICES, isOnline, seenAgo } from './display';
 
 export function OnlineDot({ className }) {
   return (

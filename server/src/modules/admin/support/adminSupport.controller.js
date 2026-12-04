@@ -85,6 +85,7 @@ export async function replyToTicket(req, res) {
     {
       $push: { messages: buildMessage({ author: 'staff', staffId: req.admin._id, text: message, attachments }) },
       $set: { status: 'answered', lastMessageAt: new Date() },
+      $unset: { waitingSince: 1 },
       $inc: { customerUnread: 1 },
     },
     { runValidators: true },
@@ -106,7 +107,9 @@ export async function replyToTicket(req, res) {
 /** Close (solved) or re-open a conversation. */
 export async function updateTicket(req, res) {
   const { status } = req.validated.body;
-  const updated = await SupportTicket.findByIdAndUpdate(req.validated.params.id, { $set: { status } });
+  // re-opened: waiting for the team from now on (or still since earlier) — closed: nobody waits anymore
+  const waiting = status === 'open' ? { $min: { waitingSince: new Date() } } : { $unset: { waitingSince: 1 } };
+  const updated = await SupportTicket.findByIdAndUpdate(req.validated.params.id, { $set: { status }, ...waiting });
   if (!updated) throw notFound();
 
   await logActivity(req.admin, status === 'closed' ? ACTIVITY.TICKET_CLOSED : ACTIVITY.TICKET_REOPENED, {

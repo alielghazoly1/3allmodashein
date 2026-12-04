@@ -49,6 +49,37 @@ describe('customer support', () => {
     expect(list.body.items[0]).toMatchObject({ id: ticket.id, preview: 'سؤال كمان', lastAuthor: 'customer' });
   });
 
+  it('knows since when the customer has been waiting for an answer — and the open customer page shows it', async () => {
+    const mona = await customer();
+    const team = await adminClient(['support']);
+    const { ticket } = (await mona.post('/api/support/tickets').send({ topic: 'other', message: 'عندي سؤال' })).body;
+    const view = async () => (await team.get(`/api/admin/support/${ticket.id}`)).body.ticket;
+    const customerId = (await mona.get('/api/auth/me')).body.user.id;
+    const badge = async () => (await team.get(`/api/admin/customers/${customerId}/presence`)).body.support;
+
+    const first = await view();
+    expect(first.waitingSince).toBe(first.messages[0].at); // since the first message, not the automatic reply
+    expect(await badge()).toEqual({ total: 1, waitingSince: [first.waitingSince] });
+
+    // more messages before anyone answers: still waiting since the first one
+    await mona.post(`/api/support/tickets/${ticket.id}/messages`).send({ message: 'لو سمحت حد يرد' });
+    expect((await view()).waitingSince).toBe(first.waitingSince);
+
+    await team.post(`/api/admin/support/${ticket.id}/messages`).send({ message: 'أهلاً، اتفضلي' });
+    expect((await view()).waitingSince).toBeNull();
+    expect(await badge()).toEqual({ total: 1, waitingSince: [] });
+
+    const asked = (await mona.post(`/api/support/tickets/${ticket.id}/messages`).send({ message: 'شكراً، وسؤال كمان' })).body.ticket;
+    expect((await view()).waitingSince).toBe(asked.messages.at(-1).at); // waiting again — from this message
+
+    await team.patch(`/api/admin/support/${ticket.id}`).send({ status: 'closed' });
+    expect((await view()).waitingSince).toBeNull();
+    await team.patch(`/api/admin/support/${ticket.id}`).send({ status: 'open' });
+    expect((await view()).waitingSince).not.toBeNull(); // re-opened by the team: waiting on the team again
+    expect((await team.get('/api/admin/support?status=open')).body.items[0].waitingSince).toBe((await view()).waitingSince);
+    expect((await mona.get('/api/support/tickets')).body.items[0]).not.toHaveProperty('waitingSince'); // the team's business only
+  });
+
   it('keeps conversations private between customers', async () => {
     const mona = await customer('01012345678');
     const sara = await customer('01112345678', 'Sara Hany');

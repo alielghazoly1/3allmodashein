@@ -42,6 +42,8 @@ const ticketSchema = new mongoose.Schema(
     status: { type: String, enum: SUPPORT_STATUS_LIST, default: 'open' },
     messages: { type: [messageSchema], default: [] },
     lastMessageAt: { type: Date, default: Date.now },
+    /** Since when the customer waits for the team (status open): their first message after the team's last reply. */
+    waitingSince: { type: Date },
     /** Team replies the customer hasn't opened yet (badge in the customer app). */
     customerUnread: { type: Number, default: 0 },
   },

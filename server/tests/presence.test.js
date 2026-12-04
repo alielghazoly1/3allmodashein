@@ -4,7 +4,7 @@ import { Customer } from '../src/models/Customer.js';
 import { Session } from '../src/models/Session.js';
 import { Visit } from '../src/models/Visit.js';
 import { detectDevice } from '../src/core/device.js';
-import { adminClient, client, registerCustomer } from './helpers.js';
+import { adminClient, client, createAdmin, registerCustomer } from './helpers.js';
 
 const UA = {
   // Chrome on Android hides the model ("K") — the client hints below are where it comes from
@@ -93,14 +93,44 @@ describe('online now and visits', () => {
       via: 'link',
       medium: 'status',
       device: { type: 'phone', brand: 'Samsung', model: 'Galaxy A52', os: 'Android', osVersion: '14', browser: 'Chrome', browserVersion: '131' },
-      city: 'Alexandria',
-      region: 'ALX',
       country: 'EG',
     });
     expect(visit.device.key).toBeUndefined();
     const session = await Session.findOne({ user: id }).lean();
     expect(session.device).toMatchObject({ model: 'Galaxy A52', key: expect.any(String) });
     expect(String(session.visit)).toBe(String(visit._id));
+    expect(doc.country).toBe('EG');
+  });
+
+  it("keeps only the customer's country — never their city or governorate (team accounts keep it, to spot a stranger)", async () => {
+    const c = client({ userAgent: UA.android });
+    expect((await registerCustomer(c).set(ALEXANDRIA)).status).toBe(201);
+    const { _id: id } = await customer();
+    expect((await Customer.findById(id).lean()).country).toBe('EG'); // known from the sign-up itself
+    await beat(c, active(), ALEXANDRIA);
+
+    const session = await Session.findOne({ user: id }).lean();
+    const [visit] = await Visit.find({ customer: id }).lean();
+    for (const doc of [session, visit]) {
+      expect(doc.country).toBe('EG');
+      expect(doc).not.toHaveProperty('city');
+      expect(doc).not.toHaveProperty('region');
+    }
+    expect((await c.get('/api/auth/sessions').set(ALEXANDRIA)).body.items[0]).toMatchObject({ country: 'EG', city: null });
+
+    // a session from before «country only» forgets its city the next time it is used
+    await Session.collection.updateOne({ _id: session._id }, { $set: { city: 'Alexandria', region: 'ALX', lastSeenAt: new Date(Date.now() - 60 * MINUTE) } });
+    expect((await c.get('/api/auth/me').set(ALEXANDRIA)).status).toBe(200);
+    const cleaned = await Session.findById(session._id).lean();
+    expect(cleaned).not.toHaveProperty('city');
+    expect(cleaned).not.toHaveProperty('region');
+    expect(cleaned.country).toBe('EG');
+
+    await createAdmin({ username: 'mariam', roles: ['support'] });
+    const staff = client();
+    expect((await staff.post('/api/admin/auth/login').set(ALEXANDRIA).send({ username: 'mariam', password: 'Admin12345' })).status).toBe(200);
+    expect(await Session.findOne({ kind: 'admin' }).lean()).toMatchObject({ country: 'EG', region: 'ALX', city: 'Alexandria' });
+    expect((await staff.get('/api/admin/auth/sessions')).body.items[0]).toMatchObject({ country: 'EG', city: 'Alexandria' });
   });
 
   it('beats in quick succession (several tabs) write nothing', async () => {
@@ -268,17 +298,14 @@ describe('the team sees it in the dashboard', () => {
     expect(insights.hours).toHaveLength(1);
     expect(insights.channels).toEqual([{ channel: 'instagram', count: 1 }]);
     expect(insights.devices).toHaveLength(1);
-    expect(insights.devices[0]).toMatchObject({
-      online: true,
-      device: { type: 'phone', brand: 'Samsung', model: 'Galaxy A52' },
-      place: { city: 'Alexandria', region: 'ALX', country: 'EG' },
-    });
+    expect(insights.devices[0]).toMatchObject({ online: true, device: { type: 'phone', brand: 'Samsung', model: 'Galaxy A52' }, country: 'EG' });
+    expect(JSON.stringify(insights)).not.toMatch(/Alexandria|ALX|"city"|"region"/);
     expect(JSON.stringify(insights)).not.toMatch(/userAgent|"ip"|tokenHash/);
     expect(insights.devices[0].device).not.toHaveProperty('key');
 
     const visits = await team.get(`${base}/visits`);
     expect(visits.body.total).toBe(1);
-    expect(visits.body.items[0]).toMatchObject({ live: true, source: { channel: 'instagram', medium: 'story' }, device: { model: 'Galaxy A52' } });
+    expect(visits.body.items[0]).toMatchObject({ live: true, source: { channel: 'instagram', medium: 'story' }, device: { model: 'Galaxy A52' }, country: 'EG' });
 
     await beat(insta.c, { state: 'away' });
     expect((await team.get(`${base}/visits`)).body.items[0].live).toBe(false);

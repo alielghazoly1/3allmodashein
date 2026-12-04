@@ -36,6 +36,8 @@ const customerSchema = new mongoose.Schema(
     lastSeenAt: { type: Date },
     /** «Online now» while this is in the future (the latest lease of any of the customer's devices). */
     onlineUntil: { type: Date },
+    /** The country they last used the site from (ISO code, e.g. EG) — set at sign-up and at each visit; never the city. */
+    country: { type: String, maxlength: 2 },
   },
   { timestamps: true },
 );

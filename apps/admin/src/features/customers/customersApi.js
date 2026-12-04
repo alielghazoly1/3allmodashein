@@ -7,6 +7,11 @@ import { api } from '../../app/api';
  * changes — never on a timer of their own, so the page costs the server almost nothing.
  */
 const presenceVersion = (presence) => `${presence.visits}|${presence.online}|${presence.activeDevices}`;
+/** A conversation started or stopped waiting for the team → the conversations shown on the page reload. */
+const supportVersion = (presence) => `${presence.support?.total}|${presence.support?.waitingSince?.join()}`;
+
+/** For what the presence above reloads: not again on window focus (the presence read already does). */
+export const QUIET = { refetchOnFocus: false };
 
 export const customersApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -21,7 +26,10 @@ export const customersApi = api.injectEndpoints({
       query: (id) => `/customers/${id}`,
       providesTags: (_result, _error, id) => [{ type: 'Customer', id }],
     }),
-    /** { online, onlineUntil, lastSeenAt, visits, activeDevices } — polled while the customer's page is open. */
+    /**
+     * { online, onlineUntil, lastSeenAt, visits, activeDevices, support: { total, waitingSince[] } } — polled while the
+     * customer's page is open (support: null without the support permission).
+     */
     getCustomerPresence: build.query({
       query: (id) => `/customers/${id}/presence`,
       providesTags: (_result, _error, id) => [{ type: 'Customer', id }],
@@ -32,6 +40,7 @@ export const customersApi = api.injectEndpoints({
           if (before && presenceVersion(before) !== presenceVersion(data)) {
             dispatch(api.util.invalidateTags([{ type: 'CustomerInsights', id }, { type: 'CustomerVisits', id }]));
           }
+          if (before && supportVersion(before) !== supportVersion(data)) dispatch(api.util.invalidateTags([{ type: 'Ticket', id: 'LIST' }]));
         } catch {
           // the page shows the failed request itself
         }

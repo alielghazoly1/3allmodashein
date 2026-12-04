@@ -1,8 +1,9 @@
 import { Link, useNavigate } from 'react-router';
-import { ChevronLeft, Images, Link2, UserRound } from 'lucide-react';
-import { PERMISSIONS as P, formatDateTime, formatMoney, formatPhone, formatRelative } from '@3allmoda/shared';
-import { Ltr, OrderProgress, Skeleton, StatusBadge, cn } from '@3allmoda/ui';
+import { AlarmClock, ChevronLeft, Images, Link2, UserRound } from 'lucide-react';
+import { PERMISSIONS as P, formatDateTime, formatMoney, formatPhone, formatRelative, formatWaited } from '@3allmoda/shared';
+import { Ltr, OrderProgress, Skeleton, StatusBadge, cn, useNow } from '@3allmoda/ui';
 import { usePermissions } from '../../auth/useAuth';
+import { orderRowDelay } from '../lateness';
 import { StaffSteps } from './StaffSteps';
 
 /** Who did the latest step ("بواسطة مريم"), or the customer for a new order. */
@@ -13,6 +14,25 @@ function LastStep({ step, className }) {
       <UserRound className="size-3 shrink-0" aria-hidden />
       <span className="truncate">{step.by ? `بواسطة ${step.by}` : 'من العميل'}</span>
     </p>
+  );
+}
+
+/**
+ * «متأخر · بقاله 4 أيام» — the order stayed in its stage longer than the stage allows (shared LATE_AFTER_HOURS).
+ * Re-checked on the shared clock, so an order turns late by itself while the page is open.
+ */
+function LateBadge({ order, className }) {
+  const now = useNow();
+  const delay = orderRowDelay(order, now);
+  if (!delay.late) return null;
+  return (
+    <span
+      className={cn('inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200', className)}
+      title={`المرحلة دي المفروض متزيدش عن ${formatWaited(delay.limitMs)}`}
+    >
+      <AlarmClock className="size-3 shrink-0" aria-hidden />
+      متأخر · بقاله {formatWaited(delay.inStageMs)}
+    </span>
   );
 }
 
@@ -31,8 +51,18 @@ function LoadingRows() {
  *   hideCustomer — on a customer's own page
  *   compact      — fewer columns (dashboard widget)
  *   highlight    — a team member's id: their steps stand out in the "الفريق" column
+ *   flagLate     — mark the orders that stayed too long in their stage («متأخر»)
  */
-export function OrdersTable({ orders, isLoading, hideCustomer = false, compact = false, highlight, emptyText = 'مفيش طلبات هنا.', className }) {
+export function OrdersTable({
+  orders,
+  isLoading,
+  hideCustomer = false,
+  compact = false,
+  highlight,
+  flagLate = false,
+  emptyText = 'مفيش طلبات هنا.',
+  className,
+}) {
   const navigate = useNavigate();
   const { can } = usePermissions();
   const showAmount = can(P.FINANCE_READ) && !compact;
@@ -78,9 +108,10 @@ export function OrdersTable({ orders, isLoading, hideCustomer = false, compact =
                 </td>
               )}
               <td className="px-4 py-3.5">
-                <div className="w-36 space-y-2">
+                <div className={cn('space-y-2', flagLate ? 'w-40' : 'w-36')}>
                   <StatusBadge status={order.status} size="sm" />
                   <OrderProgress status={order.status} />
+                  {flagLate && <LateBadge order={order} />}
                   <LastStep step={order.lastStep} />
                 </div>
               </td>
@@ -126,6 +157,7 @@ export function OrdersTable({ orders, isLoading, hideCustomer = false, compact =
                 <Ltr className="font-bold tracking-wide">{order.code}</Ltr>
                 <StatusBadge status={order.status} size="sm" />
               </div>
+              {flagLate && <LateBadge order={order} className="mt-2" />}
               {!hideCustomer && (
                 <p className="mt-2 text-sm">
                   <span className="font-semibold">{order.customer?.name}</span>

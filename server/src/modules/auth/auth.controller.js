@@ -1,7 +1,7 @@
 import { Customer } from '../../models/Customer.js';
 import { ApiError } from '../../core/ApiError.js';
 import { hashPassword } from '../../core/password.js';
-import { endSession, startSession } from '../../core/session.js';
+import { endSession, requestLocation, startSession } from '../../core/session.js';
 import { changePasswordHandler, verifyCredentials } from '../../core/credentials.js';
 import { sessionHandlers } from '../../core/sessionHandlers.js';
 import { acquisitionFrom, signOff } from '../../services/presence.js';
@@ -16,7 +16,13 @@ export async function register(req, res) {
     throw ApiError.conflict(message, [{ field: 'phone', message }]);
   }
 
-  const customer = await Customer.create({ name, phone, passwordHash: await hashPassword(password), acquisition: acquisitionFrom(source) });
+  const customer = await Customer.create({
+    name,
+    phone,
+    passwordHash: await hashPassword(password),
+    acquisition: acquisitionFrom(source),
+    ...requestLocation(req), // { country } — never the city
+  });
   await startSession(req, res, 'customer', customer);
   res.status(201).json({ user: toCustomerUser(customer) });
 }

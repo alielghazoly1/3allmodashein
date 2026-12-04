@@ -101,12 +101,17 @@ const clearSessionCookie = (res, kind) => res.clearCookie(POLICIES[kind].cookie,
 /* ───────────── the device ───────────── */
 
 /**
- * City / governorate / country from Vercel's edge (approximate: often the mobile network's city).
- * Only where they can be believed (env.trustGeoHeaders): anywhere else these headers could be typed by anyone.
+ * Where the request comes from, read from Vercel's edge (the network's location — approximate, never GPS).
+ * Customers: the country only — the shop only needs to know they are in Egypt, so their city is never kept.
+ * Team members also keep the city and governorate, to spot a sign-in that isn't theirs on their account page.
+ * Only where these headers can be believed (env.trustGeoHeaders): anywhere else they could be typed by anyone.
  */
-export function requestLocation(req) {
+export function requestLocation(req, kind = 'customer') {
   if (!env.trustGeoHeaders) return {};
   const country = req.get('x-vercel-ip-country');
+  const place = /^[A-Z]{2}$/.test(country ?? '') ? { country } : {};
+  if (kind !== 'admin') return place;
+
   const region = req.get('x-vercel-ip-country-region');
   let city;
   try {
@@ -114,14 +119,13 @@ export function requestLocation(req) {
   } catch {
     city = undefined;
   }
-  return {
-    ...(/^[A-Z]{2}$/.test(country ?? '') && { country }),
-    ...(/^[A-Z0-9]{1,3}$/.test(region ?? '') && { region }),
-    ...(city && { city }),
-  };
+  return { ...place, ...(/^[A-Z0-9]{1,3}$/.test(region ?? '') && { region }), ...(city && { city }) };
 }
 
-function describeRequest(req) {
+/** Customer sessions from before «country only» may still hold a city: removed the next time they are touched. */
+const FORGET_PRECISE_PLACE = Object.freeze({ city: 1, region: 1 });
+
+function describeRequest(req, kind) {
   const userAgent = String(req.get('user-agent') ?? '').slice(0, 400);
   const { browser, os, deviceType } = describeUserAgent(userAgent);
   return {
@@ -130,7 +134,7 @@ function describeRequest(req) {
     ...(browser && { browser }),
     ...(os && { os }),
     ...(deviceType && { deviceType }),
-    ...requestLocation(req),
+    ...requestLocation(req, kind),
   };
 }
 
@@ -152,7 +156,7 @@ export async function startSession(req, res, kind, account, { expiresAt } = {}) 
     tokenVersion: account.tokenVersion,
     expiresAt: expiresAt ?? new Date(now + POLICIES[kind].maxAgeMs),
     lastSeenAt: new Date(now),
-    ...describeRequest(req),
+    ...describeRequest(req, kind),
   });
 
   setSessionCookie(res, kind, `${session.id}.${secret}`, session.expiresAt.getTime() - now);
@@ -242,11 +246,12 @@ async function keepAlive(req, res, kind, session, raw) {
     update.expiresAt = new Date(now + maxAgeMs);
   }
   if (update.expiresAt || now - session.lastSeenAt.getTime() >= SESSION_LIMITS.touchEveryMs) {
-    Object.assign(update, { lastSeenAt: new Date(now), ...(req.ip && { ip: req.ip }), ...requestLocation(req) });
+    Object.assign(update, { lastSeenAt: new Date(now), ...(req.ip && { ip: req.ip }), ...requestLocation(req, kind) });
   }
   if (Object.keys(update).length === 0) return;
 
-  await Session.updateOne({ _id: session._id }, { $set: update });
+  const forget = kind === 'customer' && (session.city || session.region);
+  await Session.updateOne({ _id: session._id }, { $set: update, ...(forget && { $unset: FORGET_PRECISE_PLACE }) });
   Object.assign(session, update);
   if (update.expiresAt) setSessionCookie(res, kind, raw, maxAgeMs);
 }

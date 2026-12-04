@@ -1,6 +1,6 @@
 /**
  * Customer tracking rules shared by the API, the customer site and the dashboard:
- * where a visitor came from (WhatsApp, Instagram…), how «online now» and visits work, and how a place is named.
+ * where a visitor came from (WhatsApp, Instagram…), how «online now» and visits work, and the country's name.
  */
 import { sanitizeText } from './text.js';
 
@@ -302,87 +302,6 @@ export function trackingLink(siteUrl, { channel, medium, campaign }) {
 
 /* ───────────────────────── places ───────────────────────── */
 
-/** Egypt's governorates by their ISO 3166-2 code (what Vercel's edge reports as the region). */
-export const EG_GOVERNORATES = Object.freeze({
-  C: 'القاهرة',
-  GZ: 'الجيزة',
-  ALX: 'الإسكندرية',
-  KB: 'القليوبية',
-  DK: 'الدقهلية',
-  SHR: 'الشرقية',
-  GH: 'الغربية',
-  MNF: 'المنوفية',
-  BH: 'البحيرة',
-  KFS: 'كفر الشيخ',
-  DT: 'دمياط',
-  PTS: 'بورسعيد',
-  IS: 'الإسماعيلية',
-  SUZ: 'السويس',
-  FYM: 'الفيوم',
-  BNS: 'بني سويف',
-  MN: 'المنيا',
-  AST: 'أسيوط',
-  SHG: 'سوهاج',
-  KN: 'قنا',
-  LX: 'الأقصر',
-  ASN: 'أسوان',
-  BA: 'البحر الأحمر',
-  WAD: 'الوادي الجديد',
-  MT: 'مطروح',
-  SIN: 'شمال سيناء',
-  JS: 'جنوب سيناء',
-});
-
-/** Common Egyptian city names as IP-location databases spell them (several spellings each). */
-const EG_CITIES = new Map(
-  Object.entries({
-    القاهرة: ['cairo'],
-    الجيزة: ['giza', 'al jizah'],
-    الإسكندرية: ['alexandria', 'al iskandariyah'],
-    'شبرا الخيمة': ['shubra el kheima', 'shubra al khaymah', 'shubra'],
-    بورسعيد: ['port said', 'bur said'],
-    السويس: ['suez', 'as suways'],
-    المنصورة: ['mansoura', 'al mansurah', 'el mansoura'],
-    طنطا: ['tanta'],
-    أسيوط: ['asyut', 'assiut'],
-    الفيوم: ['faiyum', 'fayoum', 'al fayyum'],
-    الزقازيق: ['zagazig', 'az zaqaziq'],
-    الإسماعيلية: ['ismailia', 'al ismailiyah'],
-    أسوان: ['aswan'],
-    دمنهور: ['damanhur'],
-    المنيا: ['minya', 'al minya', 'el minya'],
-    دمياط: ['damietta', 'dumyat'],
-    الأقصر: ['luxor', 'al uqsur'],
-    قنا: ['qena', 'qina'],
-    سوهاج: ['sohag', 'suhaj'],
-    'بني سويف': ['beni suef', 'bani suwayf'],
-    'شبين الكوم': ['shibin el kom', 'shibin al kawm'],
-    بنها: ['banha', 'benha'],
-    'كفر الشيخ': ['kafr el sheikh', 'kafr ash shaykh'],
-    'المحلة الكبرى': ['el mahalla el kubra', 'al mahallah al kubra', 'mahalla'],
-    الغردقة: ['hurghada', 'al ghardaqah'],
-    'شرم الشيخ': ['sharm el sheikh', 'sharm ash shaykh'],
-    'مرسى مطروح': ['marsa matruh', 'mersa matruh'],
-    العريش: ['arish', 'el arish', 'al arish'],
-    '6 أكتوبر': ['6th of october', '6th of october city', 'sixth of october'],
-    'الشيخ زايد': ['sheikh zayed', 'sheikh zayed city', 'el sheikh zayed'],
-    'القاهرة الجديدة': ['new cairo', 'new cairo city'],
-    'مدينة نصر': ['nasr city'],
-    'مصر الجديدة': ['heliopolis'],
-    المعادي: ['maadi', 'al maadi'],
-    حلوان: ['helwan', 'hulwan'],
-    العبور: ['obour', 'el obour', 'al ubur'],
-    'العاشر من رمضان': ['10th of ramadan', '10th of ramadan city'],
-  }).flatMap(([arabic, names]) => names.map((name) => [name, arabic])),
-);
-
-const cityKey = (city) =>
-  String(city)
-    .toLowerCase()
-    .replace(/[-'’.]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
 const regionNames = (() => {
   try {
     return new Intl.DisplayNames(['ar'], { type: 'region' });
@@ -391,6 +310,10 @@ const regionNames = (() => {
   }
 })();
 
+/**
+ * A customer's place is their country only — never the city: 'EG' → "مصر", 'SA' → "المملكة العربية السعودية".
+ * It comes from the network, so a VPN shows the VPN's country.
+ */
 export function countryName(code) {
   if (!code) return null;
   try {
@@ -398,19 +321,6 @@ export function countryName(code) {
   } catch {
     return code;
   }
-}
-
-/**
- * { city: 'Nasr City', region: 'C', country: 'EG' } → "مدينة نصر، القاهرة"
- * { city: 'Riyadh', country: 'SA' } → "Riyadh، السعودية". IP locations are approximate (often the mobile network's city).
- */
-export function formatPlace({ city, region, country } = {}) {
-  if (!city && !region && !country) return null;
-  const inEgypt = country === 'EG';
-  const cityName = city ? (inEgypt ? (EG_CITIES.get(cityKey(city)) ?? city) : city) : null;
-  const regionName = inEgypt && region ? (EG_GOVERNORATES[region] ?? null) : null;
-  const parts = [cityName, regionName !== cityName ? regionName : null, inEgypt && (cityName || regionName) ? null : countryName(country)];
-  return parts.filter(Boolean).join('، ') || null;
 }
 
 /* ───────────────────────── devices ───────────────────────── */

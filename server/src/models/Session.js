@@ -44,10 +44,11 @@ const sessionSchema = new mongoose.Schema(
     browser: { type: String, maxlength: 40 },
     os: { type: String, maxlength: 40 },
     deviceType: { type: String, enum: DEVICE_TYPES },
-    city: { type: String, maxlength: 60 },
-    /** Governorate / state (ISO 3166-2 code without the country). */
-    region: { type: String, maxlength: 3 },
     country: { type: String, maxlength: 2 },
+    /** Team accounts only — a customer's place is their country, never the city (core/session.js requestLocation). */
+    city: { type: String, maxlength: 60 },
+    /** Governorate / state (ISO 3166-2 code without the country) — team accounts only. */
+    region: { type: String, maxlength: 3 },
 
     /* Customer presence — see services/presence.js. Only the team sees these. */
     device: { type: deviceSchema, default: undefined },

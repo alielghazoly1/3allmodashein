@@ -140,3 +140,34 @@ export function nextResponsiblePermission(status) {
 }
 
 export const flowIndex = (status) => ORDER_FLOW.indexOf(status);
+
+/** Orders that still need the team (not delivered, not waiting on the customer's new receipt). */
+export const isActiveOrder = (status) => status !== S.DELIVERED && status !== S.REJECTED;
+
+/**
+ * How long an order may stay in each stage before the dashboard flags it «متأخر» (hours).
+ * Rejected orders wait on the customer and delivered ones are done: never late.
+ */
+export const LATE_AFTER_HOURS = Object.freeze({
+  [S.PENDING]: 24, // checking the payment: the same day
+  [S.PAYMENT_VERIFIED]: 21 * 24, // SHEIN delivering to our warehouse: up to 3 weeks
+  [S.IN_WAREHOUSE]: 3 * 24, // sorting and photos
+  [S.SORTED]: 3 * 24, // handing it to the courier
+  [S.SHIPPING]: 7 * 24, // the courier delivering it
+});
+
+/**
+ * Is the order late? `since`: when it entered its current stage (its last timeline step, else its creation).
+ *   orderDelay({ status: 'pending', since: '2026-12-01T10:00:00Z' }, now) → { late: true, inStageMs, limitMs }
+ */
+export function orderDelay({ status, since }, now = Date.now()) {
+  const limitHours = LATE_AFTER_HOURS[status];
+  const started = since instanceof Date ? since.getTime() : Date.parse(since ?? '');
+  if (!limitHours || !Number.isFinite(started)) return { late: false, inStageMs: 0, limitMs: 0 };
+  const inStageMs = Math.max(0, now - started);
+  const limitMs = limitHours * 3_600_000;
+  return { late: inStageMs > limitMs, inStageMs, limitMs };
+}
+
+/** formatCount(n, ORDERS) → "طلب واحد", "طلبين", "5 طلبات", "12 طلب" */
+export const ORDERS = Object.freeze({ zero: 'مفيش طلبات', one: 'طلب واحد', two: 'طلبين', few: 'طلبات', many: 'طلب' });

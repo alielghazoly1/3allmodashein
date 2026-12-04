@@ -29,3 +29,19 @@ export const TICKET_CODE_PREFIX = 'S-';
 export const DEFAULT_AUTO_REPLY =
   'أهلاً بيك 👋 وصلتنا رسالتك، وفريق خدمة العملاء هيرد على حضرتك في أقرب وقت. ولو حابب تكلمنا على واتساب على طول، تقدر تضغط على زرار واتساب.';
 
+/** A conversation waiting longer than this for the team's reply is flagged «متأخرة» (hours). */
+export const SUPPORT_LATE_AFTER_HOURS = 2;
+
+/**
+ * Is the customer still waiting for the team, and for too long?
+ *   supportDelay({ status: 'open', waitingSince: '2026-12-04T09:00:00Z' }, now) → { waiting: true, late: true, waitingMs }
+ */
+export function supportDelay({ status, waitingSince } = {}, now = Date.now()) {
+  const started = waitingSince instanceof Date ? waitingSince.getTime() : Date.parse(waitingSince ?? '');
+  if (status !== 'open' || !Number.isFinite(started)) return { waiting: false, late: false, waitingMs: 0 };
+  const waitingMs = Math.max(0, now - started);
+  return { waiting: true, late: waitingMs > SUPPORT_LATE_AFTER_HOURS * 3_600_000, waitingMs };
+}
+
+/** formatCount(n, CONVERSATIONS) → "محادثة واحدة", "محادثتين", "5 محادثات", "12 محادثة" */
+export const CONVERSATIONS = Object.freeze({ zero: 'مفيش محادثات', one: 'محادثة واحدة', two: 'محادثتين', few: 'محادثات', many: 'محادثة' });

@@ -11,7 +11,18 @@ import { TICKET_POPULATE, assertHasContent, buildMessage, createTicket as create
 const notFound = () => ApiError.notFound('المحادثة دي مش موجودة');
 
 /** Lists only need the last few messages (to show a preview of the last human message). */
-export const LIST_PROJECTION = { code: 1, topic: 1, status: 1, customer: 1, order: 1, lastMessageAt: 1, customerUnread: 1, createdAt: 1, messages: { $slice: -3 } };
+export const LIST_PROJECTION = {
+  code: 1,
+  topic: 1,
+  status: 1,
+  customer: 1,
+  order: 1,
+  lastMessageAt: 1,
+  waitingSince: 1,
+  customerUnread: 1,
+  createdAt: 1,
+  messages: { $slice: -3 },
+};
 
 export async function listMyTickets(req, res) {
   const tickets = await SupportTicket.find({ customer: req.customer._id })
@@ -81,11 +92,13 @@ export async function replyToMyTicket(req, res) {
   if (!(await SupportTicket.exists({ _id: req.validated.params.id, customer: req.customer._id }))) throw notFound();
 
   const attachments = await storeAttachments(req.media, { waveform });
+  const sent = buildMessage({ author: 'customer', text: message, attachments });
   const ticket = await SupportTicket.findOneAndUpdate(
     { _id: req.validated.params.id, customer: req.customer._id },
     {
-      $push: { messages: buildMessage({ author: 'customer', text: message, attachments }) },
-      $set: { status: 'open', lastMessageAt: new Date(), customerUnread: 0 },
+      $push: { messages: sent },
+      $set: { status: 'open', lastMessageAt: sent.at, customerUnread: 0 },
+      $min: { waitingSince: sent.at }, // already waiting → keeps the first unanswered message's time
     },
     { returnDocument: 'after', runValidators: true },
   )

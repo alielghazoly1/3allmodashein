@@ -183,16 +183,25 @@ test('the team sees where each customer came from, who is on the site right now,
   await expect(row).toContainText('نشط دلوقتي');
   await expect(owner.getByRole('tab', { name: /إنستجرام/ })).toBeVisible();
 
-  // 3) Her page: where she came from, her phone, where she is, and this visit — live
+  // 3) Her page: her orders first; where she came from, her phone, her country and this visit open on demand — live
   await row.click();
   await expect(owner.getByText('نشط دلوقتي على الموقع')).toBeVisible();
+  await expect(owner.getByRole('heading', { name: 'طلبات العميل' })).toBeVisible();
+  const visitsSection = owner.getByRole('button', { name: /^سجل الزيارات/ });
+  await expect(visitsSection).toHaveAttribute('aria-expanded', 'false'); // closed until the team opens it
+  await expect(owner.getByText('زيارة واحدة', { exact: true })).toBeVisible(); // …with what's inside, in one line
+  await expect(owner.getByText('Samsung Galaxy A52')).toHaveCount(0); // nothing of it is loaded yet
+
+  await owner.getByRole('button', { name: /^جه منين/ }).click();
   await expect(owner.getByText('من اللينك نفسه (لينك تتبع)')).toBeVisible();
   await expect(owner.getByText('eid', { exact: true })).toBeVisible();
   await expect(owner.getByText('في نفس الزيارة')).toBeVisible();
+  await owner.getByRole('button', { name: /^أجهزته/ }).click();
+  await visitsSection.click();
   await expect(owner.getByText('Samsung Galaxy A52')).toHaveCount(2); // her devices + the visit
   await expect(owner.getByText('Android 14 · Chrome 131')).toHaveCount(2);
-  await expect(owner.getByText('الإسكندرية')).toHaveCount(2);
-  await expect(owner.getByText(/^1 زيارة —/)).toBeVisible();
+  await expect(owner.getByText('مصر', { exact: true })).toHaveCount(3); // her card, her phone and the visit: the country only
+  await expect(owner.getByText(/الإسكندرية|Alexandria/)).toHaveCount(0); // never the city
   await expect(owner.getByText('لسه فاتح')).toBeVisible();
 
   // 4) She leaves the site → her page turns «offline» by itself, no reload

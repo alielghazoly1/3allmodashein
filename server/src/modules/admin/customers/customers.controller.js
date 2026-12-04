@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import {
   ACTIVITY,
+  PERMISSIONS as P,
   PRESENCE,
   TIME_ZONE,
   TRAFFIC_CHANNELS,
@@ -13,6 +14,7 @@ import {
 import { Customer } from '../../../models/Customer.js';
 import { Order } from '../../../models/Order.js';
 import { Session } from '../../../models/Session.js';
+import { SupportTicket } from '../../../models/SupportTicket.js';
 import { Visit } from '../../../models/Visit.js';
 import { ApiError } from '../../../core/ApiError.js';
 import { hashPassword } from '../../../core/password.js';
@@ -23,6 +25,7 @@ import { forceOffline } from '../../../services/presence.js';
 import { logActivity, recentActivity, toActivityFor } from '../../../services/activity.js';
 import { toAdminCustomer } from '../../../serializers/user.serializer.js';
 import { toAdminOrderRow } from '../../../serializers/order.serializer.js';
+import { waitingSince } from '../../../serializers/support.serializer.js';
 import { toAdminCustomerDevice, toAdminSource, toAdminVisit } from '../../../serializers/tracking.serializer.js';
 import { ROW_FIELDS } from '../orders/adminOrders.controller.js';
 
@@ -60,7 +63,7 @@ export async function listCustomers(req, res) {
     sortField: 'createdAt',
     cursor,
     limit,
-    select: 'name phone isActive lastLoginAt createdAt acquisition.channel acquisition.label visits lastSeenAt onlineUntil',
+    select: 'name phone isActive lastLoginAt createdAt acquisition.channel acquisition.label visits lastSeenAt onlineUntil country',
   });
 
   // orders of this page's customers only (20 at a time), through the { customer, createdAt } index
@@ -78,15 +81,17 @@ export async function getCustomer(req, res) {
   const customer = await Customer.findById(req.validated.params.id).lean();
   if (!customer) throw notFound();
 
-  const [orders, activity] = await Promise.all([
+  const [orders, activity, devices] = await Promise.all([
     Order.find({ customer: customer._id }).sort({ createdAt: -1 }).limit(200).select(ROW_FIELDS).populate('timeline.by', 'name').lean(),
     recentActivity({ customer: customer._id }, 40),
+    Session.countDocuments({ user: customer._id, kind: 'customer', expiresAt: { $gt: new Date() } }),
   ]);
 
   res.json({
     customer: toAdminCustomer({ ...customer, ordersCount: orders.length, lastOrderAt: orders[0]?.createdAt }),
     orders: orders.map((order) => toAdminOrderRow({ ...order, customer }, req.admin)),
     activity: activity.map((entry) => toActivityFor(entry, req.admin)),
+    devices, // signed in on how many devices («أجهزته», whose details load when it is opened)
   });
 }
 
@@ -137,15 +142,27 @@ export async function customersSummary(_req, res) {
 }
 
 /**
- * Polled by an open customer page — two small indexed reads. The page reloads the heavier insights and visits
- * only when this changes (a new visit, online ↔ offline, a device opening or leaving the site).
+ * The customer's support conversations, for the badge of «رسائل الدعم»: how many there are, and since when each one
+ * still waiting for the team's reply has been waiting (oldest first). Only each conversation's state is read.
+ */
+async function supportWaiting(customerId) {
+  const conversations = await SupportTicket.find({ customer: customerId }).limit(500).select('status waitingSince lastMessageAt').lean();
+  const waiting = conversations.map(waitingSince).filter(Boolean).sort((a, b) => a - b);
+  return { total: conversations.length, waitingSince: waiting };
+}
+
+/**
+ * Polled by an open customer page — small indexed reads. The page reloads the heavier insights and visits only when
+ * this changes (a new visit, online ↔ offline, a device opening or leaving the site), and its conversations when one
+ * starts or stops waiting — so a new message shows on «رسائل الدعم» within seconds.
  */
 export async function customerPresence(req, res) {
   const { id } = req.validated.params;
   const now = new Date();
-  const [customer, activeDevices] = await Promise.all([
+  const [customer, activeDevices, support] = await Promise.all([
     Customer.findById(id).select('onlineUntil lastSeenAt visits').lean(),
     Session.countDocuments({ user: id, kind: 'customer', onlineUntil: { $gt: now } }),
+    req.admin.permissions.includes(P.SUPPORT_MANAGE) ? supportWaiting(id) : null,
   ]);
   if (!customer) throw notFound();
   res.json({
@@ -154,6 +171,7 @@ export async function customerPresence(req, res) {
     lastSeenAt: customer.lastSeenAt ?? null,
     visits: customer.visits ?? 0,
     activeDevices,
+    support, // null without the support permission
   });
 }
 

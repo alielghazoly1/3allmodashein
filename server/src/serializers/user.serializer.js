@@ -23,6 +23,7 @@ export const toAdminCustomer = (customer) => ({
   visits: customer.visits ?? 0,
   lastSeenAt: customer.lastSeenAt ?? null,
   onlineUntil: customer.onlineUntil ?? null,
+  country: customer.country ?? null, // ISO code (EG) — never the city
 });
 
 /** An admin account (never includes the password hash). */

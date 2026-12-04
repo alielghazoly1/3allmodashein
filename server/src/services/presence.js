@@ -70,7 +70,7 @@ export async function recordBeat(req, { state, source, device: hints }) {
 
   if (startsVisit) {
     const visitId = new mongoose.Types.ObjectId();
-    const place = requestLocation(req); // where the device is now — on the visit and on the device
+    const place = requestLocation(req); // { country } the device is in now — on the visit, the device and the customer
     const claimed = await Session.updateOne(
       { _id: session._id, $or: [{ lastActiveAt: null }, { lastActiveAt: { $lte: at(now - PRESENCE.newVisitAfterMs) } }] },
       { $set: { ...activity, ...place, visit: visitId } },
@@ -88,7 +88,10 @@ export async function recordBeat(req, { state, source, device: hints }) {
           ...(snapshot.type && { device: snapshot }),
           ...place,
         }),
-        Customer.updateOne({ _id: session.user }, { $inc: { visits: 1 }, $max: { lastSeenAt: at(now), onlineUntil: lease } }),
+        Customer.updateOne(
+          { _id: session.user },
+          { $inc: { visits: 1 }, $max: { lastSeenAt: at(now), onlineUntil: lease }, ...(place.country && { $set: { country: place.country } }) },
+        ),
       ]);
       Object.assign(session, activity, { visit: visitId });
       return;

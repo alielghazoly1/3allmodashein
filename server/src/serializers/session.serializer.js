@@ -4,7 +4,7 @@ export const toSessionItem = (session, currentSessionId) => ({
   browser: session.browser ?? null,
   os: session.os ?? null,
   deviceType: session.deviceType ?? null,
-  city: session.city ?? null,
+  city: session.kind === 'admin' ? (session.city ?? null) : null, // customers: the country only (core/session.js)
   country: session.country ?? null,
   signedInAt: session.createdAt,
   lastSeenAt: session.lastSeenAt,

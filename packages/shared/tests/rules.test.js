@@ -32,8 +32,14 @@ import {
   detectTrafficSource,
   deviceName,
   deviceSoftware,
-  formatPlace,
+  countryName,
   formatTimeSpent,
+  orderDelay,
+  supportDelay,
+  formatWaited,
+  isActiveOrder,
+  ORDERS,
+  CONVERSATIONS,
   formatCount,
   VISITS,
   mediumLabel,
@@ -336,16 +342,13 @@ describe('where a visitor came from', () => {
 
 describe('places, devices and time spent, in words', () => {
   it.each([
-    [{ city: 'Nasr City', region: 'C', country: 'EG' }, 'مدينة نصر، القاهرة'],
-    [{ city: 'Cairo', region: 'C', country: 'EG' }, 'القاهرة'],
-    [{ city: 'Al Mansurah', region: 'DK', country: 'EG' }, 'المنصورة، الدقهلية'],
-    [{ city: 'Some Village', region: 'BH', country: 'EG' }, 'Some Village، البحيرة'],
-    [{ region: 'GZ', country: 'EG' }, 'الجيزة'],
-    [{ country: 'EG' }, 'مصر'],
-    [{ city: 'Riyadh', country: 'SA' }, 'Riyadh، المملكة العربية السعودية'],
-    [{}, null],
-  ])('%o → %s', (place, expected) => {
-    expect(formatPlace(place)).toBe(expected);
+    ['EG', 'مصر'],
+    ['SA', 'المملكة العربية السعودية'],
+    ['AE', 'الإمارات العربية المتحدة'],
+    [null, null],
+    [undefined, null],
+  ])('the country %s is named %s — a customer place is never more precise than that', (code, expected) => {
+    expect(countryName(code)).toBe(expected);
   });
 
   it('names devices the way people say them', () => {
@@ -389,5 +392,56 @@ describe('places, devices and time spent, in words', () => {
     expect(PRESENCE.renewAfterMs).toBeLessThan(PRESENCE.beatMs);
     expect(PRESENCE.newVisitAfterMs).toBe(30 * 60 * 1000);
     expect(PRESENCE.idleAfterMs).toBeLessThan(PRESENCE.newVisitAfterMs);
+  });
+});
+
+describe('late orders and conversations', () => {
+  const HOUR = 3_600_000;
+  const now = Date.parse('2026-12-04T12:00:00Z');
+  const hoursAgo = (hours) => new Date(now - hours * HOUR).toISOString();
+
+  it('flags an order that stayed in its stage longer than that stage allows', () => {
+    expect(orderDelay({ status: 'pending', since: hoursAgo(23) }, now).late).toBe(false); // payment checked the same day
+    expect(orderDelay({ status: 'pending', since: hoursAgo(25) }, now)).toMatchObject({ late: true, inStageMs: 25 * HOUR, limitMs: 24 * HOUR });
+    expect(orderDelay({ status: 'payment_verified', since: hoursAgo(20 * 24) }, now).late).toBe(false); // SHEIN takes up to 3 weeks
+    expect(orderDelay({ status: 'payment_verified', since: hoursAgo(22 * 24) }, now).late).toBe(true);
+    expect(orderDelay({ status: 'shipping', since: hoursAgo(8 * 24) }, now).late).toBe(true);
+  });
+
+  it('never flags orders that are done or waiting on the customer, nor an unknown start', () => {
+    expect(orderDelay({ status: 'delivered', since: hoursAgo(1000) }, now).late).toBe(false);
+    expect(orderDelay({ status: 'rejected', since: hoursAgo(1000) }, now).late).toBe(false);
+    expect(orderDelay({ status: 'pending', since: null }, now).late).toBe(false);
+    expect(orderDelay({ status: 'pending', since: 'not a date' }, now).late).toBe(false);
+    expect(isActiveOrder('pending')).toBe(true);
+    expect(isActiveOrder('shipping')).toBe(true);
+    expect(isActiveOrder('delivered')).toBe(false);
+    expect(isActiveOrder('rejected')).toBe(false);
+  });
+
+  it('flags a conversation once the customer waited too long for the team — answered or closed ones never', () => {
+    expect(supportDelay({ status: 'open', waitingSince: hoursAgo(1) }, now)).toEqual({ waiting: true, late: false, waitingMs: HOUR });
+    expect(supportDelay({ status: 'open', waitingSince: new Date(now - 3 * HOUR) }, now)).toMatchObject({ waiting: true, late: true });
+    expect(supportDelay({ status: 'answered', waitingSince: hoursAgo(30) }, now)).toMatchObject({ waiting: false, late: false });
+    expect(supportDelay({ status: 'open', waitingSince: null }, now).waiting).toBe(false);
+    expect(supportDelay(undefined, now).waiting).toBe(false);
+  });
+
+  it('says how long something has been waiting, in its largest unit', () => {
+    expect([0, 30_000, 5 * 60_000, HOUR, 2 * HOUR + 59 * 60_000, 25 * HOUR, 49 * HOUR, 5 * 24 * HOUR].map(formatWaited)).toEqual([
+      'أقل من دقيقة',
+      'أقل من دقيقة',
+      '5 دقايق',
+      'ساعة',
+      'ساعتين',
+      'يوم',
+      'يومين',
+      '5 أيام',
+    ]);
+  });
+
+  it('counts orders and conversations the way people say them', () => {
+    expect([0, 1, 2, 5, 12].map((n) => formatCount(n, ORDERS))).toEqual(['مفيش طلبات', 'طلب واحد', 'طلبين', '5 طلبات', '12 طلب']);
+    expect([0, 1, 2, 4, 30].map((n) => formatCount(n, CONVERSATIONS))).toEqual(['مفيش محادثات', 'محادثة واحدة', 'محادثتين', '4 محادثات', '30 محادثة']);
   });
 });

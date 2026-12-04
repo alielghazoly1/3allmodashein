@@ -1,7 +1,20 @@
 import { Link } from 'react-router';
-import { ChevronLeft } from 'lucide-react';
-import { SUPPORT_TOPICS, formatPhone, formatRelative } from '@3allmoda/shared';
-import { Avatar, Ltr, Skeleton, SupportStatusBadge } from '@3allmoda/ui';
+import { AlarmClock, ChevronLeft } from 'lucide-react';
+import { SUPPORT_TOPICS, formatPhone, formatRelative, formatWaited, supportDelay } from '@3allmoda/shared';
+import { Avatar, Ltr, Skeleton, SupportStatusBadge, useNow } from '@3allmoda/ui';
+
+/** «متأخرة · بقالها 3 ساعات» — the customer waited too long for the team (SUPPORT_LATE_AFTER_HOURS). */
+function LateMark({ ticket }) {
+  const now = useNow();
+  const delay = supportDelay(ticket, now);
+  if (!delay.late) return null;
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-xs font-bold text-rose-700 ring-1 ring-rose-200">
+      <AlarmClock className="size-3 shrink-0" aria-hidden />
+      متأخرة · بقالها {formatWaited(delay.waitingMs)}
+    </span>
+  );
+}
 
 /** Support conversations as clickable rows (inbox, customer page, order page). */
 export function TicketsList({ tickets, isLoading, hideCustomer = false, emptyText = 'مفيش محادثات هنا.' }) {
@@ -35,6 +48,7 @@ export function TicketsList({ tickets, isLoading, hideCustomer = false, emptyTex
                     <Ltr>{ticket.order.code}</Ltr>
                   </span>
                 )}
+                <LateMark ticket={ticket} />
               </div>
               <p className="mt-1 truncate text-sm text-ink-soft">
                 <span className="font-semibold text-ink">

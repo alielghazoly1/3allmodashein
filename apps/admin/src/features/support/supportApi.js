@@ -7,7 +7,8 @@ const ticketAction = (build, request) =>
   build.mutation({
     query: request,
     transformResponse: (response) => response.ticket,
-    invalidatesTags: [LIST, 'TicketSummary', 'Activity'],
+    // …and the customer's page: its «رسائل الدعم» badge and «مين اتعامل مع العميل»
+    invalidatesTags: (ticket) => [LIST, 'TicketSummary', 'Activity', ...(ticket?.customer?.id ? [{ type: 'Customer', id: ticket.customer.id }] : [])],
     async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
       const { data: ticket } = await queryFulfilled.catch(() => ({}));
       if (ticket) dispatch(supportApi.util.upsertQueryData('getTicket', ticket.id, ticket));

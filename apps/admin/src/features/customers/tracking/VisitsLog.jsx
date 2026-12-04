@@ -1,15 +1,14 @@
 import { useMemo } from 'react';
-import { History, MapPin, MonitorSmartphone } from 'lucide-react';
-import { cairoDayKey, deviceName, deviceSoftware, formatDayLabel, formatPlace, formatTime, formatTimeSpent } from '@3allmoda/shared';
-import { Card, CardHeader, LoadMore, Skeleton, cn, useInfiniteList, useNow } from '@3allmoda/ui';
-import { useGetCustomerVisitsInfiniteQuery } from '../customersApi';
+import { MapPin, MonitorSmartphone } from 'lucide-react';
+import { cairoDayKey, deviceName, deviceSoftware, formatDayLabel, formatTime, formatTimeSpent } from '@3allmoda/shared';
+import { LoadMore, Skeleton, cn, useInfiniteList, useNow } from '@3allmoda/ui';
+import { QUIET, useGetCustomerVisitsInfiniteQuery } from '../customersApi';
 import { SourceLabel } from './ChannelIcon';
+import { Country } from './Country';
 import { DEVICE_ICONS } from './display';
 import { OnlineDot } from './Presence';
 
 const PAGE_SIZE = 20;
-/** Reloaded by the customer's presence when something changes (customersApi) — not on window focus. */
-const QUIET = { refetchOnFocus: false };
 
 /** Consecutive visits grouped under their day: النهارده / امبارح / 12 نوفمبر 2026. */
 function byDay(visits) {
@@ -24,12 +23,11 @@ function byDay(visits) {
 
 function VisitRow({ visit, now }) {
   const DeviceIcon = DEVICE_ICONS[visit.device?.type] ?? MonitorSmartphone;
-  const place = formatPlace(visit.place ?? {});
   const software = deviceSoftware(visit.device);
   const liveSeconds = (now - Date.parse(visit.startedAt)) / 1000;
 
   return (
-    <li className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-2 px-3 py-3 text-sm@2xl:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)] @2xl:items-center">
+    <li className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-2 px-3 py-3 text-sm @2xl:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,0.7fr)] @2xl:items-center">
       <div className="row-span-3 @2xl:row-span-1">
         <time dateTime={visit.startedAt} className="block font-bold text-ink">
           {formatTime(visit.startedAt)}
@@ -61,26 +59,25 @@ function VisitRow({ visit, now }) {
       </span>
       <span className="flex min-w-0 items-center gap-2 text-ink-soft">
         <MapPin className="size-4 shrink-0 text-ink-muted" aria-hidden />
-        <span className="truncate">{place ?? 'مش معروف'}</span>
+        <span className="sr-only">البلد: </span>
+        <Country code={visit.country} className="min-w-0" />
       </span>
     </li>
   );
 }
 
-/** «سجل الزيارات» — every time the customer opened the site: when, how long, from where and on which device. */
+/**
+ * «سجل الزيارات» (opened on the customer's page) — every time the customer opened the site: when, how long, where they
+ * came from, on which device and in which country.
+ */
 export function VisitsLog({ customerId }) {
   const visits = useInfiniteList(useGetCustomerVisitsInfiniteQuery({ id: customerId, limit: PAGE_SIZE }, QUIET));
   const now = useNow();
   const days = useMemo(() => byDay(visits.items ?? []), [visits.items]);
 
   return (
-    <Card className={cn('@container transition-opacity', visits.isRefreshing && 'opacity-70')}>
-      <CardHeader
-        icon={History}
-        title="سجل الزيارات"
-        description={visits.total ? `${visits.total} زيارة — إمتى، قعد قد إيه، جه منين، ومن أنهي جهاز.` : 'إمتى فتح الموقع، قعد قد إيه، جه منين، ومن أنهي جهاز.'}
-      />
-      <div className="px-2 pt-3 pb-2 sm:px-3">
+    <div className={cn('@container transition-opacity', visits.isRefreshing && 'opacity-70')}>
+      <div className="px-2 pt-1 pb-2 sm:px-3">
         {visits.isLoading ? (
           <div className="space-y-2 p-2">
             {[0, 1, 2].map((i) => (
@@ -109,6 +106,6 @@ export function VisitsLog({ customerId }) {
           endText={(visits.items?.length ?? 0) > PAGE_SIZE ? 'دي أقدم زيارة متسجلة.' : undefined}
         />
       </div>
-    </Card>
+    </div>
   );
 }

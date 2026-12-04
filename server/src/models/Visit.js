@@ -25,10 +25,8 @@ const visitSchema = new mongoose.Schema(
     referrer: { type: String, maxlength: 120 },
     landing: { type: String, maxlength: 200 },
 
-    /* the device and the (approximate) place */
+    /* the device, and the country it was in (ISO code, e.g. EG) — never the city */
     device: { type: deviceSchema, default: undefined },
-    city: { type: String, maxlength: 60 },
-    region: { type: String, maxlength: 3 },
     country: { type: String, maxlength: 2 },
   },
   { versionKey: false },

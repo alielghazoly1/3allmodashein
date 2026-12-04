@@ -23,3 +23,6 @@ export function sourceName(source) {
 }
 
 export const DEVICE_ICONS = { phone: Smartphone, tablet: Tablet, desktop: Monitor, tv: Tv, other: MonitorSmartphone };
+
+/** formatCount(n, DEVICES) → "جهاز واحد", "جهازين", "3 أجهزة" */
+export const DEVICES = { one: 'جهاز واحد', two: 'جهازين', few: 'أجهزة', many: 'جهاز' };

@@ -138,6 +138,20 @@ export function formatCount(count, { zero, one, two, few, many }) {
 
 const MINUTES = { one: 'دقيقة', two: 'دقيقتين', few: 'دقايق', many: 'دقيقة' };
 const HOURS = { one: 'ساعة', two: 'ساعتين', few: 'ساعات', many: 'ساعة' };
+/** formatCount(n, DAYS) → "يوم", "يومين", "5 أيام", "12 يوم" */
+export const DAYS = Object.freeze({ one: 'يوم', two: 'يومين', few: 'أيام', many: 'يوم' });
+
+/**
+ * How long something has been waiting, in its largest unit: "5 دقايق", "3 ساعات", "يومين" (for «بقاله…»).
+ * formatTimeSpent is the exact time spent on the site ("ساعة و 15 دقيقة").
+ */
+export function formatWaited(ms) {
+  const minutes = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 60_000) : 0;
+  if (minutes < 1) return 'أقل من دقيقة';
+  if (minutes < 60) return formatCount(minutes, MINUTES);
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? formatCount(hours, HOURS) : formatCount(Math.floor(hours / 24), DAYS);
+}
 
 /**
  * Time spent, in words: 40 → "أقل من دقيقة", 150 → "دقيقتين", 4500 → "ساعة و 15 دقيقة".

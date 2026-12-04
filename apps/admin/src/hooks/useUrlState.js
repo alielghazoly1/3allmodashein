@@ -7,8 +7,9 @@ import { useSearchParams } from 'react-router';
  *   const [filters, setFilters] = useUrlState({ status: '', q: '', page: '1' });
  *   setFilters({ status: 'pending', page: undefined })
  * `defaults` must be a constant defined outside the component.
+ * `preventScrollReset`: stay where the page is scrolled (state that opens things in place, not a new page of results).
  */
-export function useUrlState(defaults) {
+export function useUrlState(defaults, { preventScrollReset = false } = {}) {
   const [params, setParams] = useSearchParams();
 
   const state = useMemo(() => {
@@ -30,10 +31,10 @@ export function useUrlState(defaults) {
           }
           return next;
         },
-        { replace: true },
+        { replace: true, preventScrollReset },
       );
     },
-    [setParams, defaults],
+    [setParams, defaults, preventScrollReset],
   );
 
   return [state, update];

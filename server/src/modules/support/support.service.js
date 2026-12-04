@@ -78,6 +78,7 @@ export async function createTicket({ customerId, topic, orderId, firstMessage, a
         status: 'open',
         messages,
         lastMessageAt: new Date(),
+        waitingSince: firstMessage.at,
       });
     } catch (err) {
       if (err?.code === 11000 && err.keyPattern?.code) continue;

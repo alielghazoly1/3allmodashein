@@ -65,6 +65,9 @@ export const toCustomerTicket = (ticket) => ({
 
 /* ───────────── team ───────────── */
 
+/** Conversations opened before `waitingSince` existed fall back to their last message (the customer's, while open). */
+export const waitingSince = (ticket) => (ticket.status === 'open' ? (ticket.waitingSince ?? ticket.lastMessageAt ?? null) : null);
+
 const customerRef = (customer) =>
   customer?.name ? { id: idOf(customer), name: customer.name, phone: customer.phone } : { id: idOf(customer) };
 
@@ -82,6 +85,8 @@ export const toAdminTicketRow = (ticket) => {
     /** Name of the team member who sent the last message (when the list populates it). */
     lastStaff: last?.author === 'staff' ? (last.staff?.name ?? null) : null,
     lastMessageAt: ticket.lastMessageAt,
+    /** Since when the customer waits for the team's reply (null once answered or closed) — «متأخرة» after SUPPORT_LATE_AFTER_HOURS. */
+    waitingSince: waitingSince(ticket),
     createdAt: ticket.createdAt,
   };
 };
