@@ -1,33 +1,25 @@
-import { useForm, useWatch } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { BadgeCheck, Check, ZoomIn } from 'lucide-react';
-import { formatMoney, parseAmount, verifyPaymentSchema } from '@3allmoda/shared';
-import { Button, Field, Modal, RemoteImage, TextArea, applyServerErrors, cn, notifyError } from '@3allmoda/ui';
+import { verifyPaymentSchema } from '@3allmoda/shared';
+import { Button, Field, Modal, RemoteImage, applyServerErrors, notifyError } from '@3allmoda/ui';
 import { MoneyInput } from '../../../components/MoneyInput';
 import { useVerifyPaymentMutation } from '../ordersApi';
 
-const toNumber = (value) => {
-  const number = parseAmount(value);
-  return Number.isFinite(number) ? number : null;
-};
-
-/** Accountant confirms the money arrived: amount received (+ optional order cost). */
+/** The payment reviewer confirms the money arrived: the amount received (EGP), and the order's price on SHEIN (SAR). */
 export function VerifyPaymentDialog({ order, open, onClose, onViewReceipt }) {
   const [verifyPayment] = useVerifyPaymentMutation();
   const {
     register,
-    control,
     handleSubmit,
     reset,
     setError,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(verifyPaymentSchema),
-    defaultValues: { receivedAmount: '', orderCost: '', note: '' },
+    defaultValues: { receivedAmount: '', orderPriceSar: '' },
   });
-  const [received, cost] = useWatch({ control, name: ['receivedAmount', 'orderCost'] });
-  const profit = toNumber(received) != null && toNumber(cost) != null ? toNumber(received) - toNumber(cost) : null;
 
   const close = () => {
     reset();
@@ -40,7 +32,7 @@ export function VerifyPaymentDialog({ order, open, onClose, onViewReceipt }) {
       toast.success('تم تأكيد الدفع — العميل هيشوف التحديث فوراً');
       close();
     } catch (err) {
-      if (!applyServerErrors(err, setError, ['receivedAmount', 'orderCost', 'note'])) notifyError(err);
+      if (!applyServerErrors(err, setError, ['receivedAmount', 'orderPriceSar'])) notifyError(err);
     }
   });
 
@@ -81,19 +73,14 @@ export function VerifyPaymentDialog({ order, open, onClose, onViewReceipt }) {
           <MoneyInput id="receivedAmount" autoFocus invalid={Boolean(errors.receivedAmount)} {...register('receivedAmount')} />
         </Field>
 
-        <Field label="تكلفة الطلب" htmlFor="orderCost" optional error={errors.orderCost?.message} hint="تكلفة شراء المنتجات — بتتحسب منها الأرباح، وممكن تسجلها بعدين.">
-          <MoneyInput id="orderCost" invalid={Boolean(errors.orderCost)} {...register('orderCost')} />
-        </Field>
-
-        {profit != null && (
-          <div className={cn('flex items-center justify-between rounded-2xl px-4 py-3 text-sm', profit >= 0 ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900')}>
-            <span>صافي الربح المتوقع</span>
-            <b className="text-base">{formatMoney(profit)}</b>
-          </div>
-        )}
-
-        <Field label="رسالة للعميل" htmlFor="verifyNote" optional error={errors.note?.message}>
-          <TextArea id="verifyNote" rows={2} className="min-h-20" placeholder="مثلاً: وصلنا المبلغ، شكراً ليك 🌸" {...register('note')} />
+        <Field
+          label="سعر الأوردر بالريال السعودي"
+          htmlFor="orderPriceSar"
+          optional
+          error={errors.orderPriceSar?.message}
+          hint="سعر الطلب على شين بالريال — تقدر تكتبه بعدين من كارت الدفع."
+        >
+          <MoneyInput id="orderPriceSar" currency="SAR" invalid={Boolean(errors.orderPriceSar)} {...register('orderPriceSar')} />
         </Field>
       </form>
     </Modal>

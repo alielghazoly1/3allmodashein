@@ -13,8 +13,9 @@ import { idParams } from '../../../core/http.js';
 import * as batches from './batches.controller.js';
 
 /**
- * GSH: seen by whoever works with the bags (buying, tracking, the warehouse); made and kept by the GSH team, tracked by
- * the tracking team, received by the warehouse. Moving orders is also checked by the order state machine.
+ * GSH: seen by whoever works with the bags (buying, tracking, Saudi Arabia, the warehouse); made and kept by the GSH
+ * team, tracked by the tracking team, received in Saudi Arabia, then by the warehouse — each step its own permission,
+ * so a member does one of them or several. Moving orders is also checked by the order state machine.
  */
 const router = Router();
 const byId = { params: idParams };
@@ -33,6 +34,7 @@ router.post('/:id/orders', requirePermission(P.BATCHES_MANAGE), validate({ ...by
 router.delete('/:id/orders/:orderId', requirePermission(P.BATCHES_MANAGE), validate({ params: batches.orderParams }), batches.removeOrder);
 
 router.put('/:id/tracking', requirePermission(P.TRACKING_MANAGE), validate({ ...byId, body: batchTrackingSchema }), batches.setTracking);
+router.post('/:id/saudi', requirePermission(P.SAUDI_RECEIVE), validate(byId), batches.markInSaudi);
 router.post('/:id/arrive', requirePermission(P.WAREHOUSE_MANAGE), validate({ ...byId, body: batchArrivalSchema }), batches.markArrived);
 
 export default router;

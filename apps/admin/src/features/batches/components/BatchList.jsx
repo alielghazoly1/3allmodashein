@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
-import { ChevronLeft, Package, Radar, Rows3, UserRound } from 'lucide-react';
+import { ChevronLeft, Package, PlaneLanding, Radar, Rows3, UserRound } from 'lucide-react';
 import { ORDERS, PIECES, formatCount, formatDateTime, formatMoney, formatRelative } from '@3allmoda/shared';
 import { Button, CopyButton, Skeleton, cn } from '@3allmoda/ui';
-import { BatchStageBadge, ShippingMethodBadge, TrackingDueBadge } from './BatchBadges';
+import { BatchStageBadge, MoreNumbers, ShippingMethodBadge, TrackingDueBadge } from './BatchBadges';
 
 function LoadingRows() {
   return (
@@ -33,9 +33,10 @@ function Amounts({ amounts }) {
 
 /**
  * GSH rows as cards (phones and laptops alike — a GSH has more to say than a table row).
- *   onTrack(batch) — the tracking page: a button to add / correct the tracking number
+ *   onTrack(batch) — the tracking page: a button to add / correct the tracking number (before Saudi Arabia)
+ *   onSaudi(batch) — a button to confirm a tracked bag reached Saudi Arabia
  */
-export function BatchList({ batches, isLoading, emptyText = 'لسه مفيش GSH.', onTrack }) {
+export function BatchList({ batches, isLoading, emptyText = 'لسه مفيش GSH.', onTrack, onSaudi }) {
   if (isLoading) return <LoadingRows />;
   if (!batches?.length) return <p className="px-4 py-12 text-center text-sm text-ink-muted">{emptyText}</p>;
 
@@ -50,6 +51,7 @@ export function BatchList({ batches, isLoading, emptyText = 'لسه مفيش GSH
               </bdi>
             </Link>
             <CopyButton value={batch.number} label="نسخ رقم الـ GSH" className="relative z-10" />
+            <MoreNumbers numbers={batch.numbers} className="relative z-10" />
             <ShippingMethodBadge method={batch.shippingMethod} />
             <BatchStageBadge stage={batch.stage} />
             <TrackingDueBadge batch={batch} />
@@ -90,11 +92,18 @@ export function BatchList({ batches, isLoading, emptyText = 'لسه مفيش GSH
               <Amounts amounts={batch.amounts} />
               {batch.note && <p className="line-clamp-1 text-xs text-ink-muted wrap-anywhere">{batch.note}</p>}
             </div>
-            {onTrack && batch.stage !== 'arrived' && (
-              <Button size="sm" variant={batch.tracking ? 'secondary' : 'dark'} icon={Radar} onClick={() => onTrack(batch)} className="relative z-10">
-                {batch.tracking ? 'تعديل التراك' : 'إضافة تراك'}
-              </Button>
-            )}
+            <div className="relative z-10 flex flex-wrap gap-2">
+              {onTrack && ['ordered', 'in_transit'].includes(batch.stage) && (
+                <Button size="sm" variant={batch.tracking ? 'secondary' : 'dark'} icon={Radar} onClick={() => onTrack(batch)}>
+                  {batch.tracking ? 'تعديل التراك' : 'إضافة تراك'}
+                </Button>
+              )}
+              {onSaudi && batch.stage === 'in_transit' && (
+                <Button size="sm" icon={PlaneLanding} onClick={() => onSaudi(batch)}>
+                  وصلت السعودية
+                </Button>
+              )}
+            </div>
           </div>
         </li>
       ))}

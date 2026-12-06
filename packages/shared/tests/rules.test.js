@@ -20,6 +20,16 @@ import {
   previousStatus,
   trackingDue,
   canEditProducts,
+  CUSTOMER_FLOW,
+  customerStatus,
+  canCustomerEditRequest,
+  canCustomerEditAddress,
+  STATUS_META,
+  BATCH_STAGE_LIST,
+  splitGshNumbers,
+  matchGovernorates,
+  findGovernorate,
+  normalizeArabic,
   ticketReplySchema,
   ORDER_FLOW,
   ORDER_LIMITS,
@@ -59,6 +69,9 @@ import {
   formatWaited,
   isActiveOrder,
   ORDERS,
+  PRODUCTS,
+  PHOTOS,
+  LINKS,
   CONVERSATIONS,
   formatCount,
   VISITS,
@@ -238,7 +251,10 @@ describe('validation schemas', () => {
   });
 
   it('payment amounts accept Arabic digits and must be positive', () => {
-    expect(verifyPaymentSchema.parse({ receivedAmount: '٢٬٥٠٠', orderCost: '1980.555' })).toMatchObject({ receivedAmount: 2500, orderCost: 1980.56 });
+    // the amount received (EGP) and the order's price on SHEIN in riyals — no cost, no note
+    expect(verifyPaymentSchema.parse({ receivedAmount: '٢٬٥٠٠', orderPriceSar: '350.555' })).toEqual({ receivedAmount: 2500, orderPriceSar: 350.56 });
+    expect(verifyPaymentSchema.safeParse({ receivedAmount: 100, orderCost: 50 }).success).toBe(false);
+    expect(verifyPaymentSchema.safeParse({ receivedAmount: 100, note: 'رسالة' }).success).toBe(false);
     expect(verifyPaymentSchema.safeParse({ receivedAmount: '0' }).success).toBe(false);
     expect(verifyPaymentSchema.safeParse({ receivedAmount: 'abc' }).success).toBe(false);
   });
@@ -332,7 +348,7 @@ describe('the shipping address', () => {
     const issues = (address) => addressSchema.safeParse(address).error?.issues.map((issue) => [issue.path.join('.'), issue.message]);
     expect(issues(undefined)).toEqual([['', ADDRESS_MISSING]]);
     expect(issues({ governorate: 'Cairo', area: '', details: '' })).toEqual([
-      ['governorate', 'اختار المحافظة'],
+      ['governorate', 'اختار المحافظة من القايمة'],
       ['area', 'اكتب المركز أو المدينة'],
       ['details', 'اكتب العنوان بالتفصيل'],
     ]);
@@ -343,6 +359,20 @@ describe('the shipping address', () => {
     expect(issues({ ...ADDRESS, city: 'x' })).toBeTruthy(); // unknown field
     expect(formatAddress(ADDRESS)).toBe('الغربية — مركز طنطا\nشارع الجيش، عمارة 5، الدور التالت');
     expect(formatAddress(null)).toBe('');
+  });
+
+  it('the governorate is typed: its first letters suggest it, however it is spelled', () => {
+    expect(matchGovernorates('م')).toEqual(['المنوفية', 'المنيا', 'مطروح']); // «ال» is skipped
+    expect(matchGovernorates('ش')).toEqual(['الشرقية', 'كفر الشيخ', 'شمال سيناء']); // any word of the name
+    expect(matchGovernorates('سوي')).toEqual(['السويس', 'بني سويف']);
+    expect(matchGovernorates('الاسك')).toEqual(['الإسكندرية']); // one alef for all
+    expect(matchGovernorates('')).toHaveLength(27);
+    expect(matchGovernorates('xyz')).toEqual([]);
+    expect(findGovernorate('منوفية')).toBe('المنوفية');
+    expect(findGovernorate(' الاسكندريه ')).toBe('الإسكندرية'); // ه for ة
+    expect(findGovernorate('المنوفيّة')).toBe('المنوفية'); // tashkeel ignored
+    expect(findGovernorate('منوف')).toBeNull(); // not a whole name
+    expect(normalizeArabic('الإسماعيليّة')).toBe('الاسماعيليه');
   });
 });
 
@@ -358,18 +388,23 @@ describe('GSH', () => {
   });
 
   it('a GSH is made of paid orders, with optional details — a field left empty is cleared', () => {
-    expect(createBatchSchema.parse({ number: 'gsh123456', orderIds: [id, id], pieces: '١٢', amountPaid: '1,500.5', shippingMethod: 'sea' })).toEqual({
-      number: 'GSH123456',
+    expect(createBatchSchema.parse({ numbers: ['gsh123456'], orderIds: [id, id], pieces: '١٢', amountPaid: '1,500.5', shippingMethod: 'sea' })).toEqual({
+      numbers: ['GSH123456'],
       orderIds: [id],
       pieces: 12,
       amountPaid: 1500.5,
       shippingMethod: 'sea',
     });
-    expect(batchDetailsSchema.parse({ number: 'GSH123456', shippingMethod: '', note: '  ', pieces: '', amountRemaining: '' })).toEqual({ number: 'GSH123456' });
+    expect(batchDetailsSchema.parse({ numbers: ['GSH123456'], shippingMethod: '', note: '  ', pieces: '', amountRemaining: '' })).toEqual({ numbers: ['GSH123456'] });
+    // SHEIN split one purchase: several numbers — boxes, lines or spaces, each kept once, empty boxes skipped
+    expect(batchDetailsSchema.parse({ numbers: ['gsh111111', '', 'gsh222222\ngsh333333', 'GSH111111'] }).numbers).toEqual(['GSH111111', 'GSH222222', 'GSH333333']);
+    expect(batchDetailsSchema.parse({ numbers: 'gsh111111 gsh222222' }).numbers).toEqual(['GSH111111', 'GSH222222']);
     const fields = (data) => createBatchSchema.safeParse(data).error?.issues.map((issue) => issue.path.join('.'));
-    expect(fields({ number: '', orderIds: [] })).toEqual(['number', 'orderIds']);
-    expect(fields({ number: 'GSH123456', orderIds: [id], shippingMethod: 'air', pieces: 1.5, amountPaid: -1 })).toEqual(['shippingMethod', 'pieces', 'amountPaid']);
-    expect(fields({ number: 'GSH123456', orderIds: Array.from({ length: 201 }, (_, i) => String(i).padStart(24, '0')) })).toEqual(['orderIds']);
+    expect(fields({ numbers: [''], orderIds: [] })).toEqual(['numbers', 'orderIds']);
+    expect(fields({ numbers: ['GSH123456', 'x!'], orderIds: [id] })).toEqual(['numbers.1']);
+    expect(fields({ numbers: Array.from({ length: 11 }, (_, i) => `GSH10000${i}`), orderIds: [id] })).toEqual(['numbers']);
+    expect(fields({ numbers: ['GSH123456'], orderIds: [id], shippingMethod: 'air', pieces: 1.5, amountPaid: -1 })).toEqual(['shippingMethod', 'pieces', 'amountPaid']);
+    expect(fields({ numbers: ['GSH123456'], orderIds: Array.from({ length: 201 }, (_, i) => String(i).padStart(24, '0')) })).toEqual(['orderIds']);
     expect(batchTrackingSchema.parse({ number: ' ١٢٣ ABC\n9 ' })).toEqual({ number: '123 ABC 9' });
     expect(batchTrackingSchema.safeParse({ number: ' ' }).error.issues.map((issue) => issue.message)).toEqual(['اكتب رقم التراك']);
   });
@@ -424,6 +459,29 @@ describe('order flow and roles', () => {
     expect(availableTransitions('in_warehouse', permissionsForRoles(['warehouse']))).toEqual(['sorted']);
     expect(availableTransitions('sorted', permissionsForRoles(['shipping']))).toEqual(['shipping']);
     expect(availableTransitions('delivered', permissionsForRoles(['owner']))).toEqual([]);
+  });
+
+  it("the customer's journey hides the team's GSH step, and says what they can still change", () => {
+    expect(CUSTOMER_FLOW).toEqual(['pending', 'payment_verified', 'in_warehouse', 'sorted', 'shipping', 'delivered']);
+    expect(customerStatus('ordered')).toBe('payment_verified');
+    expect(customerStatus('sorted')).toBe('sorted');
+    const editable = (status) => [canCustomerEditRequest(status), canCustomerEditAddress(status)];
+    expect(editable('pending')).toEqual([true, true]);
+    expect(editable('rejected')).toEqual([true, true]);
+    expect(editable('payment_verified')).toEqual([false, true]);
+    expect(editable('ordered')).toEqual([false, true]);
+    expect(editable('in_warehouse')).toEqual([false, false]);
+    expect(editable('delivered')).toEqual([false, false]);
+    expect(STATUS_META.pending.label).toBe('في انتظار تأكيد الدفع');
+  });
+
+  it('each step of a bag is its own role, so one member can do one step or several', () => {
+    expect(permissionsForRoles(['saudi'])).toContain('saudi:receive');
+    expect(permissionsForRoles(['tracking'])).not.toContain('saudi:receive');
+    expect(permissionsForRoles(['warehouse'])).not.toContain('saudi:receive');
+    expect(permissionsForRoles(['tracking', 'saudi'])).toEqual(expect.arrayContaining(['tracking:manage', 'saudi:receive']));
+    expect(BATCH_STAGE_LIST).toEqual(['ordered', 'in_transit', 'in_saudi', 'arrived']);
+    expect(splitGshNumbers(' GSH1  GSH2,GSH3\nGSH4 ')).toEqual(['GSH1', 'GSH2', 'GSH3', 'GSH4']);
   });
 
   it('the owner can do every step of the happy path', () => {
@@ -617,5 +675,8 @@ describe('late orders and conversations', () => {
   it('counts orders and conversations the way people say them', () => {
     expect([0, 1, 2, 5, 12].map((n) => formatCount(n, ORDERS))).toEqual(['مفيش طلبات', 'طلب واحد', 'طلبين', '5 طلبات', '12 طلب']);
     expect([0, 1, 2, 4, 30].map((n) => formatCount(n, CONVERSATIONS))).toEqual(['مفيش محادثات', 'محادثة واحدة', 'محادثتين', '4 محادثات', '30 محادثة']);
+    expect([1, 2, 3, 100].map((n) => formatCount(n, PRODUCTS))).toEqual(['منتج واحد', 'منتجين', '3 منتجات', '100 منتج']);
+    expect([0, 1, 2, 10, 11].map((n) => formatCount(n, PHOTOS))).toEqual(['مفيش صور', 'صورة واحدة', 'صورتين', '10 صور', '11 صورة']);
+    expect([1, 2, 7].map((n) => formatCount(n, LINKS))).toEqual(['لينك واحد', 'لينكين', '7 لينكات']);
   });
 });

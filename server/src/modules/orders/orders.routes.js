@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createOrderSchema, legacyCreateOrderSchema, orderUploadSchema } from '@3allmoda/shared';
+import { createOrderSchema, editOrderAddressSchema, editOrderRequestSchema, legacyCreateOrderSchema, orderUploadSchema } from '@3allmoda/shared';
 import { validate } from '../../middlewares/validate.js';
 import { requireCustomer } from '../../middlewares/auth.js';
 import { imageUpload, orderFileUpload } from '../../middlewares/upload.js';
@@ -25,6 +25,10 @@ const validateNewOrder = (req, res, next) => validate({ body: req.file ? legacyC
 router.post('/', customerUploadLimiter, imageUpload('receipt', { required: false }), validateNewOrder, orders.createOrder);
 
 router.get('/:id', validate({ params: idParams }), orders.getMyOrder);
+
+// after sending: the request until the payment is confirmed, the address until the order reaches the warehouse
+router.patch('/:id/request', validate({ params: idParams, body: editOrderRequestSchema }), orders.editRequest);
+router.patch('/:id/address', validate({ params: idParams, body: editOrderAddressSchema }), orders.editAddress);
 
 router.post(
   '/:id/receipt',

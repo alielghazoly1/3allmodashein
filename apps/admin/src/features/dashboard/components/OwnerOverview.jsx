@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ChartArea, Coins, PackageCheck, Table2, TrendingUp, TriangleAlert, UserPlus } from 'lucide-react';
-import { formatMoney, formatMoneyCompact, formatNumber } from '@3allmoda/shared';
+import { ChartArea, Coins, PackageCheck, Table2, TriangleAlert, UserPlus } from 'lucide-react';
+import { ORDERS, formatCount, formatMoney, formatMoneyCompact, formatNumber, formatSar } from '@3allmoda/shared';
 import { Alert, Button, Card, CardBody, CardHeader, ErrorAlert, Skeleton, cn } from '@3allmoda/ui';
 import { StatTile } from '../../../components/StatTile';
 import { useGetOverviewQuery } from '../statsApi';
@@ -37,7 +37,7 @@ function PeriodFilter({ value, onChange }) {
   );
 }
 
-/** Money overview for the owner: received, costs, profit, orders per stage. */
+/** Money overview for the owner: received (EGP), the orders' prices on SHEIN (SAR), orders per stage. */
 export default function OwnerOverview() {
   const [days, setDays] = useState(30);
   const [view, setView] = useState('chart');
@@ -52,23 +52,22 @@ export default function OwnerOverview() {
   return (
     <section className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-extrabold">الإيرادات والأرباح</h2>
+        <h2 className="text-lg font-extrabold">المحصّل وأسعار الأوردرات</h2>
         <PeriodFilter value={days} onChange={setDays} />
       </div>
 
       {isLoading ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <Skeleton className="h-44 rounded-3xl lg:row-span-2" />
-          <Skeleton className="h-32 rounded-3xl" />
-          <Skeleton className="h-32 rounded-3xl" />
-          <Skeleton className="h-32 rounded-3xl" />
-          <Skeleton className="h-32 rounded-3xl" />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Skeleton className="h-44 rounded-3xl" />
+          <Skeleton className="h-44 rounded-3xl" />
+          <Skeleton className="h-44 rounded-3xl" />
+          <Skeleton className="h-44 rounded-3xl" />
         </div>
       ) : (
         <div className={cn('space-y-5 transition-opacity', isFetching && 'opacity-60')}>
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {/* Hero figure — the one number this view leads with */}
-            <Card className="relative overflow-hidden lg:row-span-2">
+            <Card className="relative overflow-hidden">
               <div className="pointer-events-none absolute inset-0 bg-brand-glow" aria-hidden />
               <CardBody className="relative flex h-full flex-col">
                 <p className="text-sm font-semibold text-ink-soft">المحصّل خلال آخر {rangeLabel}</p>
@@ -80,15 +79,14 @@ export default function OwnerOverview() {
               </CardBody>
             </Card>
 
-            <StatTile label="صافي الربح" value={formatMoneyCompact(period.profit)} icon={TrendingUp} hint={`الإجمالي: ${formatMoney(allTime.profit)}`} />
-            <StatTile label="تكلفة الطلبات" value={formatMoneyCompact(period.cost)} icon={Coins} hint={`الإجمالي: ${formatMoney(allTime.cost)}`} />
+            <StatTile label="أسعار الأوردرات بالريال" value={formatSar(period.priceSar)} icon={Coins} hint={`الإجمالي: ${formatSar(allTime.priceSar)}`} />
             <StatTile label="طلبات مؤكدة الدفع" value={formatNumber(period.orders)} icon={PackageCheck} hint={`كل الطلبات: ${formatNumber(data.totalOrders)}`} />
             <StatTile label="عملاء جدد" value={formatNumber(data.customers.new)} icon={UserPlus} hint={`إجمالي العملاء: ${formatNumber(data.customers.total)}`} />
           </div>
 
-          {period.missingCost > 0 && (
-            <Alert tone="warning" icon={TriangleAlert} title={`${period.missingCost} طلب في الفترة دي من غير تكلفة مسجلة`}>
-              الربح المعروض محسوب على اعتبار إن تكلفتهم صفر — سجّل التكلفة من صفحة الطلب عشان الأرقام تبقى دقيقة.
+          {period.missingPrice > 0 && (
+            <Alert tone="warning" icon={TriangleAlert} title={`${formatCount(period.missingPrice, ORDERS)} في الفترة دي من غير سعر بالريال`}>
+              سجّل سعر الأوردر بالريال من كارت الدفع في صفحة الطلب عشان الأرقام تبقى كاملة.
             </Alert>
           )}
 

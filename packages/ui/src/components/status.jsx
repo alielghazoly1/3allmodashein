@@ -1,5 +1,5 @@
 import { BadgeCheck, CircleX, Hourglass, House, PackageCheck, ShoppingBag, Truck, Warehouse } from 'lucide-react';
-import { ORDER_FLOW, ORDER_STATUS, STATUS_META, flowIndex } from '@3allmoda/shared';
+import { ORDER_FLOW, ORDER_STATUS, STATUS_META } from '@3allmoda/shared';
 import { cn } from '../utils/cn.js';
 
 /** Every color class is written in full so Tailwind can find it. */
@@ -55,30 +55,33 @@ export function StatusIcon({ status, className, iconClassName }) {
   );
 }
 
-/** Compact 6-segment progress bar for order cards and table rows. */
-export function OrderProgress({ status, className }) {
+/**
+ * Compact segmented progress bar for order cards and table rows.
+ *   flow — the team's steps (ORDER_FLOW) or the customer's (CUSTOMER_FLOW, without the GSH step)
+ */
+export function OrderProgress({ status, flow = ORDER_FLOW, className }) {
   if (status === ORDER_STATUS.REJECTED) {
     return (
       <div className={cn('flex gap-1.5', className)} aria-label="مرفوض">
         <span className="h-1.5 flex-1 rounded-full bg-rose-500" />
-        {ORDER_FLOW.slice(1).map((step) => (
+        {flow.slice(1).map((step) => (
           <span key={step} className="h-1.5 flex-1 rounded-full bg-rose-100" />
         ))}
       </div>
     );
   }
 
-  const current = flowIndex(status);
+  const current = flow.indexOf(status);
   return (
     <div
       className={cn('flex gap-1.5', className)}
       role="progressbar"
       aria-valuemin={1}
-      aria-valuemax={ORDER_FLOW.length}
+      aria-valuemax={flow.length}
       aria-valuenow={current + 1}
       aria-label={STATUS_META[status]?.label}
     >
-      {ORDER_FLOW.map((step, i) => (
+      {flow.map((step, i) => (
         <span
           key={step}
           className={cn(

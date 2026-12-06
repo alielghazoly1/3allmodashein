@@ -14,8 +14,8 @@ export const newKey = () => nanoid(10);
 
 const blankProduct = ({ link = '', note = '', qty = 1, images = [] } = {}) => ({ key: newKey(), id: null, link, note, qty, images });
 
-/** The editor, opened on the order's list (or on the customer's links when the list is still empty and `fromLinks`). */
-export function initialEditor(order, { fromLinks = false } = {}) {
+/** The editor, opened on the order's list (the customer's own request is shown beside it, never copied into it). */
+export function initialEditor(order) {
   const saved = (order.products ?? []).map((product) => ({
     key: newKey(),
     id: product.id ?? null,
@@ -24,8 +24,7 @@ export function initialEditor(order, { fromLinks = false } = {}) {
     qty: product.qty ?? 1,
     images: (product.images ?? []).map((image) => ({ key: newKey(), id: image.id, status: 'saved', url: image.url, thumbUrl: image.thumbUrl })),
   }));
-  const seeded = !saved.length && fromLinks ? order.links.map((link) => blankProduct({ link })) : [];
-  return { rev: order.productsRev ?? 0, products: saved.length ? saved : seeded, dirty: seeded.length > 0 || Boolean(order.productsLegacy) };
+  return { rev: order.productsRev ?? 0, products: saved, dirty: Boolean(order.productsLegacy) };
 }
 
 const mapImages = (state, fn) => ({

@@ -44,6 +44,25 @@ export const ordersApi = api.injectEndpoints({
       },
     }),
 
+    /** After sending: what they asked for (until the payment is confirmed) — arg: { id, details } */
+    editOrderRequest: build.mutation({
+      query: ({ id, details }) => ({ url: `/orders/${id}/request`, method: 'PATCH', body: { details } }),
+      transformResponse: (response) => response.order,
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        const { data: order } = await queryFulfilled.catch(() => ({}));
+        if (order) dispatch(ordersApi.util.upsertQueryData('getMyOrder', id, order));
+      },
+    }),
+    /** After sending: where to ship it (until the order reaches the warehouse) — arg: { id, address } */
+    editOrderAddress: build.mutation({
+      query: ({ id, address }) => ({ url: `/orders/${id}/address`, method: 'PATCH', body: { address } }),
+      transformResponse: (response) => response.order,
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        const { data: order } = await queryFulfilled.catch(() => ({}));
+        if (order) dispatch(ordersApi.util.upsertQueryData('getMyOrder', id, order));
+      },
+    }),
+
     resubmitReceipt: build.mutation({
       query: ({ id, formData, uploadId }) => ({ url: `/orders/${id}/receipt`, method: 'POST', body: formData, uploadId }),
       transformResponse: (response) => response.order,
@@ -57,6 +76,8 @@ export const ordersApi = api.injectEndpoints({
 });
 
 export const {
+  useEditOrderRequestMutation,
+  useEditOrderAddressMutation,
   useGetMyOrdersQuery,
   useGetMyOrdersListInfiniteQuery,
   useGetMyOrderQuery,

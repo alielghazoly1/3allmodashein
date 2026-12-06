@@ -7,6 +7,7 @@ import { Button, Card, ErrorAlert, FilterTabs, LoadMore, PageHeader, SearchInput
 import { useGetOrdersListInfiniteQuery, useGetOrdersSummaryQuery } from '../ordersApi';
 import { OrdersTable } from '../components/OrdersTable';
 import { BulkStatusDialog } from '../components/BulkStatusDialog';
+import { OrderPreviewDialog } from '../components/OrderPreviewDialog';
 import { MemberSelect } from '../../team/components/MemberSelect';
 import { BatchFormDialog } from '../../batches/components/BatchFormDialog';
 import { AddToBatchDialog } from '../../batches/components/BatchDialogs';
@@ -93,6 +94,7 @@ export default function OrdersPage() {
   const [filters, setFilters] = useUrlState(DEFAULT_FILTERS);
   const selection = useSelection();
   const [dialog, setDialog] = useState(null); // 'new-gsh' | 'add-gsh' | a status (bulk step)
+  const [preview, setPreview] = useState(null); // the order looked at in a window while picking
   const [addOrders, { isLoading: adding }] = useAddBatchOrdersMutation();
   const canFilterByMember = can(P.ADMINS_MANAGE);
   const by = canFilterByMember ? filters.by : '';
@@ -221,6 +223,7 @@ export default function OrdersPage() {
             isLoading={orders.isLoading}
             highlight={by || undefined}
             selection={picking ? { ...selection, canSelect } : null}
+            onPreview={picking ? setPreview : undefined}
             emptyText={filters.q || status || by ? 'مفيش طلبات بالفلتر ده.' : 'لسه مفيش طلبات.'}
           />
           <LoadMore
@@ -264,6 +267,14 @@ export default function OrdersPage() {
         />
       )}
       {BULK_BUTTONS[dialog] && <BulkStatusDialog orders={selection.rows} status={dialog} onClose={() => setDialog(null)} onDone={done} />}
+      {preview && (
+        <OrderPreviewDialog
+          orderId={preview.id}
+          picked={selection.has(preview.id)}
+          onTogglePick={canSelect(preview) ? () => selection.toggle(preview) : null}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </>
   );
 }

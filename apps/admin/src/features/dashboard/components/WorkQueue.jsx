@@ -1,4 +1,4 @@
-import { Boxes, House, PackageCheck, Radar, ReceiptText, Truck, Warehouse } from 'lucide-react';
+import { Boxes, House, PackageCheck, PlaneLanding, Radar, ReceiptText, Truck, Warehouse } from 'lucide-react';
 import { BATCH_STAGE, ORDER_STATUS as S, PERMISSIONS as P } from '@3allmoda/shared';
 import { Skeleton } from '@3allmoda/ui';
 import { StatTile } from '../../../components/StatTile';
@@ -16,7 +16,22 @@ const QUEUES = [
     to: '/orders?status=payment_verified&select=1',
   },
   { permission: P.TRACKING_MANAGE, stage: BATCH_STAGE.ORDERED, label: 'GSH مستنية تراك', hint: 'ضيف رقم التراك', icon: Radar, to: '/tracking' },
-  { permission: P.WAREHOUSE_MANAGE, status: S.ORDERED, label: 'في الطريق للمخزن', hint: 'أكّد وصول الباج من صفحتها', icon: Warehouse },
+  {
+    permission: P.SAUDI_RECEIVE,
+    stage: BATCH_STAGE.IN_TRANSIT,
+    label: 'GSH في الطريق للسعودية',
+    hint: 'أكّد وصولها للسعودية',
+    icon: PlaneLanding,
+    to: '/tracking?stage=in_transit',
+  },
+  {
+    permission: P.WAREHOUSE_MANAGE,
+    stage: BATCH_STAGE.IN_SAUDI,
+    label: 'باجات وصلت السعودية',
+    hint: 'أكّد وصولها لمخازننا من صفحتها',
+    icon: Warehouse,
+    to: '/gsh?stage=in_saudi',
+  },
   { permission: P.WAREHOUSE_MANAGE, status: S.IN_WAREHOUSE, label: 'في انتظار الفرز', hint: 'افرز وصوّر المنتجات', icon: PackageCheck },
   { permission: P.SHIPPING_MANAGE, status: S.SORTED, label: 'جاهزة للشحن', hint: 'سلّمها لشركة الشحن مع البوليصة', icon: Truck, to: '/shipping' },
   { permission: P.SHIPPING_MANAGE, status: S.SHIPPING, label: 'في الطريق للعميل', hint: 'أكّد التوصيل', icon: House, to: '/shipping?status=shipping' },

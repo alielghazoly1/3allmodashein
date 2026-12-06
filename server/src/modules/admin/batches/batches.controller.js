@@ -13,6 +13,7 @@ const POPULATE = [
   { path: 'createdBy', select: 'name' },
   { path: 'updatedBy', select: 'name' },
   { path: 'tracking.by', select: 'name' },
+  { path: 'saudiBy', select: 'name' },
   { path: 'arrivedBy', select: 'name' },
 ];
 
@@ -29,7 +30,7 @@ export const orderParams = idParams.extend({ orderId: z.string().regex(/^[a-f\d]
 
 const stageFilter = (stage) => {
   if (!stage) return {};
-  if (stage === 'open') return { stage: { $in: [BATCH_STAGE.ORDERED, BATCH_STAGE.IN_TRANSIT] } };
+  if (stage === 'open') return { stage: { $in: [BATCH_STAGE.ORDERED, BATCH_STAGE.IN_TRANSIT, BATCH_STAGE.IN_SAUDI] } };
   return { stage };
 };
 
@@ -47,7 +48,7 @@ async function searchFilter(q) {
   const text = toLatinDigits(q).trim();
   return {
     $or: [
-      { number: { $regex: escapeRegex(text.toUpperCase().replace(/\s+/g, '')) } },
+      { numbers: { $regex: escapeRegex(text.toUpperCase().replace(/\s+/g, '')) } },
       { 'tracking.number': { $regex: escapeRegex(text), $options: 'i' } },
     ],
   };
@@ -103,6 +104,11 @@ export async function removeOrder(req, res) {
 
 export async function setTracking(req, res) {
   await batches.setTracking(req.admin, req.validated.params.id, req.validated.body);
+  await sendBatch(res, req.validated.params.id, req.admin);
+}
+
+export async function markInSaudi(req, res) {
+  await batches.markInSaudi(req.admin, req.validated.params.id);
   await sendBatch(res, req.validated.params.id, req.admin);
 }
 

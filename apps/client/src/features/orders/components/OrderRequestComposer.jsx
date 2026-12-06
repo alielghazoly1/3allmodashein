@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Check, CircleAlert, CircleCheck, ImagePlus, Lightbulb, LoaderCircle, Mic, Trash2, TriangleAlert, UploadCloud, X } from 'lucide-react';
-import { ORDER_LIMITS, findOrderLinks, formatDuration } from '@3allmoda/shared';
+import { LINKS, ORDER_LIMITS, findOrderLinks, formatCount, formatDuration } from '@3allmoda/shared';
 import { CharCount, ErrorAlert, LiveLevels, cn, useVoiceRecorder } from '@3allmoda/ui';
 import { ErrorSupportActions } from '../../support/components/ContactSupport';
 import { orderDraftActions } from '../draft/orderDraftSlice';
@@ -15,7 +15,7 @@ const toolButton =
   'inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-ink-soft transition hover:bg-blush-50 hover:text-blush-700 active:scale-95 disabled:pointer-events-none disabled:opacity-40';
 
 /** «لينك واحد» · «لينكين» · «3 لينكات» · «12 لينك» */
-const countLinks = (count) => (count === 1 ? 'لينك واحد' : count === 2 ? 'لينكين' : count <= 10 ? `${count} لينكات` : `${count} لينك`);
+const countLinks = (count) => formatCount(count, LINKS);
 
 /** Only dragged files are ours: a dragged link or text still drops into the box as usual. */
 const draggingFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes('Files');

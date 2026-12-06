@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PNG, adminClient, client, createOrder, orderInGsh, registerCustomer } from './helpers.js';
+import { PNG, adminClient, client, createOrder, gshToSaudi, orderInGsh, registerCustomer } from './helpers.js';
 
 async function customerWithOrder(phone = '01012345678') {
   const c = client();
@@ -17,9 +17,10 @@ describe('activity log — every action carries the name of who did it', () => {
     const shipper = await adminClient(['shipping'], 'hassan', 'Hassan Shipping');
     const buyer = await adminClient(['purchasing'], 'abdelrahman', 'Abdelrahman Buyer');
 
-    await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1500, orderCost: 1200 });
-    await accountant.patch(`/api/admin/orders/${order.id}/payment`).send({ orderCost: 1250 });
-    await orderInGsh(buyer, [order.id]);
+    await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1500, orderPriceSar: 1200 });
+    await accountant.patch(`/api/admin/orders/${order.id}/payment`).send({ orderPriceSar: 1250 });
+    const gsh = await orderInGsh(buyer, [order.id]);
+    await gshToSaudi(owner, gsh.body.batch.id);
     await sorter.post(`/api/admin/orders/${order.id}/status`).send({ status: 'in_warehouse' });
     await sorter.post(`/api/admin/orders/${order.id}/sort`).attach('photos', PNG, { filename: '1.png', contentType: 'image/png' });
     await shipper.post(`/api/admin/orders/${order.id}/status`).send({ status: 'shipping' });
@@ -43,9 +44,9 @@ describe('activity log — every action carries the name of who did it', () => {
 
     // Money stays hidden from roles without finance access — even inside the log
     const forSorter = (await sorter.get(`/api/admin/orders/${order.id}`)).body.activity;
-    expect(JSON.stringify(forSorter)).not.toMatch(/receivedAmount|orderCost|1500|1250/);
+    expect(JSON.stringify(forSorter)).not.toMatch(/receivedAmount|orderPriceSar|1500|1250/);
     const forOwner = (await owner.get(`/api/admin/orders/${order.id}`)).body.activity;
-    expect(forOwner.find((a) => a.action === 'order.payment_updated').details).toEqual({ orderCost: { from: 1200, to: 1250 } });
+    expect(forOwner.find((a) => a.action === 'order.payment_updated').details).toEqual({ orderPriceSar: { from: 1200, to: 1250 } });
 
     // The orders list shows the last step and who did it
     const rows = (await owner.get('/api/admin/orders')).body.items;

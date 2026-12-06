@@ -18,7 +18,7 @@ export function EditPaymentDialog({ order, open, onClose }) {
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(updatePaymentSchema),
-    values: { receivedAmount: asText(order.payment?.receivedAmount), orderCost: asText(order.payment?.orderCost) },
+    values: { receivedAmount: asText(order.payment?.receivedAmount), orderPriceSar: asText(order.payment?.orderPriceSar) },
   });
 
   const onSubmit = handleSubmit(async (values) => {
@@ -27,7 +27,7 @@ export function EditPaymentDialog({ order, open, onClose }) {
       toast.success('تم حفظ المبالغ');
       onClose();
     } catch (err) {
-      if (!applyServerErrors(err, setError, ['receivedAmount', 'orderCost'])) notifyError(err);
+      if (!applyServerErrors(err, setError, ['receivedAmount', 'orderPriceSar'])) notifyError(err);
     }
   });
 
@@ -53,8 +53,8 @@ export function EditPaymentDialog({ order, open, onClose }) {
         <Field label="المبلغ الواصل" htmlFor="editReceived" error={errors.receivedAmount?.message}>
           <MoneyInput id="editReceived" invalid={Boolean(errors.receivedAmount)} {...register('receivedAmount')} />
         </Field>
-        <Field label="تكلفة الطلب" htmlFor="editCost" error={errors.orderCost?.message}>
-          <MoneyInput id="editCost" invalid={Boolean(errors.orderCost)} {...register('orderCost')} />
+        <Field label="سعر الأوردر بالريال السعودي" htmlFor="editPriceSar" error={errors.orderPriceSar?.message}>
+          <MoneyInput id="editPriceSar" currency="SAR" invalid={Boolean(errors.orderPriceSar)} {...register('orderPriceSar')} />
         </Field>
       </form>
     </Modal>

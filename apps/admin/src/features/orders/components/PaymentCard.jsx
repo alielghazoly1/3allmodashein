@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { History, PencilLine, Wallet, ZoomIn } from 'lucide-react';
-import { ORDER_STATUS as S, PERMISSIONS as P, formatDateTime, formatMoney } from '@3allmoda/shared';
-import { Avatar, Button, Card, CardBody, CardHeader, InfoRow, RemoteImage, cn } from '@3allmoda/ui';
+import { ORDER_STATUS as S, PERMISSIONS as P, formatDateTime, formatMoney, formatSar } from '@3allmoda/shared';
+import { Avatar, Button, Card, CardBody, CardHeader, InfoRow, RemoteImage } from '@3allmoda/ui';
 import { usePermissions } from '../../auth/useAuth';
 import { EditPaymentDialog } from './EditPaymentDialog';
 
@@ -60,15 +60,8 @@ export function PaymentCard({ order, onViewImages }) {
         {verified ? (
           <div className="divide-y divide-line">
             <InfoRow label="المبلغ الواصل">{formatMoney(payment.receivedAmount)}</InfoRow>
-            <InfoRow label="تكلفة الطلب">
-              {payment.orderCost != null ? formatMoney(payment.orderCost) : <span className="font-medium text-amber-700">لسه متسجلتش</span>}
-            </InfoRow>
-            <InfoRow label="صافي الربح">
-              {payment.profit != null ? (
-                <span className={cn(payment.profit >= 0 ? 'text-emerald-700' : 'text-rose-700')}>{formatMoney(payment.profit)}</span>
-              ) : (
-                '—'
-              )}
+            <InfoRow label="سعر الأوردر">
+              {payment.orderPriceSar != null ? formatSar(payment.orderPriceSar) : <span className="font-medium text-amber-700">لسه متسجلش</span>}
             </InfoRow>
             <InfoRow label="أكّد الدفع">
               <span className="inline-flex items-center gap-1.5">

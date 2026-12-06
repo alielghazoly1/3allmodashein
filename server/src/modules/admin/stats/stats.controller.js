@@ -24,22 +24,22 @@ function lastDayKeys(days) {
   );
 }
 
+/** Money in (EGP) and the orders' prices on SHEIN (SAR) — two currencies, never added together. */
 const moneyFields = {
   received: { $sum: '$payment.receivedAmount' },
-  cost: { $sum: { $ifNull: ['$payment.orderCost', 0] } },
+  priceSar: { $sum: { $ifNull: ['$payment.orderPriceSar', 0] } },
   orders: { $sum: 1 },
-  missingCost: { $sum: { $cond: [{ $eq: [{ $ifNull: ['$payment.orderCost', null] }, null] }, 1, 0] } },
+  missingPrice: { $sum: { $cond: [{ $eq: [{ $ifNull: ['$payment.orderPriceSar', null] }, null] }, 1, 0] } },
 };
 
 const toFinance = (row = {}) => ({
   received: round2(row.received),
-  cost: round2(row.cost),
-  profit: round2((row.received ?? 0) - (row.cost ?? 0)),
+  priceSar: round2(row.priceSar),
   orders: row.orders ?? 0,
-  missingCost: row.missingCost ?? 0,
+  missingPrice: row.missingPrice ?? 0,
 });
 
-/** Owner dashboard: money in, costs, profit, orders per status, daily series. */
+/** Owner dashboard: money in, the orders' prices in riyals, orders per status, daily series. */
 export async function overview(req, res) {
   const { days } = req.validated.query;
   const keys = lastDayKeys(days);
@@ -66,11 +66,11 @@ export async function overview(req, res) {
   const period = daily.reduce(
     (sum, day) => ({
       received: sum.received + day.received,
-      cost: sum.cost + day.cost,
+      priceSar: sum.priceSar + day.priceSar,
       orders: sum.orders + day.orders,
-      missingCost: sum.missingCost + day.missingCost,
+      missingPrice: sum.missingPrice + day.missingPrice,
     }),
-    { received: 0, cost: 0, orders: 0, missingCost: 0 },
+    { received: 0, priceSar: 0, orders: 0, missingPrice: 0 },
   );
 
   res.json({

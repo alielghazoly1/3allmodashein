@@ -1,14 +1,15 @@
-import { useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { Boxes, Check, PencilLine } from 'lucide-react';
-import { GSH, PIECES, SHIPPING_METHODS, batchDetailsSchema, formatCount, formatMoney, parseAmount } from '@3allmoda/shared';
+import { GSH, ORDERS, PIECES, SHIPPING_METHODS, batchDetailsSchema, formatCount, formatMoney, parseAmount } from '@3allmoda/shared';
 import { Button, Field, Input, Modal, TextArea, applyServerErrors, cn, notifyError } from '@3allmoda/ui';
 import { MoneyInput } from '../../../components/MoneyInput';
 import { useCreateBatchMutation, useUpdateBatchMutation } from '../batchesApi';
 import { ShippingMethodBadge } from './BatchBadges';
+import { GshNumbersField } from './GshNumbersField';
 
-const FIELDS = ['number', 'shippingMethod', 'note', 'pieces', 'amountPaid', 'amountRemaining'];
+const FIELDS = ['numbers', 'shippingMethod', 'note', 'pieces', 'amountPaid', 'amountRemaining'];
 const asText = (value) => (value == null ? '' : String(value));
 const toNumber = (value) => {
   const number = parseAmount(value);
@@ -16,7 +17,7 @@ const toNumber = (value) => {
 };
 
 const valuesOf = (batch) => ({
-  number: batch?.number ?? '',
+  numbers: batch?.numbers?.length ? [...batch.numbers] : [''],
   shippingMethod: batch?.shippingMethod ?? '',
   pieces: asText(batch?.pieces),
   amountPaid: asText(batch?.amounts?.paid),
@@ -53,7 +54,7 @@ function MethodPicker({ value, onChange }) {
 
 /**
  * A GSH's details — a new one made of the picked paid orders (`orders`), or an existing one being edited (`batch`).
- *   number — the SHEIN order number of the big order (the GSH's own number)
+ *   numbers — the SHEIN order numbers of the big order (SHEIN may split one purchase; the first is the main one)
  * Mount it when it opens (`{open && <BatchFormDialog … />}`): it starts from the GSH as it is at that moment.
  */
 export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], canSeeMoney = true }) {
@@ -71,6 +72,8 @@ export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], ca
     formState: { errors, isSubmitting },
   } = useForm({ resolver: zodResolver(batchDetailsSchema), defaultValues: valuesOf(batch) });
   const [method, paid, remaining] = useWatch({ control, name: ['shippingMethod', 'amountPaid', 'amountRemaining'] });
+  // the list's own message, or the first one of its numbers
+  const numbersError = errors.numbers?.message ?? errors.numbers?.root?.message ?? (Array.isArray(errors.numbers) ? errors.numbers.find(Boolean)?.message : undefined);
   const total = toNumber(paid) != null || toNumber(remaining) != null ? (toNumber(paid) ?? 0) + (toNumber(remaining) ?? 0) : null;
 
   const onSubmit = handleSubmit(async (values) => {
@@ -81,7 +84,7 @@ export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], ca
         ? await updateBatch({ id: batch.id, ...body }).unwrap()
         : await createBatch({ ...body, orderIds: orders.map((order) => order.id) }).unwrap();
       if (editing) toast.success('اتحفظت بيانات الـ GSH');
-      else toast.success(`اتعملت GSH ${result.batch.number} — فيها ${result.moved} طلب`);
+      else toast.success(`اتعملت GSH ${result.batch.number} — فيها ${formatCount(result.moved, ORDERS)}`);
       onDone?.(result.batch);
       onClose();
     } catch (err) {
@@ -99,7 +102,7 @@ export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], ca
       description={
         editing
           ? `رقم ${batch.number} — أي خانة تفضيها هتتمسح.`
-          : `${orders.length} طلب هيتنقلوا لـ «اتطلب من شين». حط رقم الأوردر الكبير اللي طلبته من شين.`
+          : `${formatCount(orders.length, ORDERS)} ${orders.length === 1 ? 'هيتنقل' : 'هيتنقلوا'} لـ «اتطلب من شين». حط رقم الأوردر الكبير اللي طلبته من شين.`
       }
       footer={
         <>
@@ -107,14 +110,23 @@ export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], ca
             إلغاء
           </Button>
           <Button type="submit" form="batch-form" icon={Check} loading={isSubmitting}>
-            {editing ? 'حفظ' : `عمل GSH بـ ${orders.length} طلب`}
+            {editing ? 'حفظ' : `عمل GSH بـ ${formatCount(orders.length, ORDERS)}`}
           </Button>
         </>
       }
     >
       <form id="batch-form" onSubmit={onSubmit} noValidate className="space-y-4">
-        <Field label="رقم الـ GSH (رقم الأوردر من شين)" htmlFor="gshNumber" error={errors.number?.message} hint="حروف إنجليزي وأرقام، زي GSH5Y8K20000ABC — هنكتبه كابيتال لوحدنا.">
-          <Input id="gshNumber" dir="ltr" autoFocus autoComplete="off" spellCheck={false} maxLength={GSH.numberMaxLength + 10} invalid={Boolean(errors.number)} className="font-mono uppercase" {...register('number')} />
+        <Field
+          label="رقم الـ GSH (رقم الأوردر من شين)"
+          htmlFor="gshNumber"
+          error={numbersError}
+          hint="حروف إنجليزي وأرقام، زي GSH5Y8K20000ABC. لو شين قسمت الأوردر لكذا رقم: Enter أو مسافة بعد الرقم، أو «+» تحت."
+        >
+          <Controller
+            control={control}
+            name="numbers"
+            render={({ field }) => <GshNumbersField id="gshNumber" value={field.value} onChange={field.onChange} invalid={Boolean(numbersError)} />}
+          />
         </Field>
 
         <Field label="نوع الشحن" error={errors.shippingMethod?.message} optional action={method ? <ShippingMethodBadge method={method} /> : null}>

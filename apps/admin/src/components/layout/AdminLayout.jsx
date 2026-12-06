@@ -30,7 +30,7 @@ const LIVE = { pollingInterval: 60_000, skipPollingIfUnfocused: true };
 const BADGE_TITLES = {
   orders: 'طلبات مستنية إجراء منك',
   support: 'رسايل مستنية رد',
-  tracking: 'GSH مستنية رقم تراك',
+  tracking: 'GSH مستنية منك تراك أو تأكيد وصول السعودية',
   shipping: 'طلبات اتفرزت وجاهزة للشحن',
 };
 
@@ -43,7 +43,9 @@ function useBadges() {
   const canShip = can(P.SHIPPING_MANAGE);
   const { data: orders } = useGetOrdersSummaryQuery(undefined, { ...LIVE, skip: !can(P.ORDERS_READ) });
   const { data: tickets } = useGetTicketsSummaryQuery(undefined, { ...LIVE, skip: !can(P.SUPPORT_MANAGE) });
-  const { data: batches } = useGetBatchesSummaryQuery(undefined, { ...LIVE, skip: !can(P.TRACKING_MANAGE) });
+  const canTrack = can(P.TRACKING_MANAGE);
+  const canSaudi = can(P.SAUDI_RECEIVE);
+  const { data: batches } = useGetBatchesSummaryQuery(undefined, { ...LIVE, skip: !canTrack && !canSaudi });
 
   return useMemo(
     () => ({
@@ -51,10 +53,11 @@ function useBadges() {
         .filter((status) => !(canShip && status === ORDER_STATUS.SORTED))
         .reduce((sum, status) => sum + (orders?.counts[status] ?? 0), 0),
       support: tickets?.counts.open ?? 0,
-      tracking: batches?.counts[BATCH_STAGE.ORDERED] ?? 0,
+      // what this member does next on the tracking page: tracking numbers, and/or bags reaching Saudi Arabia
+      tracking: (canTrack ? (batches?.counts[BATCH_STAGE.ORDERED] ?? 0) : 0) + (canSaudi ? (batches?.counts[BATCH_STAGE.IN_TRANSIT] ?? 0) : 0),
       shipping: canShip ? (orders?.counts[ORDER_STATUS.SORTED] ?? 0) : 0,
     }),
-    [orders, tickets, batches, permissions, canShip],
+    [orders, tickets, batches, permissions, canShip, canTrack, canSaudi],
   );
 }
 

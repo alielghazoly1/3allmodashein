@@ -13,7 +13,9 @@ import {
   client,
   createOrder,
   createOrderFromOlderPage,
+  gshToSaudi,
   newDraftId,
+  orderInGsh,
   registerCustomer,
   uploadOrderFile,
 } from './helpers.js';
@@ -87,6 +89,58 @@ describe('customer orders', () => {
     const older = await createOrderFromOlderPage(c, { address: null });
     expect(older.status).toBe(422);
     expect(older.body.message).toBe(ADDRESS_MISSING);
+  });
+
+  it('the customer changes what they asked for until the payment is confirmed, and the address until the order reaches the warehouse', async () => {
+    const c = await signedInCustomer();
+    const owner = await adminClient(['owner']);
+    const { order } = (await createOrder(c)).body;
+    expect(order.editable).toEqual({ request: true, address: true });
+
+    // the request: new links and what they want under them (the SHEIN links of the order follow)
+    const newText = 'https://onelink.shein.com/14/new-bag\nعايزة الجاكيت الأسود مقاس L بس';
+    const edited = await c.patch(`/api/orders/${order.id}/request`).send({ details: newText });
+    expect(edited.status).toBe(200);
+    expect(edited.body.order).toMatchObject({ links: ['https://onelink.shein.com/14/new-bag'], request: { text: newText } });
+    const nothing = await c.patch(`/api/orders/${order.id}/request`).send({ details: 'من غير لينك' });
+    expect(nothing.status).toBe(422);
+    expect(nothing.body.errors).toEqual([{ field: 'details', message: ORDER_NEEDS_PRODUCTS }]);
+
+    // the address (the next order starts with it too)
+    const moved = { governorate: 'المنوفية', area: 'شبين الكوم', details: 'شارع جمال عبد الناصر، عمارة 3، الدور الأول' };
+    const readdressed = await c.patch(`/api/orders/${order.id}/address`).send({ address: moved });
+    expect(readdressed.status).toBe(200);
+    expect(readdressed.body.order.address).toEqual(moved);
+    expect((await c.get('/api/auth/me')).body.user.address).toEqual(moved);
+    const team = (await owner.get(`/api/admin/orders/${order.id}`)).body.order;
+    expect(team.requestEditedAt).toEqual(expect.any(String)); // the team sees that the customer changed it
+    expect(team.addressEditedAt).toEqual(expect.any(String));
+
+    // the payment is confirmed: the request is final, the address still moves
+    await owner.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1000 });
+    const locked = await c.patch(`/api/orders/${order.id}/request`).send({ details: SHEIN_LINK });
+    expect(locked.status).toBe(409);
+    expect(locked.body.code).toBe('ORDER_LOCKED');
+    expect((await c.patch(`/api/orders/${order.id}/address`).send({ address: ADDRESS })).status).toBe(200);
+
+    // bought on SHEIN: for the customer it is still «تم التحقق من الدفع», and the address can still change
+    const { batch } = (await orderInGsh(owner, [order.id])).body;
+    const mine = (await c.get(`/api/orders/${order.id}`)).body.order;
+    expect(mine).toMatchObject({ status: 'payment_verified', editable: { request: false, address: true } });
+    expect(mine.timeline.map((step) => step.status)).toEqual(['pending', 'payment_verified']);
+    expect((await c.get('/api/orders')).body.items[0].status).toBe('payment_verified');
+    expect((await owner.get(`/api/admin/orders/${order.id}`)).body.order.status).toBe('ordered');
+
+    // in the warehouse: nothing changes any more
+    await gshToSaudi(owner, batch.id);
+    await owner.post(`/api/admin/batches/${batch.id}/arrive`).send({});
+    const late = await c.patch(`/api/orders/${order.id}/address`).send({ address: moved });
+    expect(late.status).toBe(409);
+    expect((await c.get(`/api/orders/${order.id}`)).body.order.editable).toEqual({ request: false, address: false });
+
+    // never someone else's order
+    const other = await signedInCustomer('01099998888');
+    expect((await other.patch(`/api/orders/${order.id}/address`).send({ address: moved })).status).toBe(404);
   });
 
   it('takes photos and a voice note with the order — they can replace the link — and the whole team sees them (never the receipt without finance)', async () => {

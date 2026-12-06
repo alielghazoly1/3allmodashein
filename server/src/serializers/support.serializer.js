@@ -1,3 +1,4 @@
+import { customerStatus } from '@3allmoda/shared';
 import { audioUrl, imageUrl } from '../services/storage.js';
 
 /** What leaves the server for support conversations (customer vs team views). */
@@ -5,6 +6,8 @@ import { audioUrl, imageUrl } from '../services/storage.js';
 const idOf = (value) => (value ? String(value._id ?? value) : null);
 const firstName = (name) => String(name ?? '').trim().split(/\s+/)[0] || null;
 const orderRef = (order) => (order?.code ? { id: idOf(order), code: order.code, status: order.status ?? null } : null);
+/** The customer sees their order's status without the team's GSH step. */
+const customerOrderRef = (order) => (order?.code ? { ...orderRef(order), status: order.status ? customerStatus(order.status) : null } : null);
 
 const toAttachment = (attachment) =>
   attachment.kind === 'audio'
@@ -48,7 +51,7 @@ export const toCustomerTicketRow = (ticket) => {
     code: ticket.code,
     topic: ticket.topic,
     status: ticket.status,
-    order: orderRef(ticket.order),
+    order: customerOrderRef(ticket.order),
     unread: ticket.customerUnread ?? 0,
     preview: preview(last),
     lastAuthor: last?.author ?? null,

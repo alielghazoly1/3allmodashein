@@ -19,6 +19,7 @@ const dateFormat = new Intl.DateTimeFormat(LOCALE, {
 });
 const shortDateFormat = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', timeZone: TIME_ZONE });
 const moneyFormat = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 });
+const sarFormat = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'SAR', maximumFractionDigits: 2 });
 const numberFormat = new Intl.NumberFormat(LOCALE);
 const compactMoneyFormat = new Intl.NumberFormat(LOCALE, {
   style: 'currency',
@@ -37,6 +38,8 @@ export const formatDate = (value) => (isValidDate(value) ? dateFormat.format(toD
 export const formatShortDate = (value) => (isValidDate(value) ? shortDateFormat.format(toDate(value)) : '—');
 export const formatMoney = (value) => (value == null || Number.isNaN(Number(value)) ? '—' : moneyFormat.format(value));
 export const formatNumber = (value) => numberFormat.format(Number(value) || 0);
+/** An order's price on SHEIN, in Saudi riyals: 1250 → "‏1,250.00 ر.س.‏" */
+export const formatSar = (value) => (value == null || Number.isNaN(Number(value)) ? '—' : sarFormat.format(value));
 
 /** Full amount below 100K, compact above (1.2 مليون ج.م.) — for stat tiles. */
 export const formatMoneyCompact = (value) =>

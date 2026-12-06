@@ -1,5 +1,5 @@
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { formatDate, formatMoney, formatNumberCompact, formatShortDate } from '@3allmoda/shared';
+import { formatDate, formatMoney, formatNumberCompact, formatSar, formatShortDate } from '@3allmoda/shared';
 import { CHART } from '../../../config';
 
 /** Tooltip: the value leads, the label follows; a short line-key marks the series. */
@@ -15,7 +15,7 @@ function ChartTooltip({ active, payload }) {
         <span className="text-ink-muted">محصّل</span>
       </p>
       <p className="mt-1 text-xs text-ink-soft">
-        {day.orders} طلب مؤكد · ربح {formatMoney(day.profit)}
+        {day.orders} طلب مؤكد · أسعارهم {formatSar(day.priceSar)}
       </p>
     </div>
   );
@@ -77,8 +77,7 @@ export function RevenueTable({ data }) {
             <th className="px-4 py-2.5 text-start font-semibold">اليوم</th>
             <th className="px-4 py-2.5 text-start font-semibold">الطلبات</th>
             <th className="px-4 py-2.5 text-start font-semibold">المحصّل</th>
-            <th className="px-4 py-2.5 text-start font-semibold">التكلفة</th>
-            <th className="px-4 py-2.5 text-start font-semibold">الربح</th>
+            <th className="px-4 py-2.5 text-start font-semibold">أسعار الأوردرات (ر.س)</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line tabular-nums">
@@ -87,8 +86,7 @@ export function RevenueTable({ data }) {
               <td className="px-4 py-2.5">{formatDate(day.date)}</td>
               <td className="px-4 py-2.5">{day.orders}</td>
               <td className="px-4 py-2.5 font-semibold">{formatMoney(day.received)}</td>
-              <td className="px-4 py-2.5">{formatMoney(day.cost)}</td>
-              <td className="px-4 py-2.5">{formatMoney(day.profit)}</td>
+              <td className="px-4 py-2.5">{formatSar(day.priceSar)}</td>
             </tr>
           ))}
         </tbody>

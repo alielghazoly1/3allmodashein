@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { Camera, History, MessagesSquare, NotebookPen, Route, SearchX, Truck } from 'lucide-react';
-import { ORDER_STATUS as S, PERMISSIONS as P, formatDateTime, formatRelative } from '@3allmoda/shared';
+import { ArrowRight, Camera, History, MessagesSquare, NotebookPen, Route, SearchX, Split, Truck, UserRound } from 'lucide-react';
+import { ORDER_STATUS as S, PERMISSIONS as P, PHOTOS, PRODUCTS, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
 import {
   Button,
   Card,
@@ -13,7 +13,6 @@ import {
   ImageViewer,
   Ltr,
   OrderTimeline,
-  PageHeader,
   RemoteImage,
   Skeleton,
   StatusBadge,
@@ -28,10 +27,23 @@ import { PaymentCard } from '../components/PaymentCard';
 import { LinksCard } from '../components/LinksCard';
 import { RequestCard } from '../components/RequestCard';
 import { ProductsCard } from '../products/ProductsCard';
+import { ProductsEditorDialog } from '../products/ProductsEditorDialog';
+import { useCanSplitProducts } from '../products/useCanSplitProducts';
 import { WaybillSlot } from '../../shipping/components/WaybillSlot';
+import { ShipmentInfo } from '../../shipping/components/ShipmentInfo';
 import { GshChip } from '../../batches/components/BatchBadges';
+import { CollapsibleCard } from '../../../components/CollapsibleCard';
 import { useGetTicketsQuery } from '../../support/supportApi';
 import { TicketsList } from '../../support/components/TicketsList';
+
+const LIVE = { pollingInterval: 30_000, skipPollingIfUnfocused: true };
+
+/**
+ * The warehouse team's view of an order (sorting and photos only): the customer's name, what to check and the photos —
+ * no money, no customer card, no conversations, no log; the journey folded away.
+ */
+const isWarehouseFocus = (can) =>
+  can(P.WAREHOUSE_MANAGE) && ![P.PAYMENTS_REVIEW, P.BATCHES_MANAGE, P.SHIPPING_MANAGE, P.ADMINS_MANAGE, P.FINANCE_READ].some(can);
 
 /** Support conversations the customer opened about this order (shown only if there are any). */
 function OrderTickets({ orderId }) {
@@ -47,19 +59,67 @@ function OrderTickets({ orderId }) {
   );
 }
 
-const LIVE = { pollingInterval: 30_000, skipPollingIfUnfocused: true };
-
-/** The waybill (بوليصة الشحن), once the order is sorted: the shipping team adds it, the customer sees it once it ships. */
+/**
+ * The shipment, once the order is sorted: the waybill photo (the customer sees it once it ships) and the shipping
+ * team's own reference — the courier's number, a note (team only).
+ */
 function ShipmentCard({ order, onView }) {
   const { can } = usePermissions();
   if (![S.SORTED, S.SHIPPING, S.DELIVERED].includes(order.status)) return null;
+  const canShip = can(P.SHIPPING_MANAGE);
   return (
     <Card>
       <CardHeader icon={Truck} title="الشحن" description="صورة البوليصة — العميل بيشوفها أول ما الطلب يتسلم لشركة الشحن." />
-      <CardBody className="pt-4">
-        <WaybillSlot order={order} canEdit={can(P.SHIPPING_MANAGE)} onView={onView} />
+      <CardBody className="space-y-3 pt-4">
+        <WaybillSlot order={order} canEdit={canShip} onView={onView} />
+        <ShipmentInfo order={order} canEdit={canShip} />
       </CardBody>
     </Card>
+  );
+}
+
+/**
+ * The top of the page: the order's code with its stage, the customer's name right under it, and — before anything
+ * else, above the payment check — «تقسيم المنتجات» (the order split into what to buy).
+ */
+function OrderHeading({ order, onSplit, canSplit }) {
+  const { can } = usePermissions();
+  const count = order.products.length;
+  return (
+    <header className="mb-6 space-y-3">
+      <Link to="/orders" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-soft transition hover:text-blush-700">
+        <ArrowRight className="size-4" aria-hidden />
+        الطلبات
+      </Link>
+      <div className="min-w-0 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+          <h1 className="text-xl font-extrabold tracking-tight text-ink sm:text-2xl lg:text-[28px]">
+            طلب <Ltr className="tracking-wide">{order.code}</Ltr>
+          </h1>
+          <CopyButton value={order.code} label="نسخ رقم الطلب" className="-ms-1.5" />
+          <StatusBadge status={order.status} />
+          {order.batch && <GshChip batch={order.batch} className="px-2.5 py-1 text-xs" />}
+        </div>
+        <p className="flex items-center gap-2 text-sm">
+          <UserRound className="size-4 shrink-0 text-ink-muted" aria-hidden />
+          {can(P.CUSTOMERS_READ) ? (
+            <Link to={`/customers/${order.customer.id}`} className="min-w-0 truncate font-bold text-ink hover:text-blush-700">
+              {order.customer.name}
+            </Link>
+          ) : (
+            <span className="min-w-0 truncate font-bold text-ink">{order.customer.name}</span>
+          )}
+        </p>
+        <p className="text-xs text-ink-muted">
+          اتطلب {formatDateTime(order.createdAt)} · آخر تحديث {formatRelative(order.updatedAt)}
+        </p>
+      </div>
+      {canSplit && (
+        <Button size="lg" variant={count ? 'secondary' : 'dark'} icon={Split} onClick={onSplit} className="w-full sm:w-auto">
+          {count ? `تقسيم المنتجات (${formatCount(count, PRODUCTS)})` : 'تقسيم المنتجات'}
+        </Button>
+      )}
+    </header>
   );
 }
 
@@ -68,7 +128,11 @@ export default function OrderDetailsPage() {
   const { can } = usePermissions();
   const { data: order, isLoading, isError, error, refetch } = useGetOrderQuery(id, LIVE);
   const [viewer, setViewer] = useState(null); // { images, index }
+  const [splitting, setSplitting] = useState(false);
+  const focus = isWarehouseFocus(can);
+  const [journeyOpen, setJourneyOpen] = useState(!focus);
   useDocumentTitle(order ? `طلب ${order.code}` : 'تفاصيل الطلب');
+  const canSplit = useCanSplitProducts(order ?? { status: S.DELIVERED });
 
   if (isLoading) {
     return (
@@ -105,49 +169,17 @@ export default function OrderDetailsPage() {
 
   return (
     <>
-      <PageHeader
-        backTo="/orders"
-        backLabel="الطلبات"
-        title={
-          <span className="flex flex-wrap items-center gap-3">
-            <span>
-              طلب <Ltr className="tracking-wide">{order.code}</Ltr>
-            </span>
-            <StatusBadge status={order.status} />
-            {order.batch && <GshChip batch={order.batch} className="px-2.5 py-1 text-xs" />}
-          </span>
-        }
-        description={`اتطلب ${formatDateTime(order.createdAt)} · آخر تحديث ${formatRelative(order.updatedAt)}`}
-        actions={<CopyButton value={order.code} label="نسخ رقم الطلب" className="size-10 bg-white ring-1 ring-line" />}
-      />
+      <OrderHeading order={order} canSplit={canSplit} onSplit={() => setSplitting(true)} />
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <div className="order-2 space-y-5 lg:order-1">
-          <Card>
-            <CardHeader icon={Route} title="مراحل الطلب" description="نفس اللي العميل شايفه، ومعاه مين عمل كل خطوة." />
-            <CardBody>
-              <OrderTimeline
-                status={order.status}
-                timeline={order.timeline}
-                photos={order.photos}
-                onPhotoClick={(index) => viewImages(order.photos, index)}
-                waybill={order.waybill}
-                onWaybillClick={() => order.waybill && viewImages([order.waybill])}
-                showActors
-              />
-            </CardBody>
-          </Card>
+          <ProductsCard order={order} onViewImages={viewImages} onEdit={() => setSplitting(true)} />
 
           {order.request && <RequestCard order={order} onViewImages={viewImages} />}
 
-          <ProductsCard order={order} onViewImages={viewImages} />
-
-          {/* orders sent with photos or a voice note only have no links */}
-          {order.links.length > 0 && <LinksCard order={order} />}
-
           {order.photos.length > 0 && (
             <Card>
-              <CardHeader icon={Camera} title="صور الفرز" description={`${order.photos.length} صور — ظاهرة للعميل`} />
+              <CardHeader icon={Camera} title="صور الفرز" description={`${formatCount(order.photos.length, PHOTOS)} — ظاهرة للعميل`} />
               <CardBody className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                 {order.photos.map((photo, index) => (
                   <button
@@ -164,12 +196,39 @@ export default function OrderDetailsPage() {
             </Card>
           )}
 
-          <Card>
-            <CardHeader icon={History} title="سجل العمليات على الطلب" description="كل إجراء اتعمل على الطلب ومين عمله وإمتى." />
+          {/* the journey: folded for the warehouse team (they open it when they need it) */}
+          <CollapsibleCard
+            id="order-journey"
+            icon={Route}
+            title="مراحل الطلب"
+            summary="كل خطوة وإمتى اتعملت ومين عملها — زي ما العميل شايفها (ومعاها خطوات الفريق)."
+            open={journeyOpen}
+            onToggle={() => setJourneyOpen((open) => !open)}
+          >
             <CardBody>
-              <ActivityList items={order.activity} hide={['order', 'customer']} emptyText="لسه محدش من الفريق عمل أي إجراء على الطلب ده." />
+              <OrderTimeline
+                status={order.status}
+                timeline={order.timeline}
+                photos={order.photos}
+                onPhotoClick={(index) => viewImages(order.photos, index)}
+                waybill={order.waybill}
+                onWaybillClick={() => order.waybill && viewImages([order.waybill])}
+                showActors
+              />
             </CardBody>
-          </Card>
+          </CollapsibleCard>
+
+          {/* orders sent with photos or a voice note only have no links */}
+          {order.links.length > 0 && <LinksCard order={order} />}
+
+          {!focus && (
+            <Card>
+              <CardHeader icon={History} title="سجل العمليات على الطلب" description="كل إجراء اتعمل على الطلب ومين عمله وإمتى." />
+              <CardBody>
+                <ActivityList items={order.activity} hide={['order', 'customer']} emptyText="لسه محدش من الفريق عمل أي إجراء على الطلب ده." />
+              </CardBody>
+            </Card>
+          )}
 
           {!order.request && order.note && (
             <Card>
@@ -184,11 +243,13 @@ export default function OrderDetailsPage() {
         <div className="order-1 space-y-5 lg:sticky lg:top-6 lg:order-2">
           <OrderActions order={order} onViewReceipt={() => order.receipt && viewImages([order.receipt])} />
           <ShipmentCard order={order} onView={(image) => viewImages([image])} />
-          <CustomerCard order={order} />
-          {can(P.SUPPORT_MANAGE) && <OrderTickets orderId={order.id} />}
+          {!focus && <CustomerCard order={order} />}
+          {!focus && can(P.SUPPORT_MANAGE) && <OrderTickets orderId={order.id} />}
           {can(P.FINANCE_READ) && <PaymentCard order={order} onViewImages={viewImages} />}
         </div>
       </div>
+
+      {splitting && <ProductsEditorDialog order={order} onClose={() => setSplitting(false)} />}
 
       <ImageViewer
         images={viewer?.images ?? []}

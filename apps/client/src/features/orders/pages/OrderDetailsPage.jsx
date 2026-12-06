@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowRight, Camera, FileImage, Link2, MapPin, MessageSquareText, NotebookPen, ReceiptText, Route, SearchX } from 'lucide-react';
-import { ORDER_STATUS, addressPlace } from '@3allmoda/shared';
+import { ArrowRight, Camera, FileImage, Link2, MapPin, MessageSquareText, NotebookPen, PencilLine, ReceiptText, Route, SearchX } from 'lucide-react';
+import { CUSTOMER_FLOW, ORDER_STATUS, addressPlace } from '@3allmoda/shared';
 import {
   Button,
   Card,
@@ -19,6 +19,7 @@ import {
 } from '@3allmoda/ui';
 import { useGetMyOrderQuery } from '../ordersApi';
 import { StatusHero } from '../components/StatusHero';
+import { EditAddressDialog, EditRequestDialog } from '../components/EditOrderDialogs';
 import { ResubmitReceipt } from '../components/ResubmitReceipt';
 import { OrderHelpCard } from '../../support/components/ContactSupport';
 
@@ -41,6 +42,7 @@ export default function OrderDetailsPage() {
     skipPollingIfUnfocused: true,
   });
   const [viewer, setViewer] = useState(null); // { images, index }
+  const [editing, setEditing] = useState(null); // 'request' | 'address'
   useDocumentTitle(order ? `طلب ${order.code}` : 'تفاصيل الطلب');
 
   if (isLoading) return <DetailsSkeleton />;
@@ -83,6 +85,7 @@ export default function OrderDetailsPage() {
           <CardBody>
             <OrderTimeline
               status={order.status}
+              flow={CUSTOMER_FLOW}
               timeline={order.timeline}
               photos={order.photos}
               onPhotoClick={(index) => openViewer(order.photos, index)}
@@ -136,7 +139,18 @@ export default function OrderDetailsPage() {
 
           {order.request ? (
             <Card>
-              <CardHeader icon={MessageSquareText} title="طلبك" description="اللي كتبته وبعته مع الطلب." />
+              <CardHeader
+                icon={MessageSquareText}
+                title="طلبك"
+                description={order.editable?.request ? 'اللي كتبته وبعته مع الطلب — تقدر تعدّله لحد ما نأكد الدفع.' : 'اللي كتبته وبعته مع الطلب.'}
+                action={
+                  order.editable?.request ? (
+                    <Button size="sm" variant="secondary" icon={PencilLine} onClick={() => setEditing('request')}>
+                      تعديل
+                    </Button>
+                  ) : null
+                }
+              />
               <CardBody>
                 <OrderRequestView request={order.request} onOpenImage={(index) => openViewer(order.request.images, index)} />
               </CardBody>
@@ -144,19 +158,47 @@ export default function OrderDetailsPage() {
           ) : (
             // orders sent before the free text: their links (and note, below)
             <Card>
-              <CardHeader icon={Link2} title="لينكات المنتجات" description={`${order.links.length} لينك`} />
+              <CardHeader
+                icon={Link2}
+                title="لينكات المنتجات"
+                description={`${order.links.length} لينك`}
+                action={
+                  order.editable?.request ? (
+                    <Button size="sm" variant="secondary" icon={PencilLine} onClick={() => setEditing('request')}>
+                      تعديل
+                    </Button>
+                  ) : null
+                }
+              />
               <CardBody>
                 <LinkList links={order.links} />
               </CardBody>
             </Card>
           )}
 
-          {order.address && (
+          {(order.address || order.editable?.address) && (
             <Card>
-              <CardHeader icon={MapPin} title="عنوان الشحن" description="هنشحن طلبك على العنوان ده." />
+              <CardHeader
+                icon={MapPin}
+                title="عنوان الشحن"
+                description={order.editable?.address ? 'هنشحن طلبك على العنوان ده — تقدر تغيّره لحد ما الطلب يوصل مخازننا.' : 'هنشحن طلبك على العنوان ده.'}
+                action={
+                  order.editable?.address ? (
+                    <Button size="sm" variant="secondary" icon={PencilLine} onClick={() => setEditing('address')}>
+                      {order.address ? 'تعديل' : 'أضف العنوان'}
+                    </Button>
+                  ) : null
+                }
+              />
               <CardBody className="space-y-1">
-                <p className="font-bold text-ink">{addressPlace(order.address)}</p>
-                <p className="leading-relaxed whitespace-pre-line text-ink-soft wrap-anywhere">{order.address.details}</p>
+                {order.address ? (
+                  <>
+                    <p className="font-bold text-ink">{addressPlace(order.address)}</p>
+                    <p className="leading-relaxed whitespace-pre-line text-ink-soft wrap-anywhere">{order.address.details}</p>
+                  </>
+                ) : (
+                  <p className="text-sm text-ink-muted">لسه مكتبتش عنوان الشحن للطلب ده.</p>
+                )}
               </CardBody>
             </Card>
           )}
@@ -195,6 +237,9 @@ export default function OrderDetailsPage() {
           <OrderHelpCard order={order} />
         </div>
       </div>
+
+      {editing === 'request' && <EditRequestDialog order={order} onClose={() => setEditing(null)} />}
+      {editing === 'address' && <EditAddressDialog order={order} onClose={() => setEditing(null)} />}
 
       <ImageViewer
         images={viewer?.images ?? []}

@@ -8,7 +8,8 @@ import { PERMISSIONS as P } from './roles.js';
  *      └──► rejected ──(customer uploads a new receipt)──► pending
  *
  * «ordered»: bought on SHEIN as part of a GSH (batches.js) — only reached by putting the order in a GSH, and left
- * again (back to payment_verified) if it is taken out of it before the bag arrives.
+ * again (back to payment_verified) if it is taken out of it before the bag arrives. A team step only: the customer
+ * keeps seeing «تم التحقق من الدفع» (CUSTOMER_FLOW, customerStatus).
  *
  * The same definitions drive the API (what is allowed), the admin dashboard
  * (which action buttons to show) and the customer tracking timeline.
@@ -29,7 +30,7 @@ const S = ORDER_STATUS;
 
 export const ORDER_STATUS_LIST = Object.freeze(Object.values(S));
 
-/** The happy path, in order — used to draw progress bars and timelines. */
+/** The happy path, in order — used to draw progress bars and timelines (the team's view). */
 export const ORDER_FLOW = Object.freeze([
   S.PENDING,
   S.PAYMENT_VERIFIED,
@@ -40,18 +41,33 @@ export const ORDER_FLOW = Object.freeze([
   S.DELIVERED,
 ]);
 
+/** What the customer sees of the journey: the team's «ordered» step stays with the team. */
+export const CUSTOMER_FLOW = Object.freeze(ORDER_FLOW.filter((status) => status !== S.ORDERED));
+
+/** The status a customer sees: an order bought on SHEIN (in a GSH) is still «تم التحقق من الدفع» for them. */
+export const customerStatus = (status) => (status === S.ORDERED ? S.PAYMENT_VERIFIED : status);
+
+/**
+ * What the customer can still change on their order (the status is the team's one):
+ *   the request (links + what they want) — until the payment is confirmed
+ *   the shipping address — until the order reaches the warehouse
+ */
+export const canCustomerEditRequest = (status) => status === S.PENDING || status === S.REJECTED;
+export const canCustomerEditAddress = (status) => [S.PENDING, S.REJECTED, S.PAYMENT_VERIFIED, S.ORDERED].includes(status);
+
 /**
  * label       — short name (badges, filters)
  * step        — name of the stage in a stepper
  * title       — headline the customer sees while the order is in this status
  * description — customer-facing explanation
  * next        — what is happening now, shown on the next (in-progress) step of the timeline
+ * teamNext    — the same, as the team sees it (when the customer's wording hides a team step)
  * action      — admin button that moves an order INTO this status
  * tone        — color family used by the UI
  */
 export const STATUS_META = Object.freeze({
   [S.PENDING]: {
-    label: 'في انتظار التأكيد',
+    label: 'في انتظار تأكيد الدفع',
     step: 'استلام الطلب',
     title: 'جاري التحقق من عملية الدفع',
     description: 'استلمنا الوصل واللينكات، وفريقنا بيراجع عملية الدفع دلوقتي.',
@@ -62,8 +78,9 @@ export const STATUS_META = Object.freeze({
     label: 'تم التحقق من الدفع',
     step: 'تأكيد الدفع',
     title: 'تم تأكيد عملية الدفع',
-    description: 'دفعك اتأكد، وهنطلب منتجاتك من SHEIN في أقرب وقت.',
-    next: 'جاري طلب منتجاتك من SHEIN',
+    description: 'طلبك في انتظار الوصول إلى مخازننا.',
+    next: 'في انتظار وصول الطلب إلى مخازننا',
+    teamNext: 'مستني يتطلب من شين في GSH',
     action: 'تأكيد الدفع',
     tone: 'teal',
   },
@@ -192,3 +209,9 @@ export function orderDelay({ status, since }, now = Date.now()) {
 
 /** formatCount(n, ORDERS) → "طلب واحد", "طلبين", "5 طلبات", "12 طلب" */
 export const ORDERS = Object.freeze({ zero: 'مفيش طلبات', one: 'طلب واحد', two: 'طلبين', few: 'طلبات', many: 'طلب' });
+/** formatCount(n, PRODUCTS) → "منتج واحد", "منتجين", "5 منتجات", "12 منتج" */
+export const PRODUCTS = Object.freeze({ zero: 'مفيش منتجات', one: 'منتج واحد', two: 'منتجين', few: 'منتجات', many: 'منتج' });
+/** formatCount(n, PHOTOS) → "صورة واحدة", "صورتين", "5 صور", "12 صورة" */
+export const PHOTOS = Object.freeze({ zero: 'مفيش صور', one: 'صورة واحدة', two: 'صورتين', few: 'صور', many: 'صورة' });
+/** formatCount(n, LINKS) → "لينك واحد", "لينكين", "5 لينكات", "12 لينك" */
+export const LINKS = Object.freeze({ zero: 'مفيش لينكات', one: 'لينك واحد', two: 'لينكين', few: 'لينكات', many: 'لينك' });

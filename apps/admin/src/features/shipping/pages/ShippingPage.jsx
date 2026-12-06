@@ -24,6 +24,7 @@ import { useGetOrdersListInfiniteQuery, useGetOrdersSummaryQuery } from '../../o
 import { BulkStatusDialog } from '../../orders/components/BulkStatusDialog';
 import { GshChip } from '../../batches/components/BatchBadges';
 import { WaybillSlot } from '../components/WaybillSlot';
+import { ShipmentInfo } from '../components/ShipmentInfo';
 import { useUrlState } from '../../../hooks/useUrlState';
 import { useSelection } from '../../../hooks/useSelection';
 import { shippingText } from '../shippingText';
@@ -103,7 +104,9 @@ function ShipmentRow({ order, picked, onPick, onView }) {
         )}
       </div>
 
-      <div className="mt-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+      <ShipmentInfo order={order} canEdit className="mt-3" />
+
+      <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center">
         <WaybillSlot order={order} canEdit onView={onView} className="min-w-0 flex-1" />
         <Button size="sm" variant="secondary" icon={copied ? Check : ClipboardCopy} onClick={() => copy(shippingText(order))} className="shrink-0">
           {copied ? 'اتنسخ' : 'نسخ الكل'}
@@ -152,7 +155,7 @@ export default function ShippingPage() {
       {orders.isError && !orders.items ? (
         <ErrorAlert error={orders.error} onRetry={orders.refetch} />
       ) : orders.isLoading ? (
-        <div className="grid gap-3 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-64 rounded-3xl" />
           ))}
@@ -170,7 +173,7 @@ export default function ShippingPage() {
             </label>
             {tab.value === S.SORTED && withoutWaybill > 0 && <span className="text-xs font-semibold text-amber-800">{formatCount(withoutWaybill, ORDERS)} لسه من غير بوليصة</span>}
           </div>
-          <ul className={cn('grid gap-3 transition-opacity xl:grid-cols-2', orders.isRefreshing && 'opacity-70')}>
+          <ul className={cn('grid grid-cols-1 gap-3 transition-opacity xl:grid-cols-2', orders.isRefreshing && 'opacity-70')}>
             {visible.map((order) => (
               <ShipmentRow key={order.id} order={order} picked={selection.has(order.id)} onPick={() => selection.toggle(order)} onView={(image) => setViewer(image)} />
             ))}

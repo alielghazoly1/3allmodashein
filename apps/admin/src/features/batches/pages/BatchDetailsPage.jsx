@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { Boxes, History, NotebookPen, PackagePlus, PencilLine, Radar, Rows3, SearchX, Trash2, Warehouse, X } from 'lucide-react';
+import { Boxes, History, NotebookPen, PackagePlus, PencilLine, PlaneLanding, Radar, Rows3, SearchX, Trash2, Warehouse, X } from 'lucide-react';
 import {
   BATCH_STAGE,
   ORDERS,
@@ -39,8 +39,8 @@ import { useGetOrdersListInfiniteQuery } from '../../orders/ordersApi';
 import { ActivityList } from '../../activity/components/ActivityList';
 import { usePermissions } from '../../auth/useAuth';
 import { BatchFormDialog } from '../components/BatchFormDialog';
-import { ArriveDialog, TrackingDialog } from '../components/BatchDialogs';
-import { BatchStageBadge, GshNumber, ShippingMethodBadge, TrackingDueBadge } from '../components/BatchBadges';
+import { ArriveDialog, SaudiDialog, TrackingDialog } from '../components/BatchDialogs';
+import { BatchStageBadge, GshNumber, GshNumbersList, ShippingMethodBadge, TrackingDueBadge } from '../components/BatchBadges';
 import { canSeeBatchMoney } from '../money';
 import { addToGshUrl } from '../links';
 
@@ -73,7 +73,7 @@ function BatchOrders({ batch, canManage }) {
       <CardHeader
         icon={Rows3}
         title="طلبات الـ GSH"
-        description={`${formatCount(batch.ordersCount, ORDERS)} اتطلبوا في الأوردر ده`}
+        description={`${formatCount(batch.ordersCount, ORDERS)} ${batch.ordersCount === 1 ? 'اتطلب' : 'اتطلبوا'} في الأوردر ده`}
         action={
           canManage && batch.stage !== BATCH_STAGE.ARRIVED ? (
             <Button as={Link} to={addToGshUrl(batch.id)} size="sm" variant="secondary" icon={PackagePlus}>
@@ -154,7 +154,7 @@ function DeleteDialog({ batch, onClose }) {
       size="sm"
       icon={Trash2}
       title="مسح الـ GSH"
-      description={`GSH ${batch.number}: ${formatCount(batch.ordersCount, ORDERS)} هيرجعوا لـ «تم التحقق من الدفع» كأنهم متطلبوش. استخدمه لو الـ GSH اتعملت بالغلط بس.`}
+      description={`GSH ${batch.number}: ${formatCount(batch.ordersCount, ORDERS)} ${batch.ordersCount === 1 ? 'هيرجع لـ «تم التحقق من الدفع» كأنه متطلبش' : 'هيرجعوا لـ «تم التحقق من الدفع» كأنهم متطلبوش'}. استخدمه لو الـ GSH اتعملت بالغلط بس.`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -173,7 +173,7 @@ export default function BatchDetailsPage() {
   const { id } = useParams();
   const { can, permissions } = usePermissions();
   const { data: batch, isLoading, isError, error, refetch } = useGetBatchQuery(id, LIVE);
-  const [dialog, setDialog] = useState(null); // 'edit' | 'tracking' | 'arrive' | 'delete'
+  const [dialog, setDialog] = useState(null); // 'edit' | 'tracking' | 'saudi' | 'arrive' | 'delete'
   useDocumentTitle(batch ? `GSH ${batch.number}` : 'GSH');
   const close = () => setDialog(null);
 
@@ -211,6 +211,7 @@ export default function BatchDetailsPage() {
 
   const canManage = can(P.BATCHES_MANAGE);
   const arrived = batch.stage === BATCH_STAGE.ARRIVED;
+  const inSaudi = batch.stage === BATCH_STAGE.IN_SAUDI || arrived;
   const { amounts } = batch;
 
   return (
@@ -245,11 +246,18 @@ export default function BatchDetailsPage() {
         }
       />
 
+      {batch.numbers.length > 1 && (
+        <div className="-mt-2 mb-5 rounded-2xl bg-fuchsia-50/60 p-3 ring-1 ring-fuchsia-200/70">
+          <p className="mb-2 text-xs font-bold text-fuchsia-900">شين قسمت الأوردر ده على {batch.numbers.length === 2 ? 'رقمين' : `${batch.numbers.length} أرقام`}:</p>
+          <GshNumbersList numbers={batch.numbers} />
+        </div>
+      )}
+
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         <div className="order-2 space-y-5 lg:order-1">
           {can(P.ORDERS_READ) && <BatchOrders batch={batch} canManage={canManage} />}
           <Card>
-            <CardHeader icon={History} title="سجل العمليات على الـ GSH" description="مين عملها، مين ضاف التراك، ومين استلم الباج." />
+            <CardHeader icon={History} title="سجل العمليات على الـ GSH" description="مين عملها، مين ضاف التراك، مين أكد وصولها للسعودية، ومين استلم الباج." />
             <CardBody>
               <ActivityList items={batch.activity} hide={['batch']} emptyText="لسه مفيش عمليات مسجلة." />
             </CardBody>
@@ -263,7 +271,7 @@ export default function BatchDetailsPage() {
               icon={Radar}
               title="التراك"
               action={
-                can(P.TRACKING_MANAGE) && !arrived ? (
+                can(P.TRACKING_MANAGE) && !inSaudi ? (
                   <Button size="sm" variant={batch.tracking ? 'secondary' : 'dark'} icon={Radar} onClick={() => setDialog('tracking')}>
                     {batch.tracking ? 'تعديل' : 'إضافة تراك'}
                   </Button>
@@ -293,13 +301,39 @@ export default function BatchDetailsPage() {
             </CardBody>
           </Card>
 
-          {/* the bag at the warehouse */}
+          {/* the bag in Saudi Arabia: after its tracking number */}
+          <Card>
+            <CardHeader
+              icon={PlaneLanding}
+              title="الوصول للسعودية"
+              action={
+                can(P.SAUDI_RECEIVE) && batch.stage === BATCH_STAGE.IN_TRANSIT ? (
+                  <Button size="sm" icon={PlaneLanding} onClick={() => setDialog('saudi')}>
+                    وصلت السعودية
+                  </Button>
+                ) : null
+              }
+            />
+            <CardBody className="pt-4 text-sm">
+              {inSaudi && batch.saudiAt ? (
+                <p className="rounded-2xl bg-violet-50 px-3 py-2.5 font-semibold text-violet-900 ring-1 ring-violet-200/70" title={formatDateTime(batch.saudiAt)}>
+                  وصلت السعودية {formatRelative(batch.saudiAt)} — أكدها {batch.saudiBy ?? 'عضو اتمسح'}
+                </p>
+              ) : batch.stage === BATCH_STAGE.ORDERED ? (
+                <p className="text-ink-muted">لازم الـ GSH ياخد رقم تراك الأول.</p>
+              ) : (
+                <p className="text-ink-muted">ليها تراك وفي الطريق — أول ما توصل السعودية دوس «وصلت السعودية».</p>
+              )}
+            </CardBody>
+          </Card>
+
+          {/* the bag at our warehouse: after Saudi Arabia */}
           <Card>
             <CardHeader
               icon={Warehouse}
               title="الوصول للمخزن"
               action={
-                can(P.WAREHOUSE_MANAGE) && !arrived ? (
+                can(P.WAREHOUSE_MANAGE) && batch.stage === BATCH_STAGE.IN_SAUDI ? (
                   <Button size="sm" icon={Warehouse} onClick={() => setDialog('arrive')}>
                     الباج وصلت
                   </Button>
@@ -311,8 +345,10 @@ export default function BatchDetailsPage() {
                 <p className="rounded-2xl bg-emerald-50 px-3 py-2.5 font-semibold text-emerald-900 ring-1 ring-emerald-200/70" title={formatDateTime(batch.arrivedAt)}>
                   وصلت {formatRelative(batch.arrivedAt)} — استلمها {batch.arrivedBy ?? 'عضو اتمسح'}
                 </p>
-              ) : (
+              ) : batch.stage === BATCH_STAGE.IN_SAUDI ? (
                 <p className="text-ink-muted">أول ما الباج توصل، دوس «الباج وصلت»: كل طلباتها هتتنقل لـ «وصل المخزن» مرة واحدة.</p>
+              ) : (
+                <p className="text-ink-muted">الباج لازم توصل السعودية الأول، وبعدها تتأكد هنا إنها وصلت مخازننا.</p>
               )}
             </CardBody>
           </Card>
@@ -351,6 +387,7 @@ export default function BatchDetailsPage() {
 
       {dialog === 'edit' && <BatchFormDialog batch={batch} canSeeMoney={canSeeBatchMoney(permissions)} onClose={close} />}
       {dialog === 'tracking' && <TrackingDialog batch={batch} onClose={close} />}
+      {dialog === 'saudi' && <SaudiDialog batch={batch} onClose={close} />}
       {dialog === 'arrive' && <ArriveDialog batch={batch} onClose={close} />}
       {dialog === 'delete' && <DeleteDialog batch={batch} onClose={close} />}
     </>

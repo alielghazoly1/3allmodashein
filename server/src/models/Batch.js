@@ -20,7 +20,14 @@ const trackingSchema = new mongoose.Schema(
  */
 const batchSchema = new mongoose.Schema(
   {
-    /** The SHEIN order number (normalized: upper case, no spaces) — the GSH's own number. */
+    /**
+     * The SHEIN order numbers (normalized: upper case, no spaces) — SHEIN sometimes splits one purchase into several.
+     * Each number belongs to one GSH only. `number` is the first one: the GSH's main number (lists, links, logs).
+     */
+    numbers: {
+      type: [{ type: String, maxlength: GSH.numberMaxLength }],
+      validate: { validator: (numbers) => numbers.length >= 1 && numbers.length <= GSH.maxNumbers, message: 'Invalid numbers' },
+    },
     number: { type: String, required: true, unique: true, maxlength: GSH.numberMaxLength },
     stage: { type: String, enum: BATCH_STAGE_LIST, default: BATCH_STAGE.ORDERED },
     shippingMethod: { type: String, enum: SHIPPING_METHOD_LIST },
@@ -33,6 +40,9 @@ const batchSchema = new mongoose.Schema(
     createdBy: { type: ObjectId, ref: 'Admin', required: true },
     updatedBy: { type: ObjectId, ref: 'Admin' },
     tracking: { type: trackingSchema, default: undefined },
+    /** Reached Saudi Arabia (after its tracking number), then our warehouse. */
+    saudiAt: Date,
+    saudiBy: { type: ObjectId, ref: 'Admin' },
     arrivedAt: Date,
     arrivedBy: { type: ObjectId, ref: 'Admin' },
   },
@@ -43,5 +53,7 @@ const batchSchema = new mongoose.Schema(
 batchSchema.index({ createdAt: -1, _id: -1 });
 batchSchema.index({ stage: 1, createdAt: -1, _id: -1 });
 batchSchema.index({ 'tracking.number': 1 }, { partialFilterExpression: { 'tracking.number': { $exists: true } } });
+// one SHEIN order number, one GSH (and finding a GSH by any of its numbers)
+batchSchema.index({ numbers: 1 }, { unique: true, partialFilterExpression: { numbers: { $exists: true } } });
 
 export const Batch = mongoose.model('Batch', batchSchema);

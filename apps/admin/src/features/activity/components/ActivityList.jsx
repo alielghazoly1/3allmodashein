@@ -5,13 +5,19 @@ import {
   ACTIVITY,
   ACTIVITY_META,
   BATCH_FIELD_LABELS,
+  ORDERS,
+  PHOTOS,
+  PIECES,
+  PRODUCTS,
   ROLE_META,
   SETTINGS_LABELS,
   cairoDayKey,
+  formatCount,
   formatDateTime,
   formatDayLabel,
   formatMoney,
   formatRelative,
+  formatSar,
   formatTime,
 } from '@3allmoda/shared';
 import { Avatar, Ltr, Skeleton, TONES, cn } from '@3allmoda/ui';
@@ -20,7 +26,12 @@ import { ACTIVITY_ICONS } from '../activityIcons';
 const A = ACTIVITY;
 
 
-const AMOUNT_LABELS = { receivedAmount: 'المبلغ الواصل', orderCost: 'تكلفة الطلب' };
+/** label and money format of each amount a log entry can carry (only sent to people who see money). */
+const AMOUNT_LABELS = {
+  receivedAmount: ['المبلغ الواصل', formatMoney],
+  orderPriceSar: ['سعر الأوردر', formatSar],
+  orderCost: ['تكلفة الطلب', formatMoney],
+};
 const MEMBER_FIELDS = { name: 'الاسم', roles: 'الصلاحيات', password: 'كلمة المرور' };
 
 /** The facts worth showing under an action (amounts only arrive for people allowed to see money). */
@@ -28,31 +39,36 @@ function describe({ action, details }) {
   if (!details) return [];
   const lines = [];
 
-  for (const [key, label] of Object.entries(AMOUNT_LABELS)) {
+  for (const [key, [label, format]] of Object.entries(AMOUNT_LABELS)) {
     const value = details[key];
-    if (typeof value === 'number') lines.push(`${label}: ${formatMoney(value)}`);
-    else if (value && typeof value === 'object') lines.push(`${label}: من ${formatMoney(value.from)} إلى ${formatMoney(value.to)}`);
+    if (typeof value === 'number') lines.push(`${label}: ${format(value)}`);
+    else if (value && typeof value === 'object') lines.push(`${label}: من ${format(value.from)} إلى ${format(value.to)}`);
   }
   if (details.reason) lines.push(`السبب: ${details.reason}`);
   if (details.note) lines.push(`ملاحظة: ${details.note}`);
 
   if (action === A.LINK_SPLIT) {
-    lines.push(`اللينك رقم ${details.link} ← ${details.products} منتج (${details.pieces} قطعة)${details.edited ? ' — تعديل للتقسيم' : ''}`);
+    lines.push(`اللينك رقم ${details.link} ← ${formatCount(details.products, PRODUCTS)} (${formatCount(details.pieces, PIECES)})${details.edited ? ' — تعديل للتقسيم' : ''}`);
   }
   if (action === A.LINK_UNSPLIT) lines.push(`اللينك رقم ${details.link} رجع زي ما العميل بعته`);
-  if (action === A.ORDER_SORTED) lines.push(details.photos ? `رفع ${details.photos} صور للعميل` : 'من غير صور');
+  if (action === A.ORDER_SORTED) lines.push(details.photos ? `رفع ${formatCount(details.photos, PHOTOS)} للعميل` : 'من غير صور');
   if (action === A.PRODUCTS_UPDATED) {
-    lines.push(details.products ? `${details.products} منتج (${details.pieces} قطعة)${details.photos ? ` · ${details.photos} صورة` : ''}` : 'اتمسحت كل المنتجات');
+    lines.push(
+      details.products
+        ? `${formatCount(details.products, PRODUCTS)} (${formatCount(details.pieces, PIECES)})${details.photos ? ` · ${formatCount(details.photos, PHOTOS)}` : ''}`
+        : 'اتمسحت كل المنتجات',
+    );
   }
   if (action === A.ORDER_UNBATCHED && details.gsh) lines.push(`رجع لـ «تم التحقق من الدفع» — كان في GSH ${details.gsh}`);
   if (action === A.WAYBILL_ADDED && details.replaced) lines.push('بوليصة جديدة بدل القديمة');
-  if ([A.BATCH_CREATED, A.BATCH_ORDERS_ADDED].includes(action) && details.orders) lines.push(`${details.orders} طلب اتنقلوا لـ «اتطلب من شين»`);
+  if ([A.BATCH_CREATED, A.BATCH_ORDERS_ADDED].includes(action) && details.orders) lines.push(`${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'اتنقل' : 'اتنقلوا'} لـ «اتطلب من شين»`);
   if (action === A.BATCH_TRACKING && details.tracking) lines.push(`التراك: ${details.tracking}${details.edited ? ' — تعديل' : ''}`);
-  if (action === A.BATCH_ARRIVED) lines.push(`${details.orders ?? 0} طلب اتنقلوا لـ «وصل المخزن»`);
-  if (action === A.BATCH_DELETED) lines.push(`GSH ${details.gsh} — ${details.orders ?? 0} طلب رجعوا لـ «تم التحقق من الدفع»`);
+  if (action === A.BATCH_ARRIVED) lines.push(`${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'اتنقل' : 'اتنقلوا'} لـ «وصل المخزن»`);
+  if (action === A.SHIPMENT_UPDATED) lines.push(details.reference ? `رقم الشحنة: ${details.reference}` : 'ملاحظة الشحن');
+  if (action === A.BATCH_DELETED) lines.push(`GSH ${details.gsh} — ${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'رجع' : 'رجعوا'} لـ «تم التحقق من الدفع»`);
   if (action === A.TICKET_REPLIED) {
     if (details.voice) lines.push('رد برسالة صوتية 🎤');
-    if (details.photos) lines.push(`بعت ${details.photos} صور`);
+    if (details.photos) lines.push(`بعت ${formatCount(details.photos, PHOTOS)}`);
   }
 
   if (details.changed?.length) {

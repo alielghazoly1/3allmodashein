@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { ACTIVITY, ORDER_STATUS, ORDER_STATUS_LIST, STATUS_ACTIVITY, objectIdSchema, previousStatus } from '@3allmoda/shared';
+import { ACTIVITY, BATCH_STAGE, ORDER_STATUS, ORDER_STATUS_LIST, STATUS_ACTIVITY, objectIdSchema, previousStatus } from '@3allmoda/shared';
 import { Order } from '../../../models/Order.js';
 import { Activity } from '../../../models/Activity.js';
 import { ApiError } from '../../../core/ApiError.js';
@@ -53,6 +53,8 @@ export const ROW_FIELDS = {
   'photos.publicId': 1,
   'payment.receivedAmount': 1,
   'shipment.waybill': 1,
+  'shipment.reference': 1,
+  'shipment.note': 1,
   createdAt: 1,
   updatedAt: 1,
   timeline: 1,
@@ -74,10 +76,11 @@ const DETAIL_POPULATE = [
   { path: 'productsBy', select: 'name' },
   { path: 'batch', select: 'number stage shippingMethod tracking.number' },
   { path: 'shipment.waybill.uploadedBy', select: 'name' },
+  { path: 'shipment.updatedBy', select: 'name' },
 ];
 
 async function findOrder(id) {
-  const order = await Order.findById(id).select('status receipt customer payment.receivedAmount payment.orderCost').lean();
+  const order = await Order.findById(id).select('status receipt customer payment.receivedAmount payment.orderPriceSar').lean();
   if (!order) throw ApiError.notFound('الطلب ده مش موجود');
   return order;
 }
@@ -115,20 +118,19 @@ export async function getOrder(req, res) {
 }
 
 export async function verifyPayment(req, res) {
-  const { receivedAmount, orderCost, note } = req.validated.body;
+  const { receivedAmount, orderPriceSar } = req.validated.body;
   const order = await findOrder(req.validated.params.id);
 
   await transitionOrder(order, S.PAYMENT_VERIFIED, {
     admin: req.admin,
-    note,
     set: {
       'payment.receivedAmount': receivedAmount,
-      ...(orderCost !== undefined && { 'payment.orderCost': orderCost }),
+      ...(orderPriceSar !== undefined && { 'payment.orderPriceSar': orderPriceSar }),
       'payment.verifiedAt': new Date(),
       'payment.verifiedBy': req.admin._id,
     },
   });
-  await logStep(req.admin, order, S.PAYMENT_VERIFIED, { receivedAmount, orderCost, note });
+  await logStep(req.admin, order, S.PAYMENT_VERIFIED, { receivedAmount, ...(orderPriceSar !== undefined && { orderPriceSar }) });
   await sendOrder(res, order._id, req.admin);
 }
 
@@ -145,9 +147,9 @@ export async function rejectPayment(req, res) {
   await sendOrder(res, order._id, req.admin);
 }
 
-/** Correct the amounts after verification (e.g. the order cost becomes known later). */
+/** Correct the amounts after verification (e.g. the price in riyals becomes known later). */
 export async function updatePayment(req, res) {
-  const { receivedAmount, orderCost } = req.validated.body;
+  const { receivedAmount, orderPriceSar } = req.validated.body;
   const order = await findOrder(req.validated.params.id);
   if (order.status === S.PENDING || order.status === S.REJECTED) {
     throw ApiError.conflict('لازم يتم تأكيد الدفع الأول قبل تعديل المبالغ');
@@ -159,9 +161,9 @@ export async function updatePayment(req, res) {
     set['payment.receivedAmount'] = receivedAmount;
     changes.receivedAmount = { from: order.payment?.receivedAmount ?? null, to: receivedAmount };
   }
-  if (orderCost !== undefined) {
-    set['payment.orderCost'] = orderCost;
-    changes.orderCost = { from: order.payment?.orderCost ?? null, to: orderCost };
+  if (orderPriceSar !== undefined) {
+    set['payment.orderPriceSar'] = orderPriceSar;
+    changes.orderPriceSar = { from: order.payment?.orderPriceSar ?? null, to: orderPriceSar };
   }
   await Order.updateOne({ _id: order._id }, { $set: set }, { runValidators: true });
 
@@ -179,10 +181,29 @@ export async function updateProducts(req, res) {
   await sendOrder(res, req.validated.params.id, req.admin);
 }
 
+/**
+ * An order enters the warehouse with its bag: only once its GSH got its tracking number and reached Saudi Arabia
+ * (the GSH page moves the whole bag; one order can come in alone only then).
+ */
+async function assertBagsReachedSaudi(orderIds) {
+  const orders = await Order.find({ _id: { $in: orderIds }, batch: { $exists: true } })
+    .select('code batch')
+    .populate('batch', 'stage')
+    .lean();
+  const early = orders.filter((order) => order.batch && ![BATCH_STAGE.IN_SAUDI, BATCH_STAGE.ARRIVED].includes(order.batch.stage));
+  if (!early.length) return;
+  throw ApiError.conflict(
+    `الباج بتاعة ${early.length === 1 ? 'الطلب' : 'الطلبات'} ده لسه موصلتش السعودية: ${early.map((order) => order.code).join('، ')} — التراك ووصول السعودية من صفحة الـ GSH الأول`,
+    undefined,
+    'SAUDI_FIRST',
+  );
+}
+
 /** Arrived at the warehouse / handed to shipping / delivered. */
 export async function updateStatus(req, res) {
   const { status, note } = req.validated.body;
   const order = await findOrder(req.validated.params.id);
+  if (status === S.IN_WAREHOUSE) await assertBagsReachedSaudi([order._id]);
 
   await transitionOrder(order, status, { admin: req.admin, note });
   await logStep(req.admin, order, status, note ? { note } : undefined);
@@ -263,6 +284,25 @@ export async function removeWaybill(req, res) {
   await sendOrder(res, order._id, req.admin);
 }
 
+/** The shipping team's own reference of a shipment — the courier's number, a note (team only; empty clears it). */
+export async function updateShipment(req, res) {
+  const { reference, note } = req.validated.body;
+  const order = await Order.findById(req.validated.params.id).select('status customer shipment.reference').lean();
+  if (!order) throw ApiError.notFound('الطلب ده مش موجود');
+  if (!WAYBILL_STATUSES.includes(order.status)) throw ApiError.conflict('رقم الشحنة بيتكتب بعد ما الطلب يتفرز ويبقى جاهز للشحن');
+
+  const set = { 'shipment.updatedBy': req.admin._id, 'shipment.updatedAt': new Date() };
+  const unset = {};
+  if (reference) set['shipment.reference'] = reference;
+  else unset['shipment.reference'] = 1;
+  if (note) set['shipment.note'] = note;
+  else unset['shipment.note'] = 1;
+  await Order.updateOne({ _id: order._id }, { $set: set, ...(Object.keys(unset).length && { $unset: unset }) }, { runValidators: true });
+
+  await logActivity(req.admin, ACTIVITY.SHIPMENT_UPDATED, { order, customer: order.customer, ...(reference && { details: { reference } }) });
+  await sendOrder(res, order._id, req.admin);
+}
+
 /**
  * The same step for many orders at once — the courier picked up today's orders, they were delivered, a bag arrived.
  * Orders someone else moved meanwhile are reported (never moved twice). → { moved, skipped: [{ id, code, status }] }
@@ -270,6 +310,7 @@ export async function removeWaybill(req, res) {
 export async function bulkUpdateStatus(req, res) {
   const { ids, status, note } = req.validated.body;
   assertTransition(previousStatus(status), status, req.admin);
+  if (status === S.IN_WAREHOUSE) await assertBagsReachedSaudi(ids);
 
   const { moved, skipped } = await transitionMany(ids, status, { admin: req.admin, note });
   const [movedOrders, skippedOrders] = await Promise.all([

@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Camera, ListChecks, PackageCheck } from 'lucide-react';
-import { UPLOAD_LIMITS } from '@3allmoda/shared';
+import { PHOTOS, PIECES, PRODUCTS, UPLOAD_LIMITS, formatCount } from '@3allmoda/shared';
 import {
   Button,
-  Field,
   ImagesPicker,
   Modal,
-  TextArea,
   UploadProgressBar,
   notifyError,
   prepareImages,
@@ -22,7 +20,6 @@ const MAX = UPLOAD_LIMITS.maxSortingPhotos;
 /** Sorting done: photos of the products (camera or files) + an optional note for the customer. */
 export function SortDialog({ order, open, onClose }) {
   const [photos, setPhotos] = useState([]);
-  const [note, setNote] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
   const { videoRef, status: cameraStatus, error: cameraError, start, stop, capture } = useCamera();
   const [sortOrder, { isLoading }] = useSortOrderMutation();
@@ -47,7 +44,6 @@ export function SortDialog({ order, open, onClose }) {
 
   const close = () => {
     setPhotos([]);
-    setNote('');
     onClose();
   };
 
@@ -63,11 +59,10 @@ export function SortDialog({ order, open, onClose }) {
     } finally {
       setPreparing(false);
     }
-    if (note.trim()) formData.append('note', note.trim());
 
     try {
       await sortOrder({ id: order.id, formData, uploadId }).unwrap();
-      toast.success(photos.length ? `تم الفرز ورفع ${photos.length} صور للعميل` : 'تم تسجيل الفرز');
+      toast.success(photos.length ? `تم الفرز ورفع ${formatCount(photos.length, PHOTOS)} للعميل` : 'تم تسجيل الفرز');
       close();
     } catch (err) {
       notifyError(err);
@@ -96,7 +91,7 @@ export function SortDialog({ order, open, onClose }) {
                     ? 'بنحفظ الصور…'
                     : 'بنجهز الصور…'
                 : photos.length
-                  ? `تأكيد الفرز ورفع ${photos.length} صور`
+                  ? `تأكيد الفرز ورفع ${formatCount(photos.length, PHOTOS)}`
                   : 'تأكيد الفرز بدون صور'}
             </Button>
           </>
@@ -107,7 +102,7 @@ export function SortDialog({ order, open, onClose }) {
             <p className="flex items-center gap-2.5 rounded-2xl bg-violet-50 px-4 py-3 text-sm text-violet-900 ring-1 ring-violet-200/70">
               <ListChecks className="size-[18px] shrink-0 text-violet-600" aria-hidden />
               <span>
-                المفروض يكون في الطلب <b>{expected.products} منتج ({expected.pieces} قطعة)</b> — قائمتهم بالصور والمقاسات في كارت «منتجات الطلب».
+                المفروض يكون في الطلب <b>{formatCount(expected.products, PRODUCTS)} ({formatCount(expected.pieces, PIECES)})</b> — قائمتهم بالصور والمقاسات في كارت «منتجات الطلب».
               </span>
             </p>
           )}
@@ -128,20 +123,9 @@ export function SortDialog({ order, open, onClose }) {
               progress={isLoading ? progress : null}
             />
             {busy && photos.length > 0 && <UploadProgressBar progress={isLoading ? progress : null} label="جاري رفع الصور" processingLabel="بنحفظ الصور…" />}
-            <p className="text-xs text-ink-muted">لحد {MAX} صور. الصور الكبيرة بتتصغر تلقائياً قبل الرفع.</p>
+            <p className="text-xs text-ink-muted">لحد {formatCount(MAX, PHOTOS)}. الصور الكبيرة بتتصغر تلقائياً قبل الرفع.</p>
           </div>
 
-          <Field label="رسالة للعميل" htmlFor="sortNote" optional>
-            <TextArea
-              id="sortNote"
-              rows={2}
-              maxLength={300}
-              className="min-h-20"
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder="مثلاً: كل القطع وصلت سليمة ✨"
-            />
-          </Field>
         </div>
       </Modal>
 

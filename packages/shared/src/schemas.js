@@ -9,7 +9,7 @@ import { findOrderLinks, isValidProductLink, normalizeProductLink, MAX_LINK_LENG
 import { sanitizeText } from './text.js';
 import { ORDER_LIMITS, ORDER_UPLOADS, PASSWORD_RULES, STAFF_UPLOADS, SUPPORT_LIMITS } from './constants.js';
 import { ADDRESS_LIMITS, EG_GOVERNORATES } from './address.js';
-import { GSH, SHIPPING_METHOD_LIST, normalizeGshNumber } from './batches.js';
+import { GSH, SHIPPING_METHOD_LIST, normalizeGshNumber, splitGshNumbers } from './batches.js';
 import { ROLE_LIST } from './roles.js';
 import { SIMPLE_STATUS_TARGETS } from './orderStatus.js';
 import { SUPPORT_TOPIC_LIST } from './support.js';
@@ -219,7 +219,7 @@ const oneLine = (value) => sanitizeText(value).replace(/\s*\n\s*/g, ' ');
 
 export const addressSchema = z.strictObject(
   {
-    governorate: z.enum(EG_GOVERNORATES, { error: 'اختار المحافظة' }),
+    governorate: z.enum(EG_GOVERNORATES, { error: 'اختار المحافظة من القايمة' }),
     area: z
       .string({ error: 'اكتب المركز أو المدينة' })
       .max(ADDRESS_LIMITS.areaMax * 2, `المركز أو المدينة أقصى حد ${ADDRESS_LIMITS.areaMax} حرف`)
@@ -361,6 +361,14 @@ export const createOrderSchema = z
     if (problem) ctx.addIssue({ code: 'custom', path: ['details'], message: problem });
   });
 
+/* ── the customer changes their order after sending it (see canCustomerEditRequest / canCustomerEditAddress) ── */
+
+/** PATCH /orders/:id/request — the links and what they want under them (the photos and voice note stay). */
+export const editOrderRequestSchema = z.strictObject({ details: orderDetailsSchema });
+
+/** PATCH /orders/:id/address — where to ship it. */
+export const editOrderAddressSchema = z.strictObject({ address: addressSchema });
+
 /** POST /orders/uploads — one file of an order being prepared (multipart: the file is `file`). */
 export const orderUploadSchema = z.strictObject({
   purpose: z.enum(ORDER_UPLOADS.purposes, { error: 'نوع الملف غير معروف' }),
@@ -407,18 +415,21 @@ export const updateCustomerSchema = z.strictObject({
   isActive: z.boolean({ error: 'قيمة غير صالحة' }),
 });
 
+/**
+ * The payment reviewer confirms the money arrived: the amount received (EGP), and the order's price on SHEIN in
+ * Saudi riyals (optional — it can be written later).
+ */
 export const verifyPaymentSchema = z.strictObject({
   receivedAmount: requiredPositiveAmount('المبلغ الواصل'),
-  orderCost: optionalAmount('تكلفة الطلب'),
-  note: optionalText(300, 'الملاحظة أقصى حد 300 حرف'),
+  orderPriceSar: optionalAmount('سعر الأوردر'),
 });
 
 export const updatePaymentSchema = z
   .strictObject({
     receivedAmount: optionalAmount('المبلغ الواصل').refine((v) => v === undefined || v > 0, 'المبلغ الواصل لازم يكون أكبر من صفر'),
-    orderCost: optionalAmount('تكلفة الطلب'),
+    orderPriceSar: optionalAmount('سعر الأوردر'),
   })
-  .refine(hasAnyValue, { error: 'اكتب المبلغ الواصل أو تكلفة الطلب' });
+  .refine(hasAnyValue, { error: 'اكتب المبلغ الواصل أو سعر الأوردر' });
 
 export const rejectPaymentSchema = z.strictObject({
   reason: z
@@ -459,6 +470,19 @@ export const gshNumberSchema = z
   .refine((value) => normalizeGshNumber(value) !== null, 'رقم الـ GSH غير صحيح — حروف إنجليزي وأرقام بس، زي GSH5Y8K20000ABC')
   .transform(normalizeGshNumber);
 
+/**
+ * The SHEIN order numbers of one GSH (SHEIN sometimes splits one purchase into several): a list, or one text with
+ * several numbers (one per line / separated by spaces). Empty boxes are skipped, each number is kept once.
+ */
+export const gshNumbersSchema = z.preprocess(
+  (value) => (Array.isArray(value) ? value.flatMap(splitGshNumbers) : typeof value === 'string' ? splitGshNumbers(value) : value),
+  z
+    .array(gshNumberSchema, { error: 'اكتب رقم الـ GSH' })
+    .min(1, 'اكتب رقم الـ GSH')
+    .max(GSH.maxNumbers, `أقصى عدد ${GSH.maxNumbers} أرقام GSH في نفس الأوردر`)
+    .transform(unique),
+);
+
 const batchOrderIdsSchema = z
   .array(objectIdSchema, { error: 'اختار الطلبات' })
   .min(1, 'اختار طلب واحد على الأقل')
@@ -478,10 +502,10 @@ const optionalCount = (label, max) =>
 
 /**
  * A GSH's details — always sent together by the form: a field left empty is cleared.
- *   number — the SHEIN order number (the GSH's own number)
+ *   numbers — the SHEIN order numbers (the first one is the GSH's main number)
  */
 export const batchDetailsSchema = z.strictObject({
-  number: gshNumberSchema,
+  numbers: gshNumbersSchema,
   shippingMethod: z.preprocess(emptyToUndefined, z.enum(SHIPPING_METHOD_LIST, { error: 'اختار بري أو بحري' }).optional()),
   note: optionalText(GSH.maxNoteLength, `الملاحظة أقصى حد ${GSH.maxNoteLength} حرف`),
   pieces: optionalCount('عدد القطع', GSH.maxPieces),
@@ -508,6 +532,12 @@ export const batchTrackingSchema = z.strictObject({
         .max(GSH.trackingMaxLength, `رقم التراك أقصى حد ${GSH.trackingMaxLength} حرف`),
     ),
   note: optionalText(GSH.maxTrackingNoteLength, `الملاحظة أقصى حد ${GSH.maxTrackingNoteLength} حرف`),
+});
+
+/** The shipping team's own reference of a shipment: the courier's number, a note (team only — never the customer's). */
+export const shipmentInfoSchema = z.strictObject({
+  reference: optionalText(100, 'رقم الشحنة أقصى حد 100 حرف'),
+  note: optionalText(300, 'الملاحظة أقصى حد 300 حرف'),
 });
 
 /** The bag reached the warehouse: its orders move to «وصل المخزن». */

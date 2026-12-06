@@ -108,7 +108,16 @@ export const newGshNumber = () => `GSH5Y8K2000${String((gshCount += 1)).padStart
  * Resolves with the API's answer ({ batch, … }).
  */
 export function orderInGsh(buyer, orderIds, details = {}) {
-  return buyer.post('/api/admin/batches').send({ number: newGshNumber(), orderIds, ...details });
+  return buyer.post('/api/admin/batches').send({ numbers: [newGshNumber()], orderIds, ...details });
+}
+
+/** The bag of a GSH on its way: its tracking number, then Saudi Arabia (`owner` can do both) — ready for the warehouse. */
+export async function gshToSaudi(owner, batchId) {
+  const tracked = await owner.put(`/api/admin/batches/${batchId}/tracking`).send({ number: `TRK-${batchId.slice(-6)}` });
+  if (tracked.status !== 200) throw new Error(`tracking → ${tracked.status} ${JSON.stringify(tracked.body)}`);
+  const saudi = await owner.post(`/api/admin/batches/${batchId}/saudi`);
+  if (saudi.status !== 200) throw new Error(`saudi → ${saudi.status} ${JSON.stringify(saudi.body)}`);
+  return saudi;
 }
 
 export async function createAdmin({ username = 'owner', roles = ['owner'], password = 'Admin12345', name = 'Admin User' } = {}) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PNG, adminClient, client, createOrder, orderInGsh, registerCustomer, sessionUser } from './helpers.js';
+import { PNG, adminClient, client, createOrder, gshToSaudi, orderInGsh, registerCustomer, sessionUser } from './helpers.js';
 
 async function customerWithOrder() {
   const c = client();
@@ -15,22 +15,29 @@ describe('admin dashboard', () => {
     const buyer = await adminClient(['purchasing']);
     const warehouse = await adminClient(['warehouse']);
     const shipping = await adminClient(['shipping']);
+    const owner = await adminClient(['owner']);
 
     // The sorting team cannot confirm payments.
     expect((await warehouse.post(`/api/admin/orders/${orderId}/verify-payment`).send({ receivedAmount: 1500 })).status).toBe(403);
 
     const verified = await accountant
       .post(`/api/admin/orders/${orderId}/verify-payment`)
-      .send({ receivedAmount: '1,500', orderCost: 1200, note: 'تم استلام المبلغ على انستاباي' });
+      .send({ receivedAmount: '1,500', orderPriceSar: '٣٥٠' }); // the price on SHEIN, in riyals (Arabic digits are fine)
     expect(verified.status).toBe(200);
     expect(verified.body.order.status).toBe('payment_verified');
-    expect(verified.body.order.payment).toMatchObject({ receivedAmount: 1500, orderCost: 1200, profit: 300 });
+    expect(verified.body.order.payment).toMatchObject({ receivedAmount: 1500, orderPriceSar: 350 });
 
     // Not bought on SHEIN yet: the warehouse can't receive it, and only the GSH team can buy it.
     expect((await warehouse.post(`/api/admin/orders/${orderId}/status`).send({ status: 'in_warehouse' })).status).toBe(409);
     expect((await orderInGsh(warehouse, [orderId])).status).toBe(403);
-    expect((await orderInGsh(buyer, [orderId])).status).toBe(201);
+    const gsh = await orderInGsh(buyer, [orderId]);
+    expect(gsh.status).toBe(201);
 
+    // its bag comes first: a tracking number, then Saudi Arabia — only then can it enter the warehouse
+    const early = await warehouse.post(`/api/admin/orders/${orderId}/status`).send({ status: 'in_warehouse' });
+    expect(early.status).toBe(409);
+    expect(early.body.code).toBe('SAUDI_FIRST');
+    await gshToSaudi(owner, gsh.body.batch.id);
     expect((await warehouse.post(`/api/admin/orders/${orderId}/status`).send({ status: 'in_warehouse' })).status).toBe(200);
 
     // Shipping cannot sort.
@@ -52,10 +59,9 @@ describe('admin dashboard', () => {
     // What the customer sees: the full journey + photos, but no internal money or staff names.
     const { body } = await customer.get(`/api/orders/${orderId}`);
     expect(body.order.status).toBe('delivered');
-    expect(body.order.timeline.map((e) => e.status)).toEqual([
+    expect(body.order.timeline.map((e) => e.status)).toEqual([ // the team's GSH step stays with the team
       'pending',
       'payment_verified',
-      'ordered',
       'in_warehouse',
       'sorted',
       'shipping',
@@ -63,7 +69,7 @@ describe('admin dashboard', () => {
     ]);
     expect(body.order.photos).toHaveLength(2);
     expect(body.order.payment).toBeUndefined();
-    expect(JSON.stringify(body)).not.toMatch(/receivedAmount|orderCost|1200/);
+    expect(JSON.stringify(body)).not.toMatch(/receivedAmount|orderPriceSar|ordered|GSH/);
   });
 
   it('refuses steps that skip the order flow', async () => {
@@ -131,12 +137,12 @@ describe('admin dashboard', () => {
     const owner = await adminClient(['owner']);
     const accountant = await adminClient(['accountant']);
 
-    await accountant.post(`/api/admin/orders/${orderId}/verify-payment`).send({ receivedAmount: 2000, orderCost: 1650.5 });
+    await accountant.post(`/api/admin/orders/${orderId}/verify-payment`).send({ receivedAmount: 2000, orderPriceSar: 450.5 });
 
     expect((await accountant.get('/api/admin/stats/overview')).status).toBe(403);
     const res = await owner.get('/api/admin/stats/overview?days=7');
     expect(res.status).toBe(200);
-    expect(res.body.finance.allTime).toMatchObject({ received: 2000, cost: 1650.5, profit: 349.5, orders: 1 });
+    expect(res.body.finance.allTime).toEqual({ received: 2000, priceSar: 450.5, orders: 1, missingPrice: 0 });
     expect(res.body.finance.period.received).toBe(2000);
     expect(res.body.daily).toHaveLength(7);
     expect(res.body.counts.payment_verified).toBe(1);

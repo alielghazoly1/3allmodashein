@@ -1,50 +1,34 @@
-import { ChevronDown } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
-import { ADDRESS_FIELDS, ADDRESS_LIMITS, EG_GOVERNORATES } from '@3allmoda/shared';
-import { Field, Input, TextArea, cn, inputClass } from '@3allmoda/ui';
+import { ADDRESS_FIELDS, ADDRESS_LIMITS } from '@3allmoda/shared';
+import { Field, Input, TextArea } from '@3allmoda/ui';
 import { changeAddress } from '../draft/orderDraftThunks';
+import { GovernorateCombobox } from './GovernorateCombobox';
 
 /**
- * Step 3 — where to ship the order: the governorate (from the list), the markaz or city, and the rest in detail.
- * All three are required. The next order starts with the same address (it can be changed).
- *   firstFieldRef — the page focuses the first missing field when sending stops on it
+ * The three parts of a shipping address — the governorate (typed, picked from the suggestions), the markaz or city,
+ * and the rest in detail. All required. Used by the new order (its draft) and when the customer changes the address.
+ *   address / errors — { governorate, area, details } · onFieldChange(field, value)
+ *   idPrefix — keeps the ids unique when two forms are on the page
  */
-export function AddressFields({ disabled = false, firstFieldRef }) {
-  const dispatch = useDispatch();
-  const address = useSelector((state) => state.orderDraft.address);
-  const errors = useSelector((state) => state.orderDraft.errors.address) ?? {};
-  const set = (field) => (event) => dispatch(changeAddress(field, event.target.value));
+export function AddressInputs({ address, errors = {}, onFieldChange, disabled = false, firstFieldRef, idPrefix = 'address' }) {
+  const set = (field) => (event) => onFieldChange(field, event.target.value);
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <Field label={ADDRESS_FIELDS.governorate} htmlFor="address-governorate" error={errors.governorate}>
-        <div className="relative">
-          <select
-            id="address-governorate"
-            ref={firstFieldRef}
-            value={address.governorate}
-            onChange={set('governorate')}
-            disabled={disabled}
-            autoComplete="address-level1"
-            aria-invalid={Boolean(errors.governorate) || undefined}
-            className={cn(inputClass(Boolean(errors.governorate)), 'appearance-none pe-10', !address.governorate && 'text-ink-muted/80')}
-          >
-            <option value="" disabled>
-              اختار المحافظة
-            </option>
-            {EG_GOVERNORATES.map((governorate) => (
-              <option key={governorate} value={governorate}>
-                {governorate}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute end-3.5 top-1/2 size-[18px] -translate-y-1/2 text-ink-muted" aria-hidden />
-        </div>
+      <Field label={ADDRESS_FIELDS.governorate} htmlFor={`${idPrefix}-governorate`} error={errors.governorate}>
+        <GovernorateCombobox
+          id={`${idPrefix}-governorate`}
+          inputRef={firstFieldRef}
+          value={address.governorate}
+          onChange={(value) => onFieldChange('governorate', value)}
+          invalid={Boolean(errors.governorate)}
+          disabled={disabled}
+        />
       </Field>
 
-      <Field label={ADDRESS_FIELDS.area} htmlFor="address-area" error={errors.area}>
+      <Field label={ADDRESS_FIELDS.area} htmlFor={`${idPrefix}-area`} error={errors.area}>
         <Input
-          id="address-area"
+          id={`${idPrefix}-area`}
           value={address.area}
           onChange={set('area')}
           disabled={disabled}
@@ -55,9 +39,9 @@ export function AddressFields({ disabled = false, firstFieldRef }) {
         />
       </Field>
 
-      <Field label={ADDRESS_FIELDS.details} htmlFor="address-details" error={errors.details} className="sm:col-span-2">
+      <Field label={ADDRESS_FIELDS.details} htmlFor={`${idPrefix}-details`} error={errors.details} className="sm:col-span-2">
         <TextArea
-          id="address-details"
+          id={`${idPrefix}-details`}
           rows={2}
           value={address.details}
           onChange={set('details')}
@@ -70,5 +54,21 @@ export function AddressFields({ disabled = false, firstFieldRef }) {
         />
       </Field>
     </div>
+  );
+}
+
+/** Step 3 of a new order: the address of its draft (kept in the store and on the device). */
+export function AddressFields({ disabled = false, firstFieldRef }) {
+  const dispatch = useDispatch();
+  const address = useSelector((state) => state.orderDraft.address);
+  const errors = useSelector((state) => state.orderDraft.errors.address);
+  return (
+    <AddressInputs
+      address={address}
+      errors={errors}
+      onFieldChange={(field, value) => dispatch(changeAddress(field, value))}
+      disabled={disabled}
+      firstFieldRef={firstFieldRef}
+    />
   );
 }

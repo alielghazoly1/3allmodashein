@@ -20,7 +20,7 @@ export default function DashboardPage() {
   const { user } = useAuth();
   const { can } = usePermissions();
   const { data: summary, isLoading } = useGetOrdersSummaryQuery(undefined, { pollingInterval: 60_000, skipPollingIfUnfocused: true });
-  const { data: batches } = useGetBatchesSummaryQuery(undefined, { pollingInterval: 60_000, skipPollingIfUnfocused: true, skip: !can(P.TRACKING_MANAGE) });
+  const { data: batches } = useGetBatchesSummaryQuery(undefined, { pollingInterval: 60_000, skipPollingIfUnfocused: true, skip: !can(P.BATCHES_READ) });
   const recent = useGetOrdersQuery(RECENT, { pollingInterval: 60_000, skipPollingIfUnfocused: true });
 
   return (

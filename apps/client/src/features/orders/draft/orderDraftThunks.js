@@ -1,5 +1,5 @@
 import { nanoid } from '@reduxjs/toolkit';
-import { ORDER_LIMITS, UPLOAD_LIMITS, addressSchema, orderRequestProblem } from '@3allmoda/shared';
+import { ORDER_LIMITS, UPLOAD_LIMITS, addressSchema, findGovernorate, orderRequestProblem } from '@3allmoda/shared';
 import { getErrorDetails, prepareImage } from '@3allmoda/ui';
 import { ordersApi } from '../ordersApi';
 import { draftFiles } from './draftFiles';
@@ -207,9 +207,12 @@ export function draftProblems(draft) {
   return problems;
 }
 
+/** The address as it is sent: a governorate typed in full («منوفية») becomes its name in the list. */
+const shippingAddress = (address) => ({ ...address, governorate: findGovernorate(address.governorate) ?? address.governorate });
+
 /** What is missing in the shipping address → { governorate?, area?, details? } (null: complete). The API's rules. */
 function addressProblems(address) {
-  const parsed = addressSchema.safeParse(address);
+  const parsed = addressSchema.safeParse(shippingAddress(address));
   if (parsed.success) return null;
   const problems = {};
   for (const issue of parsed.error.issues) problems[issue.path[0] ?? 'details'] ??= issue.message;
@@ -267,7 +270,7 @@ export const sendOrder = () => async (dispatch, getState) => {
       details: draft.details,
       images: draft.images.map((item) => item.upload.id),
       ...(draft.voice && { voice: draft.voice.upload.id }),
-      address: draft.address,
+      address: shippingAddress(draft.address),
     });
     draftFiles.clear();
     dispatch(A.draftSent());

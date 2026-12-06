@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deleteImages, uploadImage } from '../src/services/storage.js';
-import { ADDRESS, PNG, adminClient, client, createOrder, orderInGsh, registerCustomer } from './helpers.js';
+import { ADDRESS, PNG, adminClient, client, createOrder, gshToSaudi, orderInGsh, registerCustomer } from './helpers.js';
 
 /** Two orders of one customer, paid, bought in a GSH, arrived and sorted — ready for the courier. */
 async function sortedOrders() {
@@ -9,6 +9,7 @@ async function sortedOrders() {
   const accountant = await adminClient(['accountant'], 'mariam');
   const buyer = await adminClient(['purchasing'], 'abdelrahman');
   const sorter = await adminClient(['warehouse'], 'omar');
+  const owner = await adminClient(['owner'], 'boss');
   const ids = [];
   for (let i = 0; i < 2; i += 1) {
     const { order } = (await createOrder(customer)).body;
@@ -16,6 +17,7 @@ async function sortedOrders() {
     ids.push(order.id);
   }
   const { batch } = (await orderInGsh(buyer, ids)).body;
+  await gshToSaudi(owner, batch.id);
   await sorter.post(`/api/admin/batches/${batch.id}/arrive`).send({});
   for (const id of ids) await sorter.post(`/api/admin/orders/${id}/sort`);
   return { customer, sorter, ids };
@@ -77,6 +79,18 @@ describe('shipping — the waybill, and many orders handed to the courier at onc
     expect(removed.status).toBe(200);
     expect(removed.body.order.waybill).toBeNull();
     expect((await shipper.delete(`/api/admin/orders/${ids[1]}/waybill`)).status).toBe(404);
+
+    // the shipping team's own reference: the courier's number and a note — never the customer's
+    expect((await shipper.patch(`/api/admin/orders/${pending.id}/shipment`).send({ reference: '1' })).status).toBe(409);
+    expect((await sorter.patch(`/api/admin/orders/${ids[0]}/shipment`).send({ reference: '1' })).status).toBe(403);
+    const info = await shipper.patch(`/api/admin/orders/${ids[0]}/shipment`).send({ reference: ' BST-99812 ', note: 'المندوب هيتصل قبلها' });
+    expect(info.status).toBe(200);
+    expect(info.body.order.shipment).toMatchObject({ reference: 'BST-99812', note: 'المندوب هيتصل قبلها', updatedBy: 'Hassan Shipping' });
+    expect(info.body.activity[0]).toMatchObject({ action: 'order.shipment_updated', details: { reference: 'BST-99812' } });
+    expect((await shipper.get('/api/admin/orders?status=shipping')).body.items.find((row) => row.id === ids[0]).shipment.reference).toBe('BST-99812');
+    expect(JSON.stringify((await customer.get(`/api/orders/${ids[0]}`)).body)).not.toMatch(/BST-99812|المندوب/);
+    const cleared = await shipper.patch(`/api/admin/orders/${ids[0]}/shipment`).send({ reference: '', note: '' });
+    expect(cleared.body.order.shipment).toMatchObject({ reference: '', note: '' });
 
     // delivered together too
     const delivered = await shipper.post('/api/admin/orders/bulk/status').send({ ids, status: 'delivered' });

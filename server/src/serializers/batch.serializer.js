@@ -22,6 +22,8 @@ const toAmounts = (batch) => {
 export const toBatch = (batch, admin) => ({
   id: idOf(batch),
   number: batch.number,
+  /** Every SHEIN order number of it (the first is `number`). */
+  numbers: batch.numbers?.length ? [...batch.numbers] : [batch.number],
   stage: batch.stage,
   shippingMethod: batch.shippingMethod ?? null,
   note: batch.note ?? '',
@@ -33,6 +35,8 @@ export const toBatch = (batch, admin) => ({
     : null,
   createdBy: personRef(batch.createdBy),
   updatedBy: personRef(batch.updatedBy),
+  saudiAt: batch.saudiAt ?? null,
+  saudiBy: nameOf(batch.saudiBy),
   arrivedAt: batch.arrivedAt ?? null,
   arrivedBy: nameOf(batch.arrivedBy),
   createdAt: batch.createdAt,

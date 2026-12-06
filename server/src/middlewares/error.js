@@ -9,6 +9,7 @@ const DUPLICATE_MESSAGES = {
   phone: 'رقم الموبايل ده متسجل قبل كده',
   username: 'اسم المستخدم ده مستخدم بالفعل',
   number: 'رقم الـ GSH ده متسجل قبل كده — افتحه من صفحة GSH وضيف عليه',
+  numbers: 'رقم من أرقام الـ GSH دي متسجل قبل كده في GSH تانية — دوّر عليه من صفحة GSH',
 };
 
 const MULTER_ERRORS = {

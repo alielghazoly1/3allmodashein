@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adminClient, client, createOrder, orderInGsh, registerCustomer } from './helpers.js';
+import { adminClient, client, createOrder, gshToSaudi, orderInGsh, registerCustomer } from './helpers.js';
 import { Activity } from '../src/models/Activity.js';
 
 /** One customer with `count` orders, created one after the other (newest last). */
@@ -97,7 +97,8 @@ describe('who worked on each order', () => {
     const buyer = await adminClient(['purchasing'], 'abdelrahman', 'Abdelrahman Buyer');
 
     await accountant.post(`/api/admin/orders/${orders[0].id}/verify-payment`).send({ receivedAmount: 900 });
-    await orderInGsh(buyer, [orders[0].id]);
+    const gsh = await orderInGsh(buyer, [orders[0].id]);
+    await gshToSaudi(owner, gsh.body.batch.id);
     await sorter.post(`/api/admin/orders/${orders[0].id}/status`).send({ status: 'in_warehouse' });
 
     const rows = (await owner.get('/api/admin/orders')).body.items;
@@ -144,7 +145,7 @@ describe('team member page — what each person did', () => {
 
     await accountant.post(`/api/admin/orders/${orders[0].id}/verify-payment`).send({ receivedAmount: 500 });
     await accountant.post(`/api/admin/orders/${orders[1].id}/verify-payment`).send({ receivedAmount: 700 });
-    await accountant.patch(`/api/admin/orders/${orders[1].id}/payment`).send({ orderCost: 600 });
+    await accountant.patch(`/api/admin/orders/${orders[1].id}/payment`).send({ orderPriceSar: 600 });
     await accountant.post(`/api/admin/orders/${orders[2].id}/reject`).send({ reason: 'الوصل مش واضح' });
 
     // an action from last week must not count as "today"

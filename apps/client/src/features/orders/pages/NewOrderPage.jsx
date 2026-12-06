@@ -23,7 +23,7 @@ function SubmitBar() {
     sending === 'waiting' ? `بنخلّص رفع الملفات… (${uploaded} من ${total})` : sending === 'sending' ? 'بنسجل طلبك…' : 'إرسال الطلب للتأكيد';
 
   return (
-    <div className="sticky bottom-20 z-20 sm:static">
+    <div className="sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 sm:static">
       <div className="rounded-3xl border border-line/80 bg-white/90 p-3 shadow-lift backdrop-blur sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
         {uploading > 0 && sending === 'idle' && (
           <p className="mb-2 flex items-center justify-center gap-1.5 text-xs font-semibold text-ink-soft" role="status">

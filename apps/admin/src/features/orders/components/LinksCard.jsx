@@ -1,5 +1,5 @@
 import { Check, Copy, ExternalLink, Link2 } from 'lucide-react';
-import { describeSheinLink } from '@3allmoda/shared';
+import { LINKS, describeSheinLink, formatCount } from '@3allmoda/shared';
 import { Button, Card, CardBody, CardHeader, CopyButton, useClipboard } from '@3allmoda/ui';
 import { LinkKindBadge } from './LinkKindBadge';
 
@@ -60,7 +60,7 @@ export function LinksCard({ order }) {
       <CardHeader
         icon={Link2}
         title="لينكات العميل"
-        description={`${order.links.length} لينك من SHEIN في طلب العميل`}
+        description={`${formatCount(order.links.length, LINKS)} من SHEIN في طلب العميل`}
         action={
           <Button size="sm" variant="secondary" icon={copied ? Check : Copy} onClick={() => copy(order.links.join('\n'))}>
             {copied ? 'اتنسخت' : 'نسخ الكل'}

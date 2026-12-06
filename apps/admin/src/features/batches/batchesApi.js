@@ -36,6 +36,7 @@ export const batchesApi = api.injectEndpoints({
     addBatchOrders: batchAction(build, ({ id, orderIds }) => ({ url: `/batches/${id}/orders`, method: 'POST', body: { orderIds } })),
     removeBatchOrder: batchAction(build, ({ id, orderId }) => ({ url: `/batches/${id}/orders/${orderId}`, method: 'DELETE' })),
     setBatchTracking: batchAction(build, ({ id, ...body }) => ({ url: `/batches/${id}/tracking`, method: 'PUT', body })),
+    markBatchInSaudi: batchAction(build, (id) => ({ url: `/batches/${id}/saudi`, method: 'POST' })),
     markBatchArrived: batchAction(build, ({ id, ...body }) => ({ url: `/batches/${id}/arrive`, method: 'POST', body })),
     deleteBatch: build.mutation({
       query: (id) => ({ url: `/batches/${id}`, method: 'DELETE' }),
@@ -53,6 +54,7 @@ export const {
   useAddBatchOrdersMutation,
   useRemoveBatchOrderMutation,
   useSetBatchTrackingMutation,
+  useMarkBatchInSaudiMutation,
   useMarkBatchArrivedMutation,
   useDeleteBatchMutation,
 } = batchesApi;

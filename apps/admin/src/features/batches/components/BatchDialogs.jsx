@@ -2,11 +2,17 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
-import { Boxes, Check, PackagePlus, Radar, Warehouse } from 'lucide-react';
-import { GSH, ORDERS, batchArrivalSchema, batchTrackingSchema, formatCount, formatRelative } from '@3allmoda/shared';
+import { Boxes, Check, PackagePlus, PlaneLanding, Radar, Warehouse } from 'lucide-react';
+import { GSH, ORDERS, batchTrackingSchema, formatCount, formatRelative } from '@3allmoda/shared';
 import { Button, ErrorAlert, Field, Input, LoadMore, Modal, SearchInput, Skeleton, TextArea, applyServerErrors, cn, notifyError, useInfiniteList } from '@3allmoda/ui';
-import { useAddBatchOrdersMutation, useGetBatchesListInfiniteQuery, useMarkBatchArrivedMutation, useSetBatchTrackingMutation } from '../batchesApi';
-import { BatchStageBadge, ShippingMethodBadge } from './BatchBadges';
+import {
+  useAddBatchOrdersMutation,
+  useGetBatchesListInfiniteQuery,
+  useMarkBatchArrivedMutation,
+  useMarkBatchInSaudiMutation,
+  useSetBatchTrackingMutation,
+} from '../batchesApi';
+import { BatchStageBadge, MoreNumbers, ShippingMethodBadge } from './BatchBadges';
 
 /* Each dialog is mounted when it opens (`{open && <… />}`), so it always starts fresh. */
 
@@ -79,6 +85,7 @@ export function AddToBatchDialog({ orderIds, onClose, onDone }) {
                     <bdi dir="ltr" className="min-w-0 flex-1 truncate font-mono font-bold">
                       {batch.number}
                     </bdi>
+                    <MoreNumbers numbers={batch.numbers} />
                     <ShippingMethodBadge method={batch.shippingMethod} />
                     <BatchStageBadge stage={batch.stage} />
                     <span className="w-full text-xs text-ink-muted">
@@ -150,48 +157,71 @@ export function TrackingDialog({ batch, onClose }) {
   );
 }
 
-/** The bag reached the warehouse: its orders move to «وصل المخزن» together. */
-export function ArriveDialog({ batch, waiting, onClose }) {
-  const [markArrived] = useMarkBatchArrivedMutation();
-  const {
-    register,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm({ resolver: zodResolver(batchArrivalSchema), defaultValues: { note: '' } });
-
-  const onSubmit = handleSubmit(async (values) => {
+/** The bag reached Saudi Arabia (after its tracking number) — next stop: our warehouse. */
+export function SaudiDialog({ batch, onClose }) {
+  const [markInSaudi, { isLoading }] = useMarkBatchInSaudiMutation();
+  const confirm = async () => {
     try {
-      const { moved } = await markArrived({ id: batch.id, ...values }).unwrap();
-      toast.success(moved ? `الباج وصلت — ${formatCount(moved, ORDERS)} اتنقلوا لـ «وصل المخزن»` : 'اتسجل إن الباج وصلت');
+      await markInSaudi(batch.id).unwrap();
+      toast.success(`GSH ${batch.number} وصلت السعودية`);
       onClose();
     } catch (err) {
       notifyError(err);
     }
-  });
-
+  };
   return (
     <Modal
       open
       onClose={onClose}
-      icon={Warehouse}
-      title="الباج وصلت المخزن"
-      description={`GSH ${batch.number} — ${waiting != null ? `${formatCount(waiting, ORDERS)} هيتنقلوا لـ «وصل المخزن»، والعميل هيشوف إن طلبه وصل.` : 'كل طلباتها اللي لسه في الطريق هتتنقل لـ «وصل المخزن».'}`}
+      size="sm"
+      icon={PlaneLanding}
+      title="الباج وصلت السعودية"
+      description={`GSH ${batch.number} — بعدها هتستنى توصل مخازننا.`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             إلغاء
           </Button>
-          <Button type="submit" form="arrive-form" icon={Warehouse} loading={isSubmitting}>
+          <Button icon={PlaneLanding} loading={isLoading} onClick={confirm}>
+            وصلت السعودية
+          </Button>
+        </>
+      }
+    />
+  );
+}
+
+/** The bag reached our warehouse: its orders move to «وصل المخزن» together. */
+export function ArriveDialog({ batch, waiting, onClose }) {
+  const [markArrived, { isLoading }] = useMarkBatchArrivedMutation();
+  const confirm = async () => {
+    try {
+      const { moved } = await markArrived({ id: batch.id }).unwrap();
+      toast.success(moved ? `الباج وصلت — ${formatCount(moved, ORDERS)} ${moved === 1 ? 'اتنقل' : 'اتنقلوا'} لـ «وصل المخزن»` : 'اتسجل إن الباج وصلت');
+      onClose();
+    } catch (err) {
+      notifyError(err);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      icon={Warehouse}
+      title="الباج وصلت المخزن"
+      description={`GSH ${batch.number} — ${waiting != null ? `${formatCount(waiting, ORDERS)} ${waiting === 1 ? 'هيتنقل' : 'هيتنقلوا'} لـ «وصل المخزن»، والعميل هيشوف إن طلبه وصل.` : 'كل طلباتها اللي لسه في الطريق هتتنقل لـ «وصل المخزن»، والعميل هيشوف إن طلبه وصل.'}`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            إلغاء
+          </Button>
+          <Button icon={Warehouse} loading={isLoading} onClick={confirm}>
             تأكيد الوصول
           </Button>
         </>
       }
-    >
-      <form id="arrive-form" onSubmit={onSubmit} noValidate>
-        <Field label="رسالة للعملاء" htmlFor="arriveNote" optional error={errors.note?.message} hint="هتظهر للعملاء تحت خطوة «الوصول للمخزن».">
-          <TextArea id="arriveNote" rows={2} className="min-h-20" maxLength={300} placeholder="مثلاً: طلبك وصل وهنفرزه ونصوّره في أقرب وقت" {...register('note')} />
-        </Field>
-      </form>
-    </Modal>
+    />
   );
 }

@@ -48,7 +48,7 @@ export async function createOrder({ customerId, links, note, request, receipt, d
 }
 
 /** The next order starts with this address (a convenience: never fails the order that was just made). */
-async function rememberAddress(customerId, { governorate, area, details }) {
+export async function rememberAddress(customerId, { governorate, area, details }) {
   try {
     await Customer.updateOne({ _id: customerId }, { $set: { address: { governorate, area, details } } });
   } catch (err) {

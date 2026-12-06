@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
-import { ArrowLeft, Check, ClipboardCopy, MapPin, UserRound } from 'lucide-react';
-import { BRAND, PERMISSIONS as P, addressPlace, formatPhone, toLocalPhone, whatsappLink } from '@3allmoda/shared';
+import { ArrowLeft, Check, ClipboardCopy, MapPin, PencilLine, UserRound } from 'lucide-react';
+import { BRAND, PERMISSIONS as P, addressPlace, formatDateTime, formatPhone, formatRelative, toLocalPhone, whatsappLink } from '@3allmoda/shared';
 import { Avatar, Button, Card, CardBody, CardHeader, CopyButton, Ltr, WhatsAppIcon, useClipboard } from '@3allmoda/ui';
 import { usePermissions } from '../../auth/useAuth';
 import { shippingText } from '../../shipping/shippingText';
@@ -13,8 +13,16 @@ function ShippingAddress({ order }) {
 
   return (
     <div className="mt-4 rounded-2xl border border-line bg-cream-50/60 p-3">
-      <p className="mb-2 flex items-center gap-1.5 text-xs font-bold text-ink-muted">
+      <p className="mb-2 flex flex-wrap items-center gap-1.5 text-xs font-bold text-ink-muted">
         <MapPin className="size-3.5" aria-hidden /> عنوان الشحن
+        {order.addressEditedAt && (
+          <span
+            className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800 ring-1 ring-amber-200"
+            title={formatDateTime(order.addressEditedAt)}
+          >
+            <PencilLine className="size-3" aria-hidden /> العميل غيّره {formatRelative(order.addressEditedAt)}
+          </span>
+        )}
       </p>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1 space-y-1">

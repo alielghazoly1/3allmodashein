@@ -6,6 +6,7 @@ import {
   bulkStatusSchema,
   orderProductsSchema,
   rejectPaymentSchema,
+  shipmentInfoSchema,
   sortOrderSchema,
   updatePaymentSchema,
   updateStatusSchema,
@@ -80,5 +81,7 @@ router.put(
   orders.setWaybill,
 );
 router.delete('/:id/waybill', requirePermission(P.SHIPPING_MANAGE), validate(byId), orders.removeWaybill);
+// the courier's number / a note of the shipping team (team only)
+router.patch('/:id/shipment', requirePermission(P.SHIPPING_MANAGE), validate({ ...byId, body: shipmentInfoSchema }), orders.updateShipment);
 
 export default router;

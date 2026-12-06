@@ -22,7 +22,7 @@ export async function orderSearchFilter(q) {
   if (code) return { code };
 
   const gsh = normalizeGshNumber(q);
-  const batch = gsh ? await Batch.findOne({ number: gsh }).select('_id').lean() : null;
+  const batch = gsh ? await Batch.findOne({ $or: [{ numbers: gsh }, { number: gsh }] }).select('_id').lean() : null;
   if (batch) return { batch: batch._id };
 
   const customers = await Customer.find(customerSearchFilter(q)).select('_id').limit(500).lean();

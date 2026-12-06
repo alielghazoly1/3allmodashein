@@ -1,4 +1,4 @@
-import { ORDER_STATUS, PERMISSIONS } from '@3allmoda/shared';
+import { ORDER_STATUS, PERMISSIONS, canCustomerEditAddress, canCustomerEditRequest, customerStatus } from '@3allmoda/shared';
 import { audioUrl, imageUrl } from '../services/storage.js';
 
 /**
@@ -8,7 +8,6 @@ import { audioUrl, imageUrl } from '../services/storage.js';
  */
 
 const idOf = (value) => (value ? String(value._id ?? value) : null);
-const round2 = (value) => Math.round(value * 100) / 100;
 
 const toImage = (image) =>
   image?.publicId
@@ -58,10 +57,12 @@ const batchRef = (batch) => (batch ? { id: idOf(batch), number: batch.number ?? 
 
 /* ───────────── customer ───────────── */
 
+/* The customer sees their journey without the team's GSH step: an order bought on SHEIN is still «تم التحقق من الدفع». */
+
 export const toCustomerOrderSummary = (order) => ({
   id: idOf(order),
   code: order.code,
-  status: order.status,
+  status: customerStatus(order.status),
   linksCount: order.links?.length ?? 0,
   ...requestCounts(order),
   photosCount: order.photos?.length ?? 0,
@@ -72,7 +73,9 @@ export const toCustomerOrderSummary = (order) => ({
 export const toCustomerOrder = (order) => ({
   id: idOf(order),
   code: order.code,
-  status: order.status,
+  status: customerStatus(order.status),
+  /** What they can still change: the request until the payment is confirmed, the address until it reaches the warehouse. */
+  editable: { request: canCustomerEditRequest(order.status), address: canCustomerEditAddress(order.status) },
   links: [...order.links],
   request: toRequest(order.request),
   note: order.note ?? '',
@@ -81,23 +84,30 @@ export const toCustomerOrder = (order) => ({
   photos: (order.photos ?? []).map(toImage),
   waybill: SHIPPED.has(order.status) ? toImage(order.shipment?.waybill) : null,
   rejectionReason: order.status === ORDER_STATUS.REJECTED ? (order.payment?.rejectionReason ?? '') : null,
-  timeline: (order.timeline ?? []).map((entry) => ({ status: entry.status, note: entry.note ?? '', at: entry.at })),
+  timeline: (order.timeline ?? [])
+    .filter((entry) => entry.status !== ORDER_STATUS.ORDERED)
+    .map((entry) => ({ status: entry.status, note: entry.note ?? '', at: entry.at })),
   createdAt: order.createdAt,
   updatedAt: order.updatedAt,
 });
 
 /* ───────────── admin ───────────── */
 
-const toPayment = (payment = {}) => {
-  const { receivedAmount, orderCost } = payment;
-  return {
-    receivedAmount: receivedAmount ?? null,
-    orderCost: orderCost ?? null,
-    profit: receivedAmount != null && orderCost != null ? round2(receivedAmount - orderCost) : null,
-    verifiedAt: payment.verifiedAt ?? null,
-    verifiedBy: payment.verifiedBy?.name ?? null,
-  };
-};
+const toPayment = (payment = {}) => ({
+  receivedAmount: payment.receivedAmount ?? null,
+  /** The order's price on SHEIN, in Saudi riyals. */
+  orderPriceSar: payment.orderPriceSar ?? null,
+  verifiedAt: payment.verifiedAt ?? null,
+  verifiedBy: payment.verifiedBy?.name ?? null,
+});
+
+/** The shipping team's own reference of the shipment (team only). */
+const toShipmentInfo = (shipment = {}) => ({
+  reference: shipment.reference ?? '',
+  note: shipment.note ?? '',
+  updatedBy: shipment.updatedBy?.name ?? null,
+  updatedAt: shipment.updatedAt ?? null,
+});
 
 /** The latest step and who did it (null `by` = the customer, e.g. uploading the receipt). */
 const lastStep = (timeline = []) => {
@@ -130,6 +140,7 @@ export const toAdminOrderRow = (order, admin) => ({
   ...productCounts(order),
   photosCount: order.photos?.length ?? 0,
   waybill: toWaybill(order.shipment?.waybill),
+  shipment: toShipmentInfo(order.shipment),
   receivedAmount: canSeeFinance(admin) ? (order.payment?.receivedAmount ?? null) : undefined,
   lastStep: lastStep(order.timeline),
   steps: staffSteps(order.timeline),
@@ -200,7 +211,11 @@ export const toAdminOrder = (order, admin) => {
     ...toProducts(order),
     request: toRequest(order.request),
     note: order.note ?? '',
+    /** The customer changed their request / address after sending it (null: never). */
+    requestEditedAt: order.requestEditedAt ?? null,
+    addressEditedAt: order.addressEditedAt ?? null,
     waybill: toWaybill(order.shipment?.waybill),
+    shipment: toShipmentInfo(order.shipment),
     rejectionReason: order.payment?.rejectionReason ?? null,
     photos: (order.photos ?? []).map((photo) => ({ ...toImage(photo), uploadedBy: photo.uploadedBy?.name ?? null })),
     timeline: (order.timeline ?? []).map((entry) => ({

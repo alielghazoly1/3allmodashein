@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
-import { AlarmClock, Anchor, Boxes, Truck } from 'lucide-react';
+import { AlarmClock, Anchor, Boxes, Check, Copy, Truck } from 'lucide-react';
 import { BATCH_STAGE_META, SHIPPING_METHODS, formatWaited, trackingDue } from '@3allmoda/shared';
-import { CopyButton, TONES, cn, useNow } from '@3allmoda/ui';
+import { CopyButton, TONES, cn, useClipboard, useNow } from '@3allmoda/ui';
 
 /** «مستنية تراك» / «في الطريق» / «وصلت المخزن» */
 export function BatchStageBadge({ stage, className }) {
@@ -82,5 +82,49 @@ export function TrackingDueBadge({ batch, className }) {
       <AlarmClock className="size-3 shrink-0" aria-hidden />
       المفروض يكون ليها تراك · بقالها {formatWaited(ageMs)}
     </span>
+  );
+}
+
+/** «+2»: the other SHEIN numbers of a GSH (SHEIN split the purchase) — their list in the tooltip. */
+export function MoreNumbers({ numbers, className }) {
+  const others = (numbers ?? []).slice(1);
+  if (!others.length) return null;
+  return (
+    <span
+      className={cn('inline-flex items-center rounded-full bg-fuchsia-50 px-2 py-0.5 text-xs font-bold text-fuchsia-800 ring-1 ring-fuchsia-200', className)}
+      title={others.join('\n')}
+    >
+      <bdi dir="ltr">+{others.length}</bdi>
+      <span className="sr-only"> أرقام تانية: {others.join('، ')}</span>
+    </span>
+  );
+}
+
+/** Every SHEIN number of a GSH, each copied on its own, or all of them at once. */
+export function GshNumbersList({ numbers, className }) {
+  const { copy, copied } = useClipboard();
+  if (!numbers?.length) return null;
+  return (
+    <div className={cn('flex flex-wrap items-center gap-2', className)}>
+      {numbers.map((number, index) => (
+        <span key={number} className="inline-flex items-center gap-1 rounded-xl bg-white py-1 ps-2.5 pe-1 ring-1 ring-line">
+          <span className="text-[11px] font-bold text-fuchsia-700 tabular-nums">{index + 1}</span>
+          <bdi dir="ltr" className="font-mono text-sm font-bold">
+            {number}
+          </bdi>
+          <CopyButton value={number} label={`نسخ رقم الـ GSH ${index + 1}`} />
+        </span>
+      ))}
+      {numbers.length > 1 && (
+        <button
+          type="button"
+          onClick={() => copy(numbers.join('\n'))}
+          className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-bold text-fuchsia-700 transition hover:bg-fuchsia-50"
+        >
+          {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+          {copied ? 'اتنسخوا' : 'نسخ الأرقام كلها'}
+        </button>
+      )}
+    </div>
   );
 }

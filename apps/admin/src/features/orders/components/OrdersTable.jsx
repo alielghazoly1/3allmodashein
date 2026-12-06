@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router';
-import { AlarmClock, Camera, ChevronLeft, ImageIcon, Link2, Mic, PackageOpen, UserRound } from 'lucide-react';
+import { AlarmClock, Camera, ChevronLeft, Eye, ImageIcon, Link2, Mic, PackageOpen, UserRound } from 'lucide-react';
 import { PERMISSIONS as P, formatDateTime, formatMoney, formatPhone, formatRelative, formatWaited } from '@3allmoda/shared';
 import { Ltr, OrderProgress, Skeleton, StatusBadge, cn, useNow } from '@3allmoda/ui';
 import { usePermissions } from '../../auth/useAuth';
@@ -52,6 +52,25 @@ function LateBadge({ order, className }) {
   );
 }
 
+/** «عرض»: the order in a window over the list (its own tap never picks or opens the row). */
+function PreviewButton({ order, onPreview }) {
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onPreview(order);
+      }}
+      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-blush-700 transition hover:bg-blush-50"
+      aria-label={`عرض طلب ${order.code}`}
+      title="عرض الطلب"
+    >
+      <Eye className="size-4" aria-hidden />
+      عرض
+    </button>
+  );
+}
+
 /** A card of the phone list: opens the order — or, while picking rows, picks it. */
 function OrderCardShell({ order, selection, children }) {
   const base = 'block rounded-2xl border bg-white p-4 transition';
@@ -100,6 +119,7 @@ function LoadingRows() {
  *   flagLate     — mark the orders that stayed too long in their stage («متأخر»)
  *   selection    — pick rows for a bulk action: { has(id), toggle(order), setMany(orders, on), canSelect(order) }
  *                  (a tap on a row picks it instead of opening it; the order code still opens it)
+ *   onPreview    — while picking: a look inside the order in a window (onPreview(order))
  */
 export function OrdersTable({
   orders,
@@ -109,6 +129,7 @@ export function OrdersTable({
   highlight,
   flagLate = false,
   selection = null,
+  onPreview,
   emptyText = 'مفيش طلبات هنا.',
   className,
 }) {
@@ -176,9 +197,12 @@ export function OrdersTable({
                 </td>
               )}
               <td className="px-4 py-3.5">
-                <Link to={`/orders/${order.id}`} className="font-bold text-ink hover:text-blush-700" onClick={(event) => event.stopPropagation()}>
-                  <Ltr className="tracking-wide">{order.code}</Ltr>
-                </Link>
+                <span className="inline-flex items-center gap-1">
+                  <Link to={`/orders/${order.id}`} className="font-bold text-ink hover:text-blush-700" onClick={(event) => event.stopPropagation()}>
+                    <Ltr className="tracking-wide">{order.code}</Ltr>
+                  </Link>
+                  {onPreview && <PreviewButton order={order} onPreview={onPreview} />}
+                </span>
               </td>
               {!hideCustomer && (
                 <td className="px-4 py-3.5">
@@ -267,9 +291,12 @@ export function OrdersTable({
                     />
                   )}
                   {selection ? (
-                    <Link to={`/orders/${order.id}`} onClick={(event) => event.stopPropagation()} className="font-bold tracking-wide hover:text-blush-700">
-                      <Ltr>{order.code}</Ltr>
-                    </Link>
+                    <>
+                      <Link to={`/orders/${order.id}`} onClick={(event) => event.stopPropagation()} className="font-bold tracking-wide hover:text-blush-700">
+                        <Ltr>{order.code}</Ltr>
+                      </Link>
+                      {onPreview && <PreviewButton order={order} onPreview={onPreview} />}
+                    </>
                   ) : (
                     <Ltr className="font-bold tracking-wide">{order.code}</Ltr>
                   )}

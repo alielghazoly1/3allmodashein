@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import { ChevronLeft, ImageIcon, Images, Link2, Mic } from 'lucide-react';
-import { STATUS_META, formatDate } from '@3allmoda/shared';
+import { CUSTOMER_FLOW, STATUS_META, formatDate } from '@3allmoda/shared';
 import { Ltr, OrderProgress, StatusBadge, StatusIcon } from '@3allmoda/ui';
 
 export function OrderCard({ order }) {
@@ -21,7 +21,7 @@ export function OrderCard({ order }) {
           </div>
           <p className="mt-1 text-sm text-ink-soft">{meta?.title}</p>
 
-          <OrderProgress status={order.status} className="mt-3.5" />
+          <OrderProgress status={order.status} flow={CUSTOMER_FLOW} className="mt-3.5" />
 
           <div className="mt-3.5 flex items-center justify-between gap-3 text-xs text-ink-muted">
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">

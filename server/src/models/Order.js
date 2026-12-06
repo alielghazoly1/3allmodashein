@@ -156,6 +156,9 @@ const orderSchema = new mongoose.Schema(
     note: { type: String, maxlength: ORDER_LIMITS.maxNoteLength },
     /** Where to ship it (governorate, markaz / city, the rest in detail) — required for every new order. */
     address: { type: addressSchema, default: undefined },
+    /** The customer changed what they asked for / where to ship it after sending (the team sees when). */
+    requestEditedAt: Date,
+    addressEditedAt: Date,
     /** Made by the customer's page for this order: sending it again returns this order instead of a second one. */
     draftId: { type: String, maxlength: 64 },
     receipt: { type: imageSchema, required: true },
@@ -164,6 +167,9 @@ const orderSchema = new mongoose.Schema(
     status: { type: String, enum: ORDER_STATUS_LIST, default: ORDER_STATUS.PENDING },
     payment: {
       receivedAmount: { type: Number, min: 0 },
+      /** The order's price on SHEIN, in Saudi riyals. */
+      orderPriceSar: { type: Number, min: 0 },
+      /** Written before the price in riyals replaced it (kept for those orders). */
       orderCost: { type: Number, min: 0 },
       verifiedAt: Date,
       verifiedBy: { type: ObjectId, ref: 'Admin' },
@@ -193,6 +199,11 @@ const orderSchema = new mongoose.Schema(
     /** Handed to the courier: the waybill photo (بوليصة الشحن) — the customer sees it once the order ships. */
     shipment: {
       waybill: { type: imageSchema, default: undefined },
+      /** The shipping team's own reference (the courier's number) and note — team only. */
+      reference: { type: String, maxlength: 100 },
+      note: { type: String, maxlength: 300 },
+      updatedBy: { type: ObjectId, ref: 'Admin' },
+      updatedAt: Date,
     },
     /** Photos taken by the sorting team to reassure the customer. */
     photos: { type: [imageSchema], default: [] },

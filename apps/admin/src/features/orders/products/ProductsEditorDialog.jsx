@@ -1,11 +1,13 @@
-import { useMemo, useReducer, useRef, useState } from 'react';
+import { useReducer, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { ClipboardPaste, ExternalLink, ImagePlus, Images, Link2, PackageOpen, PackagePlus, RotateCcw, Save, Trash2, TriangleAlert, X } from 'lucide-react';
-import { ORDER_LIMITS, describeSheinLink, extractLinks, normalizeProductLink } from '@3allmoda/shared';
+import { ChevronDown, ClipboardPaste, ExternalLink, ImagePlus, Images, MessageSquareText, PackageOpen, PackagePlus, RotateCcw, Save, Trash2, TriangleAlert, X } from 'lucide-react';
+import { LINKS, ORDER_LIMITS, PHOTOS, PIECES, PRODUCTS, describeSheinLink, extractLinks, formatCount, normalizeProductLink } from '@3allmoda/shared';
 import {
   Button,
   ImageViewer,
+  LinkList,
   Modal,
+  OrderRequestView,
   RemoteImage,
   UploadOverlay,
   cn,
@@ -223,15 +225,43 @@ function ProductCard({ product, number, problem, photos, onChange, onRemove, onO
 }
 
 /**
+ * The customer's own request, on top of the editor: what the team splits into products (the customer's bag link is
+ * the reference — never one of the products).
+ */
+function CustomerRequest({ order, onOpenImages }) {
+  return (
+    <details open className="group rounded-2xl border border-line bg-cream-50/70">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-3 text-sm font-bold text-ink [&::-webkit-details-marker]:hidden">
+        <MessageSquareText className="size-4 text-blush-600" aria-hidden />
+        طلب العميل الأساسي
+        <span className="font-normal text-ink-muted">— اللي هتقسّمه لمنتجات</span>
+        <ChevronDown className="ms-auto size-4 text-ink-muted transition group-open:rotate-180" aria-hidden />
+      </summary>
+      <div className="border-t border-line/70 px-3.5 py-3">
+        {order.request ? (
+          <OrderRequestView request={order.request} onOpenImage={(index) => onOpenImages(order.request.images, index)} />
+        ) : (
+          <div className="space-y-2">
+            <LinkList links={order.links} />
+            {order.note && <p className="text-sm whitespace-pre-line text-ink-soft wrap-anywhere">{order.note}</p>}
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/**
  * The team prepares what to buy for an order: each product a SHEIN link, photos and/or a note (size, color…) —
  * any of them can be left out (a product can be only a photo), never all three. Team only: the customer keeps seeing
  * what they sent. Photos upload as they are added; the list is saved at once, from the version the editor opened.
  *   paste (Ctrl+V) photos on a product → its photos · anywhere else → one product per photo
  *   paste a message with links → one product per link
+ * The customer's request stays on top as the reference: their bag link is never one of the products.
  * Mounted when it opens: `{open && <ProductsEditorDialog … />}`.
  */
-export function ProductsEditorDialog({ order, fromLinks = false, onClose }) {
-  const [state, dispatch] = useReducer(editorReducer, order, (value) => initialEditor(value, { fromLinks }));
+export function ProductsEditorDialog({ order, onClose }) {
+  const [state, dispatch] = useReducer(editorReducer, order, initialEditor);
   const photos = useProductPhotos(dispatch, state);
   const [updateProducts, { isLoading: saving }] = useUpdateProductsMutation();
   const [problems, setProblems] = useState({ byKey: {}, general: null });
@@ -245,10 +275,6 @@ export function ProductsEditorDialog({ order, fromLinks = false, onClose }) {
   const images = allImages(state);
   const uploading = images.filter(({ image }) => image.status === 'uploading').length;
   const pieces = piecesOf(state);
-  const unusedLinks = useMemo(() => {
-    const taken = new Set(state.products.map((product) => normalizeProductLink(product.link)).filter(Boolean));
-    return order.links.filter((link) => !taken.has(link));
-  }, [order.links, state.products]);
 
   const showNotice = (message) => setNotice(message);
   const reveal = () => requestAnimationFrame(() => listEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
@@ -257,7 +283,7 @@ export function ProductsEditorDialog({ order, fromLinks = false, onClose }) {
     if (!links.length) return;
     const room = MAX - state.products.length;
     dispatch({ type: 'productsAdded', products: links.slice(0, room).map((link) => ({ link })) });
-    if (links.length > room) showNotice(`أقصى عدد ${MAX} منتج في الطلب.`);
+    if (links.length > room) showNotice(`أقصى عدد ${formatCount(MAX, PRODUCTS)} في الطلب.`);
     reveal();
   };
 
@@ -265,8 +291,8 @@ export function ProductsEditorDialog({ order, fromLinks = false, onClose }) {
     const { links, refused } = linksIn(text);
     addLinks(links);
     if (refused && !links.length) showNotice('ده مش لينك SHEIN — حط لينك المنتج من موقع أو تطبيق SHEIN.');
-    else if (refused) showNotice(`اتضاف ${links.length} منتج — و${refused} لينك اتشال لأنه مش من SHEIN.`);
-    else if (links.length) showNotice(`✓ اتضاف ${links.length} منتج`);
+    else if (refused) showNotice(`اتضاف ${formatCount(links.length, PRODUCTS)} — و${formatCount(refused, LINKS)} ${refused === 1 ? 'اتشال لأنه' : 'اتشالوا لأنهم'} مش من SHEIN.`);
+    else if (links.length) showNotice(`✓ اتضاف ${formatCount(links.length, PRODUCTS)}`);
     return links.length > 0;
   };
 
@@ -311,7 +337,7 @@ export function ProductsEditorDialog({ order, fromLinks = false, onClose }) {
     if (found.general || Object.keys(found.byKey).length) return;
     try {
       await updateProducts({ id: order.id, ...toPayload(state) }).unwrap();
-      toast.success(state.products.length ? `اتحفظت منتجات الطلب (${state.products.length} منتج)` : 'اتمسحت منتجات الطلب');
+      toast.success(state.products.length ? `اتحفظت منتجات الطلب (${formatCount(state.products.length, PRODUCTS)})` : 'اتمسحت منتجات الطلب');
       onClose();
     } catch (err) {
       const errors = Array.isArray(err?.data?.errors) ? err.data.errors : [];
@@ -330,8 +356,8 @@ export function ProductsEditorDialog({ order, fromLinks = false, onClose }) {
       onClose={close}
       size="xl"
       icon={PackageOpen}
-      title="منتجات الطلب"
-      description={`طلب ${order.code} — كل منتج: لينك، صور، ملاحظة (أي حاجة فيهم اختيارية). للفريق بس، والعميل مش هيشوفها.`}
+      title="تقسيم المنتجات"
+      description={`طلب ${order.code} — قسّم طلب العميل لمنتجات: لكل منتج لينك وصور وملاحظة (أي حاجة فيهم اختيارية). للفريق بس، والعميل مش هيشوفها.`}
       footer={
         confirmLeave ? (
           <>
@@ -346,7 +372,9 @@ export function ProductsEditorDialog({ order, fromLinks = false, onClose }) {
         ) : (
           <>
             <p className="me-auto text-xs font-semibold text-ink-muted">
-              {state.products.length} منتج · {pieces} قطعة · {images.length} صورة
+              {[formatCount(state.products.length, PRODUCTS), state.products.length > 0 && formatCount(pieces, PIECES), images.length > 0 && formatCount(images.length, PHOTOS)]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
             <Button variant="secondary" onClick={close}>
               إلغاء
@@ -359,6 +387,8 @@ export function ProductsEditorDialog({ order, fromLinks = false, onClose }) {
       }
     >
       <div onPaste={onPaste} className="space-y-4">
+        <CustomerRequest order={order} onOpenImages={(images, index) => setViewer({ images, index })} />
+
         {/* add: links (one or a whole message), photos (one product each), or drop photos here */}
         <div
           {...drop.props}
@@ -430,11 +460,6 @@ export function ProductsEditorDialog({ order, fromLinks = false, onClose }) {
             >
               منتج فاضي
             </Button>
-            {unusedLinks.length > 0 && (
-              <Button size="sm" variant="ghost" icon={Link2} onClick={() => addLinks(unusedLinks)}>
-                ضيف لينكات العميل ({unusedLinks.length})
-              </Button>
-            )}
           </div>
           {notice && (
             <p className="mt-2 text-xs font-semibold text-ink-soft" role="status" aria-live="polite">

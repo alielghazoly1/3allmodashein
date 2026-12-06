@@ -1,18 +1,41 @@
-import { useState } from 'react';
-import { Check, Copy, ExternalLink, Info, Link2, PackageOpen, PencilLine, Sparkles } from 'lucide-react';
-import { ORDER_STATUS, canEditProducts, describeSheinLink, formatDateTime, formatRelative } from '@3allmoda/shared';
-import { Avatar, Button, Card, CardBody, CardHeader, CopyButton, RemoteImage, useClipboard } from '@3allmoda/ui';
-import { usePermissions } from '../../auth/useAuth';
-import { ProductsEditorDialog } from './ProductsEditorDialog';
+import { Check, Copy, ExternalLink, ImageIcon, Info, PackageOpen, Split, StickyNote } from 'lucide-react';
+import { PIECES, PRODUCTS, describeSheinLink, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
+import { Avatar, Button, Card, CardBody, CopyButton, RemoteImage, cn, useClipboard } from '@3allmoda/ui';
+import { useCanSplitProducts } from './useCanSplitProducts';
 
-/** One product as the team prepared it: its link, how many, the note, the photos. */
-function ProductRow({ product, number, onViewImages }) {
+const pieceCount = (products) => products.reduce((sum, product) => sum + (product.qty ?? 1), 0);
+
+/** One product as a small card: its photo first (tap → all its photos), what it is, how many, the note. */
+function ProductTile({ product, number, onViewImages }) {
   const info = product.link ? describeSheinLink(product.link) : null;
+  const [cover, ...more] = product.images;
+  const title = info ? (info.title ?? info.host) : product.images.length ? 'منتج بالصورة' : 'منتج بالوصف';
+
   return (
-    <li className="rounded-2xl border border-line bg-cream-50/50 p-3">
-      <div className="flex items-start gap-2.5">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-violet-50 text-xs font-bold text-violet-700 tabular-nums">{number}</span>
-        <div className="min-w-0 flex-1">
+    <li className="flex min-w-0 gap-3 rounded-2xl border border-line/80 bg-white p-2.5">
+      {cover ? (
+        <button
+          type="button"
+          onClick={() => onViewImages(product.images, 0)}
+          className="group relative size-[72px] shrink-0 overflow-hidden rounded-xl bg-cream-200 ring-1 ring-line"
+          aria-label={`عرض صور المنتج ${number}`}
+        >
+          <RemoteImage src={cover.thumbUrl} className="size-full" imgClassName="transition duration-300 group-hover:scale-105" />
+          {more.length > 0 && (
+            <span className="absolute inset-x-1 bottom-1 rounded-md bg-ink/70 px-1 text-center text-[11px] font-bold text-white backdrop-blur" dir="ltr">
+              +{more.length}
+            </span>
+          )}
+        </button>
+      ) : (
+        <span className="grid size-[72px] shrink-0 place-items-center rounded-xl bg-cream-100 text-ink-muted ring-1 ring-line" aria-hidden>
+          {info ? <PackageOpen className="size-6" /> : <StickyNote className="size-6" />}
+        </span>
+      )}
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start gap-2">
+          <span className="mt-0.5 grid h-5 min-w-5 shrink-0 place-items-center rounded-md bg-violet-50 px-1 text-[11px] font-bold text-violet-700 tabular-nums">{number}</span>
           {info ? (
             <a
               href={product.link}
@@ -20,64 +43,46 @@ function ProductRow({ product, number, onViewImages }) {
               rel="noopener noreferrer nofollow"
               dir="ltr"
               title={product.link}
-              className="block truncate text-start text-sm font-semibold text-ink hover:text-blush-700"
+              className="min-w-0 flex-1 truncate text-start text-sm font-semibold text-ink hover:text-blush-700"
             >
-              {info.title ?? info.host}
+              {title}
             </a>
           ) : (
-            <p className="text-sm font-semibold text-ink-soft">{product.images.length ? 'منتج بالصورة' : 'منتج بالوصف'}</p>
+            <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-soft">{title}</p>
           )}
-          <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
-            {info?.goodsId && (
-              <span dir="ltr" className="tabular-nums">
-                #{info.goodsId}
-              </span>
-            )}
-            {product.by && (
-              <span title={product.at ? formatDateTime(product.at) : undefined}>
-                ضافه {product.by}
-                {product.at && ` · ${formatRelative(product.at)}`}
-              </span>
-            )}
-          </p>
-          {product.note && <p className="mt-1.5 text-sm leading-relaxed font-semibold whitespace-pre-line text-ink wrap-anywhere">{product.note}</p>}
-          {product.images.length > 0 && (
-            <ul className="mt-2 flex flex-wrap gap-2" aria-label={`صور المنتج ${number}`}>
-              {product.images.map((image, index) => (
-                <li key={image.id ?? image.thumbUrl}>
-                  <button
-                    type="button"
-                    onClick={() => onViewImages(product.images, index)}
-                    className="group block size-16 overflow-hidden rounded-xl bg-cream-200 ring-1 ring-line sm:size-20"
-                    aria-label={`عرض صورة ${index + 1} للمنتج ${number}`}
-                  >
-                    <RemoteImage src={image.thumbUrl} className="size-full" imgClassName="transition duration-300 group-hover:scale-105" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
           {product.qty > 1 && (
-            <span dir="ltr" className="rounded-full bg-gold-50 px-2 py-0.5 text-xs font-extrabold text-gold-800 ring-1 ring-gold-200" title="الكمية">
+            <span dir="ltr" className="shrink-0 rounded-full bg-gold-50 px-1.5 text-xs font-extrabold text-gold-800 ring-1 ring-gold-200" title="الكمية">
               ×{product.qty}
             </span>
           )}
+        </div>
+        {product.note && <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed font-semibold whitespace-pre-line text-ink wrap-anywhere">{product.note}</p>}
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-muted">
+          {info?.goodsId && (
+            <span dir="ltr" className="tabular-nums">
+              #{info.goodsId}
+            </span>
+          )}
+          {product.images.length > 0 && (
+            <span className="inline-flex items-center gap-0.5">
+              <ImageIcon className="size-3" aria-hidden /> {product.images.length}
+            </span>
+          )}
+          {product.by && <span className="min-w-0 truncate">· {product.by}</span>}
           {info && (
-            <>
+            <span className="ms-auto flex shrink-0 items-center">
               <a
                 href={product.link}
                 target="_blank"
                 rel="noopener noreferrer nofollow"
-                className="grid size-8 place-items-center rounded-lg text-ink-muted transition hover:bg-blush-50 hover:text-ink"
+                className="grid size-7 place-items-center rounded-lg transition hover:bg-blush-50 hover:text-ink"
                 aria-label={`فتح المنتج ${number}`}
                 title="فتح المنتج"
               >
-                <ExternalLink className="size-4" />
+                <ExternalLink className="size-3.5" />
               </a>
-              <CopyButton value={product.link} label="نسخ لينك المنتج" />
-            </>
+              <CopyButton value={product.link} label={`نسخ لينك المنتج ${number}`} className="size-7" />
+            </span>
           )}
         </div>
       </div>
@@ -86,70 +91,74 @@ function ProductRow({ product, number, onViewImages }) {
 }
 
 /**
- * What to buy for this order, as the team prepared it (team only — the customer keeps seeing what they sent):
- * each product a SHEIN link, photos and/or a note. The payment reviewer and the GSH team prepare it.
+ * What to buy for this order, as the team split it (team only — the customer keeps seeing what they sent): each
+ * product a SHEIN link, photos and/or a note. Opened for editing from «تقسيم المنتجات» (`onEdit`).
  */
-export function ProductsCard({ order, onViewImages }) {
-  const { permissions } = usePermissions();
+export function ProductsCard({ order, onViewImages, onEdit }) {
+  const canSplit = useCanSplitProducts(order);
   const { copy, copied } = useClipboard();
-  const [editor, setEditor] = useState(null); // { fromLinks }
   const { products } = order;
-  const canEdit = canEditProducts(permissions) && order.status !== ORDER_STATUS.DELIVERED;
-  const pieces = products.reduce((sum, product) => sum + (product.qty ?? 1), 0);
   const links = products.map((product) => product.link).filter(Boolean);
 
   return (
     <Card id="order-products" className="scroll-mt-28">
-      <CardHeader
-        icon={PackageOpen}
-        title="منتجات الطلب"
-        description={products.length ? `${products.length} منتج · ${pieces} قطعة — للفريق بس، والعميل مش بيشوفها` : 'لسه محدش جهّز المنتجات اللي هتتطلب للطلب ده.'}
-        action={
-          <div className="flex flex-wrap justify-end gap-2">
-            {links.length > 0 && (
-              <Button size="sm" variant="secondary" icon={copied ? Check : Copy} onClick={() => copy(links.join('\n'))}>
-                {copied ? 'اتنسخت' : `نسخ اللينكات (${links.length})`}
-              </Button>
+      <div className="flex items-center gap-3 px-4 pt-4 sm:px-6 sm:pt-5">
+        <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-blush-50 text-blush-600 ring-1 ring-blush-100" aria-hidden>
+          <PackageOpen className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-bold text-ink sm:text-lg">منتجات الطلب</h2>
+          <p className="text-xs text-ink-muted sm:text-sm">
+            {products.length ? (
+              <>
+                <b className="text-ink-soft">{formatCount(products.length, PRODUCTS)}</b> · {formatCount(pieceCount(products), PIECES)} · للفريق بس
+              </>
+            ) : (
+              'لسه الطلب متقسمش لمنتجات'
             )}
-            {canEdit && products.length > 0 && (
-              <Button size="sm" variant="dark" icon={PencilLine} onClick={() => setEditor({ fromLinks: false })}>
-                تعديل
-              </Button>
-            )}
-          </div>
-        }
-      />
-      <CardBody className="space-y-3">
+          </p>
+        </div>
+        {links.length > 0 && (
+          <Button
+            size="icon"
+            variant="ghost"
+            icon={copied ? Check : Copy}
+            onClick={() => copy(links.join('\n'))}
+            aria-label={copied ? 'اتنسخت اللينكات' : `نسخ لينكات المنتجات (${links.length})`}
+            title={`نسخ لينكات المنتجات (${links.length})`}
+          />
+        )}
+        {canSplit && products.length > 0 && (
+          <Button size="sm" variant="dark" icon={Split} onClick={onEdit}>
+            <span className="hidden sm:inline">تعديل التقسيم</span>
+            <span className="sm:hidden">تعديل</span>
+          </Button>
+        )}
+      </div>
+
+      <CardBody className="space-y-3 pt-4">
         {order.productsLegacy && (
-          <p className="flex gap-2.5 rounded-2xl bg-violet-50 px-4 py-3 text-sm leading-relaxed text-violet-900 ring-1 ring-violet-200/70">
-            <Info className="mt-0.5 size-[18px] shrink-0 text-violet-600" aria-hidden />
-            <span>دي المنتجات من التقسيم القديم للينكات — أول ما تعدّل وتحفظ هتتسجل كمنتجات عادية (وتقدر تضيف لها صور وملاحظات).</span>
+          <p className="flex gap-2 rounded-2xl bg-violet-50 px-3 py-2.5 text-xs leading-relaxed text-violet-900 ring-1 ring-violet-200/70">
+            <Info className="mt-0.5 size-4 shrink-0 text-violet-600" aria-hidden />
+            <span>دي المنتجات من التقسيم القديم للينكات — أول ما تعدّل وتحفظ هتتسجل كمنتجات عادية.</span>
           </p>
         )}
 
         {products.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line px-4 py-8 text-center">
-            <PackageOpen className="size-8 text-ink-muted/70" aria-hidden />
+          <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line px-4 py-7 text-center">
             <p className="max-w-md text-sm text-ink-muted">
-              اكتب كل منتج هيتطلب: لينكه من SHEIN، صوره، وملاحظة زي المقاس واللون — أي حاجة فيهم كفاية. ده بيسهّل الطلب من شين والفرز لما الباج توصل.
+              قسّم طلب العميل لمنتجات: كل منتج لينكه من SHEIN وصوره وملاحظة زي المقاس — أي حاجة فيهم كفاية. ده بيسهّل الطلب من شين والفرز لما الباج توصل.
             </p>
-            {canEdit && (
-              <div className="flex flex-wrap justify-center gap-2">
-                {order.links.length > 0 && (
-                  <Button icon={Sparkles} onClick={() => setEditor({ fromLinks: true })}>
-                    ابدأ من لينكات العميل ({order.links.length})
-                  </Button>
-                )}
-                <Button variant={order.links.length ? 'secondary' : 'primary'} icon={Link2} onClick={() => setEditor({ fromLinks: false })}>
-                  جهّز المنتجات
-                </Button>
-              </div>
+            {canSplit && (
+              <Button icon={Split} onClick={onEdit}>
+                تقسيم المنتجات
+              </Button>
             )}
           </div>
         ) : (
-          <ol className="space-y-2">
+          <ol className={cn('grid grid-cols-1 gap-2', products.length > 1 && 'lg:grid-cols-2')}>
             {products.map((product, index) => (
-              <ProductRow key={product.id ?? `legacy-${index}`} product={product} number={index + 1} onViewImages={onViewImages} />
+              <ProductTile key={product.id ?? `legacy-${index}`} product={product} number={index + 1} onViewImages={onViewImages} />
             ))}
           </ol>
         )}
@@ -162,8 +171,6 @@ export function ProductsCard({ order, onViewImages }) {
           </p>
         )}
       </CardBody>
-
-      {editor && <ProductsEditorDialog order={order} fromLinks={editor.fromLinks} onClose={() => setEditor(null)} />}
     </Card>
   );
 }

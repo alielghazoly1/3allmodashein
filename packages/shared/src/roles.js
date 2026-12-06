@@ -17,10 +17,14 @@ export const PERMISSIONS = Object.freeze({
   SUPPORT_MANAGE: 'support:manage',
   SETTINGS_MANAGE: 'settings:manage',
   ACTIVITY_READ: 'activity:read',
-  /** GSH (batches.js): see them / make them from paid orders and keep their details / add their tracking number. */
+  /**
+   * GSH (batches.js): see them / make them from paid orders and keep their details / add their tracking number /
+   * confirm the bag reached Saudi Arabia. (Its arrival at our warehouse is the warehouse's.)
+   */
   BATCHES_READ: 'batches:read',
   BATCHES_MANAGE: 'batches:manage',
   TRACKING_MANAGE: 'tracking:manage',
+  SAUDI_RECEIVE: 'saudi:receive',
 });
 
 export const ROLES = Object.freeze({
@@ -28,6 +32,7 @@ export const ROLES = Object.freeze({
   ACCOUNTANT: 'accountant',
   PURCHASING: 'purchasing',
   TRACKING: 'tracking',
+  SAUDI: 'saudi',
   WAREHOUSE: 'warehouse',
   SHIPPING: 'shipping',
   SUPPORT: 'support',
@@ -55,6 +60,11 @@ export const ROLE_META = Object.freeze({
     label: 'مسؤول التراك',
     description: 'إضافة رقم التراك لكل GSH ومتابعتها لحد ما توصل المخزن',
     permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.BATCHES_READ, P.TRACKING_MANAGE],
+  },
+  [ROLES.SAUDI]: {
+    label: 'مسؤول وصول السعودية',
+    description: 'تأكيد وصول الباجات للسعودية بعد التراك، عشان تكمّل طريقها لمخازننا',
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.BATCHES_READ, P.SAUDI_RECEIVE],
   },
   [ROLES.WAREHOUSE]: {
     label: 'مسؤول الفرز',

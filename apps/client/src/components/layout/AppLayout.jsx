@@ -29,30 +29,53 @@ const NAV = [
   { to: '/account', label: 'حسابي', icon: UserRound },
 ];
 
-/** Phones: My orders · New order (big) · Support. Account is the avatar in the header. */
+/**
+ * Phones: a floating bar — My orders · New order · Support (the account is the avatar in the header).
+ * Rounded, on frosted glass above the page, clear of the phone's home bar; the current page is marked.
+ */
 function MobileTabBar({ unread }) {
-  const item = ({ isActive }) =>
-    cn('relative flex flex-1 flex-col items-center gap-1 py-2 text-[11px] font-semibold transition', isActive ? 'text-blush-700' : 'text-ink-muted');
+  const tab = ({ isActive }) =>
+    cn(
+      'relative flex h-12 flex-1 flex-col items-center justify-center gap-0.5 rounded-[18px] text-[11px] font-semibold transition-colors',
+      isActive ? 'bg-blush-50 text-blush-700' : 'text-ink-muted active:bg-cream-100',
+    );
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line/80 bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl sm:hidden">
-      <div className="mx-auto flex max-w-md items-end px-6">
-        <NavLink to="/orders" end className={item}>
-          <Package className="size-6" />
-          طلباتي
+    <nav
+      aria-label="القائمة"
+      className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 sm:hidden"
+    >
+      <div className="mx-auto flex max-w-sm items-center gap-1.5 rounded-[24px] border border-white/70 bg-white/85 p-1.5 shadow-[0_12px_32px_-12px_rgb(64_24_40/0.35)] ring-1 ring-line/60 backdrop-blur-xl">
+        <NavLink to="/orders" end className={tab}>
+          {({ isActive }) => (
+            <>
+              <Package className="size-[22px]" strokeWidth={isActive ? 2.3 : 1.9} aria-hidden />
+              طلباتي
+            </>
+          )}
         </NavLink>
-        <Link to="/orders/new" className="-mt-6 flex flex-1 flex-col items-center gap-1 text-[11px] font-bold text-ink">
-          <span className="grid size-14 place-items-center rounded-full bg-blush-600 text-white shadow-lift ring-4 ring-cream-100">
-            <Plus className="size-7" />
-          </span>
+        <NavLink
+          to="/orders/new"
+          className={({ isActive }) =>
+            cn(
+              'flex h-12 flex-[1.35] items-center justify-center gap-1.5 rounded-[18px] bg-linear-to-br from-blush-500 to-blush-700 px-3 text-sm font-bold text-white shadow-md shadow-blush-900/20 transition active:scale-[0.98]',
+              isActive && 'ring-2 ring-blush-200 ring-offset-2 ring-offset-white',
+            )
+          }
+        >
+          <Plus className="size-5" strokeWidth={2.6} aria-hidden />
           طلب جديد
-        </Link>
-        <NavLink to="/support" className={item}>
-          <span className="relative">
-            <Headset className="size-6" />
-            <Badge count={unread} className="absolute -end-3 -top-1.5" />
-          </span>
-          الدعم
+        </NavLink>
+        <NavLink to="/support" className={tab}>
+          {({ isActive }) => (
+            <>
+              <span className="relative">
+                <Headset className="size-[22px]" strokeWidth={isActive ? 2.3 : 1.9} aria-hidden />
+                <Badge count={unread} className="absolute -end-3 -top-1.5 ring-2 ring-white" />
+              </span>
+              الدعم
+            </>
+          )}
         </NavLink>
       </div>
     </nav>
@@ -110,7 +133,7 @@ export default function AppLayout() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-32 sm:px-6 sm:pt-10 sm:pb-14">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 pt-6 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-10 sm:pb-14">
         <Suspense fallback={<PageLoader />}>
           <Outlet />
         </Suspense>

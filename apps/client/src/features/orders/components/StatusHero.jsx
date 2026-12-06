@@ -1,4 +1,4 @@
-import { ORDER_STATUS, STATUS_META, formatDateTime, formatRelative } from '@3allmoda/shared';
+import { CUSTOMER_FLOW, ORDER_STATUS, STATUS_META, formatDateTime, formatRelative } from '@3allmoda/shared';
 import { Card, CopyButton, Ltr, OrderProgress, StatusBadge, StatusIcon, cn } from '@3allmoda/ui';
 
 /** Big status card at the top of the order page: where is my order right now? */
@@ -34,7 +34,7 @@ export function StatusHero({ order }) {
         </div>
       </div>
       <div className="relative border-t border-line/70 bg-white/60 px-5 py-4 sm:px-7">
-        <OrderProgress status={order.status} />
+        <OrderProgress status={order.status} flow={CUSTOMER_FLOW} />
       </div>
     </Card>
   );

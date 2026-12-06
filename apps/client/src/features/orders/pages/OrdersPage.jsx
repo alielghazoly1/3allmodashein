@@ -1,11 +1,15 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { PackageSearch, Plus, ShoppingBag } from 'lucide-react';
+import { formatCount } from '@3allmoda/shared';
 import { Button, Card, EmptyState, ErrorAlert, FilterTabs, LoadMore, PageHeader, Skeleton, cn, useDocumentTitle, useInfiniteList } from '@3allmoda/ui';
 import { useGetMyOrdersListInfiniteQuery } from '../ordersApi';
 import { useAuth } from '../../auth/useAuth';
 import { OrderCard } from '../components/OrderCard';
 import { HowItWorks } from '../components/HowItWorks';
+
+/** formatCount(n, ACTIVE_ORDERS) → "طلب واحد جاري", "طلبين جاريين", "5 طلبات جارية", "12 طلب جاري" */
+const ACTIVE_ORDERS = Object.freeze({ one: 'طلب واحد جاري', two: 'طلبين جاريين', few: 'طلبات جارية', many: 'طلب جاري' });
 
 const SCOPES = [
   { value: 'all', label: 'الكل' },
@@ -100,7 +104,7 @@ export default function OrdersPage() {
           !hasAnyOrder
             ? 'هنا تقدر تتابع كل طلباتك ووصلت لحد فين.'
             : counts.active > 0
-              ? `عندك ${counts.active === 1 ? 'طلب واحد جاري' : `${counts.active} طلبات جارية`} — تابع كل طلب وصل لحد فين.`
+              ? `عندك ${formatCount(counts.active, ACTIVE_ORDERS)} — تابع كل طلب وصل لحد فين.`
               : 'كل طلباتك خلصت — تقدر تأكد طلب جديد في أي وقت.'
         }
         actions={

@@ -1,6 +1,14 @@
 import { z } from 'zod';
 import mongoose from 'mongoose';
-import { ORDER_LIMITS, ORDER_STATUS, findOrderLinks } from '@3allmoda/shared';
+import {
+  ORDER_LIMITS,
+  ORDER_STATUS,
+  ORDER_STATUS_LIST,
+  canCustomerEditAddress,
+  canCustomerEditRequest,
+  findOrderLinks,
+  orderRequestProblem,
+} from '@3allmoda/shared';
 import { Order } from '../../models/Order.js';
 import { ApiError } from '../../core/ApiError.js';
 import { cursorPage, cursorQuery, cursorResponse } from '../../core/http.js';
@@ -171,4 +179,57 @@ export async function resubmitReceipt(req, res) {
     await deleteImages([receipt.publicId]);
     throw err;
   }
+}
+
+/* ───────────── the customer changes their order after sending it ───────────── */
+
+const REQUEST_EDITABLE = ORDER_STATUS_LIST.filter(canCustomerEditRequest);
+const ADDRESS_EDITABLE = ORDER_STATUS_LIST.filter(canCustomerEditAddress);
+
+/**
+ * PATCH /orders/:id/request — the links and what they want under them, until the payment is confirmed (the photos and
+ * the voice note stay). The order's SHEIN links follow the new text. Saved only if the order is still editable at
+ * that very moment (the payment check can't happen in between unseen).
+ */
+export async function editRequest(req, res) {
+  const order = await findMyOrder(req);
+  if (!canCustomerEditRequest(order.status)) {
+    throw ApiError.conflict('دفع الطلب ده اتأكد خلاص — مبقاش ينفع تعدّله. لو محتاج تغيّر حاجة كلّم خدمة العملاء', undefined, 'ORDER_LOCKED');
+  }
+
+  const { details = '' } = req.validated.body;
+  const attachments = order.request?.attachments ?? [];
+  const problem = orderRequestProblem({
+    details,
+    images: attachments.filter((item) => item.kind === 'image').length,
+    voice: attachments.some((item) => item.kind === 'audio'),
+  });
+  if (problem) throw ApiError.unprocessable(problem, [{ field: 'details', message: problem }]);
+
+  const updated = await Order.findOneAndUpdate(
+    { _id: order._id, customer: req.customer._id, status: { $in: REQUEST_EDITABLE } },
+    { $set: { request: { text: details, attachments }, links: findOrderLinks(details).shein, requestEditedAt: new Date() } },
+    { returnDocument: 'after', runValidators: true },
+  ).lean();
+  if (!updated) throw ApiError.conflict('دفع الطلب اتأكد من شوية — مبقاش ينفع تعدّله', undefined, 'ORDER_LOCKED');
+  res.json({ order: toCustomerOrder(updated) });
+}
+
+/** PATCH /orders/:id/address — where to ship it, until the order reaches the warehouse. The next order starts with it. */
+export async function editAddress(req, res) {
+  const order = await findMyOrder(req);
+  if (!canCustomerEditAddress(order.status)) {
+    throw ApiError.conflict('طلبك وصل مخازننا — مبقاش ينفع تغيّر العنوان. لو محتاج تغيّره كلّم خدمة العملاء', undefined, 'ORDER_LOCKED');
+  }
+
+  const { address } = req.validated.body;
+  const updated = await Order.findOneAndUpdate(
+    { _id: order._id, customer: req.customer._id, status: { $in: ADDRESS_EDITABLE } },
+    { $set: { address, addressEditedAt: new Date() } },
+    { returnDocument: 'after', runValidators: true },
+  ).lean();
+  if (!updated) throw ApiError.conflict('طلبك وصل مخازننا من شوية — مبقاش ينفع تغيّر العنوان', undefined, 'ORDER_LOCKED');
+
+  await orderService.rememberAddress(req.customer._id, address);
+  res.json({ order: toCustomerOrder(updated) });
 }

@@ -11,7 +11,7 @@ const API = 'http://localhost:5055';
  */
 export default defineConfig({
   testDir: '.',
-  timeout: 180_000, // the lifecycle scenario drives 4 users end to end
+  timeout: 180_000, // per scenario; the full order journey (seven people) sets its own
   expect: { timeout: 15_000 },
   fullyParallel: false,
   workers: 1,

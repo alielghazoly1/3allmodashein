@@ -1,5 +1,5 @@
 import { Check, UserRound, X } from 'lucide-react';
-import { ORDER_FLOW, ORDER_STATUS, STATUS_META, flowIndex, formatDateTime } from '@3allmoda/shared';
+import { ORDER_FLOW, ORDER_STATUS, STATUS_META, formatDateTime } from '@3allmoda/shared';
 import { cn } from '../utils/cn.js';
 import { STATUS_ICONS } from './status.jsx';
 import { Avatar } from './misc.jsx';
@@ -14,7 +14,7 @@ const lastEvent = (timeline, status) => timeline.findLast((entry) => entry.statu
  *  upcoming — not reached yet
  *  failed   — payment rejected
  */
-export function buildTimelineSteps(status, timeline = []) {
+export function buildTimelineSteps(status, timeline = [], flow = ORDER_FLOW) {
   if (status === ORDER_STATUS.REJECTED) {
     return [
       { status: ORDER_STATUS.PENDING, state: 'done', event: timeline.find((e) => e.status === ORDER_STATUS.PENDING) ?? null },
@@ -22,8 +22,8 @@ export function buildTimelineSteps(status, timeline = []) {
     ];
   }
 
-  const current = flowIndex(status);
-  return ORDER_FLOW.map((step, i) => ({
+  const current = flow.indexOf(status);
+  return flow.map((step, i) => ({
     status: step,
     state: i <= current ? 'done' : i === current + 1 ? 'active' : 'upcoming',
     event: i <= current ? lastEvent(timeline, step) : null,
@@ -84,11 +84,23 @@ function WaybillThumb({ waybill, onClick }) {
  * Vertical order-tracking timeline, shared by the customer app and the dashboard.
  *   photos       — sorting photos, shown under the "sorted" step
  *   waybill      — the waybill photo, shown under the "shipping" step
- *   showActors   — dashboard only: who performed each step
+ *   showActors   — dashboard only: who performed each step (and the team's wording of what is happening now)
+ *   flow         — the steps to draw: the team's (ORDER_FLOW) or the customer's (CUSTOMER_FLOW, without the GSH step)
  */
-export function OrderTimeline({ status, timeline = [], photos = [], onPhotoClick, waybill = null, onWaybillClick, showActors = false, className }) {
-  const steps = buildTimelineSteps(status, timeline);
+export function OrderTimeline({
+  status,
+  timeline = [],
+  photos = [],
+  onPhotoClick,
+  waybill = null,
+  onWaybillClick,
+  showActors = false,
+  flow = ORDER_FLOW,
+  className,
+}) {
+  const steps = buildTimelineSteps(status, timeline, flow);
   const currentMeta = STATUS_META[status];
+  const nowText = (showActors && currentMeta?.teamNext) || currentMeta?.next;
 
   return (
     <ol className={cn('relative', className)}>
@@ -129,7 +141,7 @@ export function OrderTimeline({ status, timeline = [], photos = [], onPhotoClick
                 {step.event?.at && <time className="text-xs text-ink-muted">{formatDateTime(step.event.at)}</time>}
               </div>
 
-              {step.state === 'active' && <p className="mt-1 text-sm text-ink-soft">{currentMeta?.next}…</p>}
+              {step.state === 'active' && <p className="mt-1 text-sm text-ink-soft">{nowText}…</p>}
 
               {step.event?.note && (
                 <p

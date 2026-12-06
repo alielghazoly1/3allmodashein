@@ -51,6 +51,8 @@ export const ordersApi = api.injectEndpoints({
     // the waybill photo (بوليصة الشحن): a new one replaces the old one
     setWaybill: orderAction(build, ({ id, formData, uploadId }) => ({ url: `/orders/${id}/waybill`, method: 'PUT', body: formData, uploadId })),
     removeWaybill: orderAction(build, (id) => ({ url: `/orders/${id}/waybill`, method: 'DELETE' })),
+    // the shipping team's own reference (the courier's number, a note) — team only
+    updateShipment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/shipment`, method: 'PATCH', body })),
 
     /** Many orders, one step → { moved, skipped: [{ id, code, status }] } */
     bulkUpdateStatus: build.mutation({
@@ -80,6 +82,7 @@ export const {
   useSortOrderMutation,
   useSetWaybillMutation,
   useRemoveWaybillMutation,
+  useUpdateShipmentMutation,
   useBulkUpdateStatusMutation,
   useUploadStaffFileMutation,
   useDiscardStaffFileMutation,
