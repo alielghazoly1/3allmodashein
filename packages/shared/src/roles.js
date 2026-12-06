@@ -43,7 +43,7 @@ const P = PERMISSIONS;
 export const ROLE_META = Object.freeze({
   [ROLES.OWNER]: {
     label: 'المالك',
-    description: 'صلاحيات كاملة: الإيرادات والأرباح، إدارة الفريق والعملاء',
+    description: 'صلاحيات كاملة: الإيرادات وأسعار الأوردرات، إدارة الفريق والعملاء',
     permissions: Object.values(P),
   },
   [ROLES.ACCOUNTANT]: {
