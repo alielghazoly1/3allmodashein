@@ -58,7 +58,8 @@ describe('where a customer came from', () => {
     });
 
     expect(res.status).toBe(201);
-    expect(Object.keys(res.body.user).sort()).toEqual(['createdAt', 'id', 'name', 'phone']);
+    expect(Object.keys(res.body.user).sort()).toEqual(['address', 'createdAt', 'id', 'name', 'phone']);
+    expect(res.body.user.address).toBeNull(); // written with their first order
     const { acquisition } = await customer();
     expect(acquisition).toMatchObject({ channel: 'instagram', via: 'link', medium: 'story', campaign: 'عرض العيد', landing: '/register' });
     expect(acquisition.firstSeenAt.toISOString()).toBe(firstSeen);

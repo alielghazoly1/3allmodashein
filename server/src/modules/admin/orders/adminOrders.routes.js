@@ -1,17 +1,20 @@
 import { Router } from 'express';
 import {
   PERMISSIONS as P,
+  PRODUCTS_EDIT_PERMISSIONS,
   UPLOAD_LIMITS,
+  bulkStatusSchema,
+  orderProductsSchema,
   rejectPaymentSchema,
   sortOrderSchema,
-  splitLinkSchema,
   updatePaymentSchema,
   updateStatusSchema,
   verifyPaymentSchema,
 } from '@3allmoda/shared';
 import { validate } from '../../../middlewares/validate.js';
-import { requirePermission } from '../../../middlewares/auth.js';
-import { imagesUpload } from '../../../middlewares/upload.js';
+import { requireAnyPermission, requirePermission } from '../../../middlewares/auth.js';
+import { imageUpload, imagesUpload } from '../../../middlewares/upload.js';
+import { staffUploadLimiter } from '../../../middlewares/rateLimit.js';
 import { idParams } from '../../../core/http.js';
 import * as orders from './adminOrders.controller.js';
 
@@ -22,6 +25,10 @@ router.use(requirePermission(P.ORDERS_READ));
 
 router.get('/', validate({ query: orders.ordersQuery }), orders.listOrders);
 router.get('/summary', orders.ordersSummary);
+
+// Many orders, one step (permission depends on the step — checked by the order state machine).
+router.post('/bulk/status', validate({ body: bulkStatusSchema }), orders.bulkUpdateStatus);
+
 router.get('/:id', validate(byId), orders.getOrder);
 
 router.post(
@@ -43,14 +50,13 @@ router.patch(
   orders.updatePayment,
 );
 
-// A bag link → the products inside it (team only; the customer's links stay as submitted).
+// What to buy: links, photos and notes, prepared by the team (team only — the customer keeps seeing what they sent).
 router.put(
-  '/:id/links/:index/split',
-  requirePermission(P.PAYMENTS_REVIEW),
-  validate({ params: orders.linkParams, body: splitLinkSchema }),
-  orders.splitLink,
+  '/:id/products',
+  requireAnyPermission(...PRODUCTS_EDIT_PERMISSIONS),
+  validate({ ...byId, body: orderProductsSchema }),
+  orders.updateProducts,
 );
-router.delete('/:id/links/:index/split', requirePermission(P.PAYMENTS_REVIEW), validate({ params: orders.linkParams }), orders.unsplitLink);
 
 // Permission depends on the target status — checked by the order state machine.
 router.post('/:id/status', validate({ ...byId, body: updateStatusSchema }), orders.updateStatus);
@@ -63,5 +69,16 @@ router.post(
   validate({ body: sortOrderSchema }),
   orders.sortOrder,
 );
+
+// The waybill photo (بوليصة الشحن) — the customer sees it once the order ships.
+router.put(
+  '/:id/waybill',
+  requirePermission(P.SHIPPING_MANAGE),
+  validate(byId),
+  staffUploadLimiter,
+  imageUpload('waybill', { message: 'ارفع صورة البوليصة' }),
+  orders.setWaybill,
+);
+router.delete('/:id/waybill', requirePermission(P.SHIPPING_MANAGE), validate(byId), orders.removeWaybill);
 
 export default router;

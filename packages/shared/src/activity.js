@@ -10,10 +10,21 @@ export const ACTIVITY = Object.freeze({
   PAYMENT_UPDATED: 'order.payment_updated',
   LINK_SPLIT: 'order.link_split',
   LINK_UNSPLIT: 'order.link_unsplit',
+  PRODUCTS_UPDATED: 'order.products_updated',
+  ORDER_ORDERED: 'order.ordered',
+  ORDER_UNBATCHED: 'order.unbatched',
   ORDER_ARRIVED: 'order.arrived',
   ORDER_SORTED: 'order.sorted',
   ORDER_SHIPPED: 'order.shipped',
   ORDER_DELIVERED: 'order.delivered',
+  WAYBILL_ADDED: 'order.waybill_added',
+  WAYBILL_REMOVED: 'order.waybill_removed',
+  BATCH_CREATED: 'batch.created',
+  BATCH_UPDATED: 'batch.updated',
+  BATCH_ORDERS_ADDED: 'batch.orders_added',
+  BATCH_TRACKING: 'batch.tracking',
+  BATCH_ARRIVED: 'batch.arrived',
+  BATCH_DELETED: 'batch.deleted',
   TICKET_REPLIED: 'ticket.replied',
   TICKET_CLOSED: 'ticket.closed',
   TICKET_REOPENED: 'ticket.reopened',
@@ -34,10 +45,21 @@ export const ACTIVITY_META = Object.freeze({
   [ACTIVITY.PAYMENT_UPDATED]: { label: 'تعديل مبالغ الطلب', tone: 'amber', group: 'orders' },
   [ACTIVITY.LINK_SPLIT]: { label: 'تقسيم لينك لمنتجات', tone: 'violet', group: 'orders' },
   [ACTIVITY.LINK_UNSPLIT]: { label: 'إلغاء تقسيم لينك', tone: 'gray', group: 'orders' },
+  [ACTIVITY.PRODUCTS_UPDATED]: { label: 'تجهيز منتجات الطلب', tone: 'violet', group: 'orders' },
+  [ACTIVITY.ORDER_ORDERED]: { label: 'طلب الأوردر من شين (GSH)', tone: 'fuchsia', group: 'orders' },
+  [ACTIVITY.ORDER_UNBATCHED]: { label: 'شيل الطلب من GSH', tone: 'gray', group: 'orders' },
   [ACTIVITY.ORDER_ARRIVED]: { label: 'استلام الطلب في المخزن', tone: 'indigo', group: 'orders' },
   [ACTIVITY.ORDER_SORTED]: { label: 'فرز الطلب', tone: 'violet', group: 'orders' },
   [ACTIVITY.ORDER_SHIPPED]: { label: 'تسليم الطلب لشركة الشحن', tone: 'sky', group: 'orders' },
   [ACTIVITY.ORDER_DELIVERED]: { label: 'تأكيد توصيل الطلب للعميل', tone: 'emerald', group: 'orders' },
+  [ACTIVITY.WAYBILL_ADDED]: { label: 'إضافة بوليصة الشحن', tone: 'sky', group: 'orders' },
+  [ACTIVITY.WAYBILL_REMOVED]: { label: 'حذف بوليصة الشحن', tone: 'gray', group: 'orders' },
+  [ACTIVITY.BATCH_CREATED]: { label: 'عمل GSH جديد', tone: 'fuchsia', group: 'batches' },
+  [ACTIVITY.BATCH_UPDATED]: { label: 'تعديل بيانات GSH', tone: 'amber', group: 'batches' },
+  [ACTIVITY.BATCH_ORDERS_ADDED]: { label: 'إضافة طلبات لـ GSH', tone: 'fuchsia', group: 'batches' },
+  [ACTIVITY.BATCH_TRACKING]: { label: 'تراك GSH', tone: 'sky', group: 'batches' },
+  [ACTIVITY.BATCH_ARRIVED]: { label: 'وصول باج GSH للمخزن', tone: 'indigo', group: 'batches' },
+  [ACTIVITY.BATCH_DELETED]: { label: 'حذف GSH', tone: 'rose', group: 'batches' },
   [ACTIVITY.TICKET_REPLIED]: { label: 'الرد على العميل', tone: 'emerald', group: 'support' },
   [ACTIVITY.TICKET_CLOSED]: { label: 'قفل محادثة الدعم', tone: 'gray', group: 'support' },
   [ACTIVITY.TICKET_REOPENED]: { label: 'فتح محادثة الدعم تاني', tone: 'amber', group: 'support' },
@@ -57,6 +79,7 @@ export const ACTIVITY_LIST = Object.freeze(Object.values(ACTIVITY));
 export const STATUS_ACTIVITY = Object.freeze({
   [ORDER_STATUS.PAYMENT_VERIFIED]: ACTIVITY.PAYMENT_VERIFIED,
   [ORDER_STATUS.REJECTED]: ACTIVITY.PAYMENT_REJECTED,
+  [ORDER_STATUS.ORDERED]: ACTIVITY.ORDER_ORDERED,
   [ORDER_STATUS.IN_WAREHOUSE]: ACTIVITY.ORDER_ARRIVED,
   [ORDER_STATUS.SORTED]: ACTIVITY.ORDER_SORTED,
   [ORDER_STATUS.SHIPPING]: ACTIVITY.ORDER_SHIPPED,
@@ -65,6 +88,7 @@ export const STATUS_ACTIVITY = Object.freeze({
 
 export const ACTIVITY_GROUPS = Object.freeze({
   orders: 'الطلبات',
+  batches: 'GSH والتراك',
   support: 'الدعم',
   customers: 'العملاء',
   team: 'الفريق',
@@ -75,6 +99,16 @@ export const ACTIVITY_GROUP_LIST = Object.freeze(Object.keys(ACTIVITY_GROUPS));
 
 /** Every action of one group (filtering the log). */
 export const activitiesOfGroup = (group) => ACTIVITY_LIST.filter((action) => ACTIVITY_META[action].group === group);
+
+/** Readable names of a GSH's details (the log says which ones changed — never the amounts themselves). */
+export const BATCH_FIELD_LABELS = Object.freeze({
+  number: 'رقم الـ GSH',
+  shippingMethod: 'نوع الشحن',
+  note: 'الملاحظة',
+  pieces: 'عدد القطع',
+  amountPaid: 'المدفوع',
+  amountRemaining: 'الباقي',
+});
 
 /** Readable names of the site settings (the log says which ones changed). */
 export const SETTINGS_LABELS = Object.freeze({

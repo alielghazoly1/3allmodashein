@@ -37,6 +37,7 @@ export { useUploadProgress, useUploadProgressOf } from './hooks/useUploadProgres
 export { useInfiniteList } from './hooks/useInfiniteList.js';
 export { useNow } from './hooks/useNow.js';
 export { useVoiceRecorder, VOICE_ERRORS } from './hooks/useVoiceRecorder.js';
+export { useFileDrop, pastedImages } from './hooks/useFileDrop.js';
 
 // Utilities
 export { cn } from './utils/cn.js';

@@ -1,4 +1,4 @@
-import { BadgeCheck, CircleX, Hourglass, House, PackageCheck, Truck, Warehouse } from 'lucide-react';
+import { BadgeCheck, CircleX, Hourglass, House, PackageCheck, ShoppingBag, Truck, Warehouse } from 'lucide-react';
 import { ORDER_FLOW, ORDER_STATUS, STATUS_META, flowIndex } from '@3allmoda/shared';
 import { cn } from '../utils/cn.js';
 
@@ -8,6 +8,7 @@ export const TONES = {
   teal: { soft: 'bg-teal-50 text-teal-800 ring-teal-600/20', dot: 'bg-teal-500', tile: 'bg-teal-100 text-teal-700' },
   indigo: { soft: 'bg-indigo-50 text-indigo-800 ring-indigo-600/20', dot: 'bg-indigo-500', tile: 'bg-indigo-100 text-indigo-700' },
   violet: { soft: 'bg-violet-50 text-violet-800 ring-violet-600/20', dot: 'bg-violet-500', tile: 'bg-violet-100 text-violet-700' },
+  fuchsia: { soft: 'bg-fuchsia-50 text-fuchsia-800 ring-fuchsia-600/20', dot: 'bg-fuchsia-500', tile: 'bg-fuchsia-100 text-fuchsia-700' },
   sky: { soft: 'bg-sky-50 text-sky-800 ring-sky-600/20', dot: 'bg-sky-500', tile: 'bg-sky-100 text-sky-700' },
   emerald: { soft: 'bg-emerald-50 text-emerald-800 ring-emerald-600/20', dot: 'bg-emerald-500', tile: 'bg-emerald-100 text-emerald-700' },
   rose: { soft: 'bg-rose-50 text-rose-800 ring-rose-600/20', dot: 'bg-rose-500', tile: 'bg-rose-100 text-rose-700' },
@@ -17,6 +18,7 @@ export const TONES = {
 export const STATUS_ICONS = {
   [ORDER_STATUS.PENDING]: Hourglass,
   [ORDER_STATUS.PAYMENT_VERIFIED]: BadgeCheck,
+  [ORDER_STATUS.ORDERED]: ShoppingBag,
   [ORDER_STATUS.IN_WAREHOUSE]: Warehouse,
   [ORDER_STATUS.SORTED]: PackageCheck,
   [ORDER_STATUS.SHIPPING]: Truck,

@@ -5,6 +5,10 @@ export const toCustomerUser = (customer) => ({
   id: String(customer._id),
   name: customer.name,
   phone: customer.phone,
+  /** The shipping address of their last order — the next one starts with it. */
+  address: customer.address?.governorate
+    ? { governorate: customer.address.governorate, area: customer.address.area, details: customer.address.details }
+    : null,
   createdAt: customer.createdAt,
 });
 

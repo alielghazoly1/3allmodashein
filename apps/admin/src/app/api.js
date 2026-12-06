@@ -23,6 +23,8 @@ export const api = createApi({
     'Activity',
     'Settings',
     'Session',
+    'Batch',
+    'BatchSummary',
   ],
   refetchOnFocus: true,
   refetchOnReconnect: true,

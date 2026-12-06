@@ -7,7 +7,9 @@ import { z } from 'zod';
 import { isValidEgyptianPhone, normalizeEgyptianPhone, toLatinDigits } from './phone.js';
 import { findOrderLinks, isValidProductLink, normalizeProductLink, MAX_LINK_LENGTH } from './links.js';
 import { sanitizeText } from './text.js';
-import { ORDER_LIMITS, ORDER_UPLOADS, PASSWORD_RULES, SUPPORT_LIMITS } from './constants.js';
+import { ORDER_LIMITS, ORDER_UPLOADS, PASSWORD_RULES, STAFF_UPLOADS, SUPPORT_LIMITS } from './constants.js';
+import { ADDRESS_LIMITS, EG_GOVERNORATES } from './address.js';
+import { GSH, SHIPPING_METHOD_LIST, normalizeGshNumber } from './batches.js';
 import { ROLE_LIST } from './roles.js';
 import { SIMPLE_STATUS_TARGETS } from './orderStatus.js';
 import { SUPPORT_TOPIC_LIST } from './support.js';
@@ -102,6 +104,11 @@ const parseJson = (value) => {
 };
 
 const hasAnyValue = (data) => Object.values(data).some((value) => value !== undefined);
+
+/** '' (an emptied input) → undefined, so optional fields can be cleared. */
+const emptyToUndefined = (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value);
+
+const unique = (values) => [...new Set(values)];
 
 /* ───────────────────────── tracking (customer site → API) ─────────────────────────
  * Analytics must never block a customer: anything invalid here is silently dropped, never a 422.
@@ -203,37 +210,99 @@ export const productLinksSchema = z
   .max(ORDER_LIMITS.maxLinks, `أقصى عدد ${ORDER_LIMITS.maxLinks} لينك في الطلب الواحد`)
   .transform((links) => [...new Set(links)]);
 
-/* ── splitting a bag link into its products (payment reviewer, team only) ── */
+/* ── the shipping address (with every order: all three are required) ── */
 
-const splitQtySchema = z.preprocess(
-  (value) => (value === '' || value === null || value === undefined ? 1 : Number(toLatinDigits(String(value)).trim())),
-  z
-    .number({ error: 'الكمية لازم تكون رقم' })
-    .int('الكمية لازم تكون رقم صحيح')
-    .min(1, 'أقل كمية 1')
-    .max(ORDER_LIMITS.maxSplitQty, `أقصى كمية ${ORDER_LIMITS.maxSplitQty}`),
+export const ADDRESS_MISSING = 'اكتب عنوان الشحن — لو الخانات مش ظاهرة عندك حدّث الصفحة، وطلبك محفوظ ومش هيضيع';
+
+/** One line (the markaz / city): sanitized, line breaks become spaces. */
+const oneLine = (value) => sanitizeText(value).replace(/\s*\n\s*/g, ' ');
+
+export const addressSchema = z.strictObject(
+  {
+    governorate: z.enum(EG_GOVERNORATES, { error: 'اختار المحافظة' }),
+    area: z
+      .string({ error: 'اكتب المركز أو المدينة' })
+      .max(ADDRESS_LIMITS.areaMax * 2, `المركز أو المدينة أقصى حد ${ADDRESS_LIMITS.areaMax} حرف`)
+      .transform(oneLine)
+      .pipe(
+        z
+          .string()
+          .min(1, { error: 'اكتب المركز أو المدينة', abort: true })
+          .min(ADDRESS_LIMITS.areaMin, 'اكتب اسم المركز أو المدينة كامل')
+          .max(ADDRESS_LIMITS.areaMax, `المركز أو المدينة أقصى حد ${ADDRESS_LIMITS.areaMax} حرف`),
+      ),
+    details: z
+      .string({ error: 'اكتب العنوان بالتفصيل' })
+      .max(ADDRESS_LIMITS.detailsMax * 2, `العنوان أقصى حد ${ADDRESS_LIMITS.detailsMax} حرف`)
+      .transform(sanitizeText)
+      .pipe(
+        z
+          .string()
+          .min(1, { error: 'اكتب العنوان بالتفصيل', abort: true })
+          .min(ADDRESS_LIMITS.detailsMin, 'اكتب العنوان بالتفصيل: الشارع ورقم العمارة والدور والشقة')
+          .max(ADDRESS_LIMITS.detailsMax, `العنوان أقصى حد ${ADDRESS_LIMITS.detailsMax} حرف`),
+      ),
+  },
+  { error: ADDRESS_MISSING },
 );
 
-export const splitProductSchema = z.strictObject({
-  link: productLinkSchema,
-  qty: splitQtySchema,
-  note: optionalText(ORDER_LIMITS.maxSplitNoteLength, `التفاصيل أقصى حد ${ORDER_LIMITS.maxSplitNoteLength} حرف`),
+const qtySchema = (max) =>
+  z.preprocess(
+    (value) => (value === '' || value === null || value === undefined ? 1 : Number(toLatinDigits(String(value)).trim())),
+    z.number({ error: 'الكمية لازم تكون رقم' }).int('الكمية لازم تكون رقم صحيح').min(1, 'أقل كمية 1').max(max, `أقصى كمية ${max}`),
+  );
+
+/* ── the order's products, prepared by the team (team only): a link, photos and/or a note each ── */
+
+export const PRODUCT_EMPTY = 'المنتج فاضي — حط لينك أو صورة أو ملاحظة، أو امسحه';
+
+export const orderProductSchema = z
+  .strictObject({
+    /** A product already saved (keeps who added it); none for a new one. */
+    id: objectIdSchema.optional(),
+    link: z.preprocess(emptyToUndefined, productLinkSchema.optional()),
+    note: optionalText(ORDER_LIMITS.maxProductNoteLength, `الملاحظة أقصى حد ${ORDER_LIMITS.maxProductNoteLength} حرف`),
+    qty: qtySchema(ORDER_LIMITS.maxProductQty),
+    /** Each one: a photo the product already has, or a photo just uploaded (POST /admin/uploads). */
+    images: z
+      .array(objectIdSchema, { error: 'صور غير صالحة' })
+      .max(ORDER_LIMITS.maxProductImages, `أقصى عدد ${ORDER_LIMITS.maxProductImages} صور للمنتج الواحد`)
+      .default([])
+      .transform(unique),
+  })
+  .refine((product) => Boolean(product.link || product.note || product.images.length), { error: PRODUCT_EMPTY, path: ['link'] });
+
+/**
+ * PUT /admin/orders/:id/products — the whole list, as the editor shows it. `rev` is the version the editor started
+ * from: if someone saved in between, nothing is overwritten (409 — refresh and edit the latest list).
+ */
+export const orderProductsSchema = z.strictObject({
+  rev: z.number({ error: 'حدّث الصفحة وجرب تاني' }).int().min(0),
+  products: z
+    .array(orderProductSchema, { error: 'منتجات غير صالحة' })
+    .max(ORDER_LIMITS.maxProducts, `أقصى عدد ${ORDER_LIMITS.maxProducts} منتج في الطلب`)
+    .superRefine((products, ctx) => {
+      const ids = new Set();
+      const images = new Set();
+      let total = 0;
+      products.forEach((product, index) => {
+        if (product.id && ids.has(product.id)) ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'منتج متكرر — حدّث الصفحة وجرب تاني' });
+        if (product.id) ids.add(product.id);
+        product.images.forEach((id, i) => {
+          if (images.has(id)) ctx.addIssue({ code: 'custom', path: [index, 'images', i], message: 'الصورة دي موجودة في منتج تاني' });
+          images.add(id);
+        });
+        total += product.images.length;
+      });
+      if (total > ORDER_LIMITS.maxProductImagesTotal) {
+        ctx.addIssue({ code: 'custom', path: [], message: `أقصى عدد ${ORDER_LIMITS.maxProductImagesTotal} صورة لمنتجات الطلب كلها` });
+      }
+    }),
 });
 
-export const splitLinkSchema = z.strictObject({
-  products: z
-    .array(splitProductSchema, { error: 'حط لينكات المنتجات' })
-    .min(1, 'حط لينك منتج واحد على الأقل')
-    .max(ORDER_LIMITS.maxSplitProducts, `أقصى عدد ${ORDER_LIMITS.maxSplitProducts} منتج`)
-    .superRefine((products, ctx) => {
-      const seen = new Set();
-      products.forEach((product, index) => {
-        if (seen.has(product.link)) {
-          ctx.addIssue({ code: 'custom', path: [index, 'link'], message: 'اللينك ده متكرر — زوّد الكمية بدل ما تكرره' });
-        }
-        seen.add(product.link);
-      });
-    }),
+/** POST /admin/uploads — one photo the team adds while preparing products (multipart: the file is `file`). */
+export const staffUploadSchema = z.strictObject({
+  purpose: z.enum(STAFF_UPLOADS.purposes, { error: 'نوع الملف غير معروف' }),
 });
 
 export const orderNoteSchema = optionalText(
@@ -248,6 +317,7 @@ export const orderNoteSchema = optionalText(
 export const legacyCreateOrderSchema = z.strictObject({
   links: z.preprocess(parseJson, productLinksSchema),
   note: orderNoteSchema,
+  address: z.preprocess(parseJson, addressSchema),
 });
 
 /** What the customer writes with an order: the bag / product links, and under them what they want. */
@@ -284,6 +354,7 @@ export const createOrderSchema = z
       .transform((ids) => [...new Set(ids)])
       .default([]),
     voice: uploadIdSchema('الفويس غير صالح').optional(),
+    address: addressSchema,
   })
   .superRefine((order, ctx) => {
     const problem = orderRequestProblem({ details: order.details, images: order.images.length, voice: Boolean(order.voice) });
@@ -364,6 +435,83 @@ export const updateStatusSchema = z.strictObject({
 });
 
 export const sortOrderSchema = z.strictObject({
+  note: optionalText(300, 'الملاحظة أقصى حد 300 حرف'),
+});
+
+/** The same step for many orders at once (e.g. the shipping desk: everything picked up by the courier today). */
+export const bulkStatusSchema = z.strictObject({
+  ids: z
+    .array(objectIdSchema, { error: 'اختار الطلبات' })
+    .min(1, 'اختار طلب واحد على الأقل')
+    .max(ORDER_LIMITS.maxBulk, `أقصى عدد ${ORDER_LIMITS.maxBulk} طلب في المرة الواحدة`)
+    .transform(unique),
+  status: z.enum(SIMPLE_STATUS_TARGETS, { error: 'حالة غير صالحة' }),
+  note: optionalText(300, 'الملاحظة أقصى حد 300 حرف'),
+});
+
+/* ───────────────────────── GSH (batches.js) ───────────────────────── */
+
+export const gshNumberSchema = z
+  .string({ error: 'اكتب رقم الـ GSH' })
+  .trim()
+  .min(1, { error: 'اكتب رقم الـ GSH', abort: true })
+  .max(GSH.numberMaxLength + 20, { error: 'رقم الـ GSH طويل جداً', abort: true })
+  .refine((value) => normalizeGshNumber(value) !== null, 'رقم الـ GSH غير صحيح — حروف إنجليزي وأرقام بس، زي GSH5Y8K20000ABC')
+  .transform(normalizeGshNumber);
+
+const batchOrderIdsSchema = z
+  .array(objectIdSchema, { error: 'اختار الطلبات' })
+  .min(1, 'اختار طلب واحد على الأقل')
+  .max(GSH.maxOrders, `أقصى عدد ${GSH.maxOrders} طلب في الـ GSH الواحدة`)
+  .transform(unique);
+
+const optionalCount = (label, max) =>
+  z.preprocess(
+    parseAmount,
+    z
+      .number({ error: `اكتب ${label} بالأرقام` })
+      .int(`${label} لازم يكون رقم صحيح`)
+      .min(0, `${label} لازم يكون صفر أو أكتر`)
+      .max(max, `${label} كبير جداً`)
+      .optional(),
+  );
+
+/**
+ * A GSH's details — always sent together by the form: a field left empty is cleared.
+ *   number — the SHEIN order number (the GSH's own number)
+ */
+export const batchDetailsSchema = z.strictObject({
+  number: gshNumberSchema,
+  shippingMethod: z.preprocess(emptyToUndefined, z.enum(SHIPPING_METHOD_LIST, { error: 'اختار بري أو بحري' }).optional()),
+  note: optionalText(GSH.maxNoteLength, `الملاحظة أقصى حد ${GSH.maxNoteLength} حرف`),
+  pieces: optionalCount('عدد القطع', GSH.maxPieces),
+  amountPaid: optionalAmount('المدفوع'),
+  amountRemaining: optionalAmount('الباقي'),
+});
+
+/** POST /admin/batches — a new GSH made of paid orders (they move to «اتطلب من شين»). */
+export const createBatchSchema = batchDetailsSchema.extend({ orderIds: batchOrderIdsSchema });
+
+/** POST /admin/batches/:id/orders — more paid orders into a GSH that hasn't arrived yet. */
+export const batchOrdersSchema = z.strictObject({ orderIds: batchOrderIdsSchema });
+
+export const batchTrackingSchema = z.strictObject({
+  number: z
+    .string({ error: 'اكتب رقم التراك' })
+    .max(GSH.trackingMaxLength * 2, `رقم التراك أقصى حد ${GSH.trackingMaxLength} حرف`)
+    .transform((value) => toLatinDigits(oneLine(value)))
+    .pipe(
+      z
+        .string()
+        .min(1, { error: 'اكتب رقم التراك', abort: true })
+        .min(GSH.trackingMinLength, 'رقم التراك قصير جداً')
+        .max(GSH.trackingMaxLength, `رقم التراك أقصى حد ${GSH.trackingMaxLength} حرف`),
+    ),
+  note: optionalText(GSH.maxTrackingNoteLength, `الملاحظة أقصى حد ${GSH.maxTrackingNoteLength} حرف`),
+});
+
+/** The bag reached the warehouse: its orders move to «وصل المخزن». */
+export const batchArrivalSchema = z.strictObject({
   note: optionalText(300, 'الملاحظة أقصى حد 300 حرف'),
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PNG, adminClient, client, createOrder, registerCustomer, sessionUser } from './helpers.js';
+import { PNG, adminClient, client, createOrder, orderInGsh, registerCustomer, sessionUser } from './helpers.js';
 
 async function customerWithOrder() {
   const c = client();
@@ -12,6 +12,7 @@ describe('admin dashboard', () => {
   it('runs the whole order lifecycle, each step by the right role', async () => {
     const { customer, orderId } = await customerWithOrder();
     const accountant = await adminClient(['accountant']);
+    const buyer = await adminClient(['purchasing']);
     const warehouse = await adminClient(['warehouse']);
     const shipping = await adminClient(['shipping']);
 
@@ -24,6 +25,11 @@ describe('admin dashboard', () => {
     expect(verified.status).toBe(200);
     expect(verified.body.order.status).toBe('payment_verified');
     expect(verified.body.order.payment).toMatchObject({ receivedAmount: 1500, orderCost: 1200, profit: 300 });
+
+    // Not bought on SHEIN yet: the warehouse can't receive it, and only the GSH team can buy it.
+    expect((await warehouse.post(`/api/admin/orders/${orderId}/status`).send({ status: 'in_warehouse' })).status).toBe(409);
+    expect((await orderInGsh(warehouse, [orderId])).status).toBe(403);
+    expect((await orderInGsh(buyer, [orderId])).status).toBe(201);
 
     expect((await warehouse.post(`/api/admin/orders/${orderId}/status`).send({ status: 'in_warehouse' })).status).toBe(200);
 
@@ -49,6 +55,7 @@ describe('admin dashboard', () => {
     expect(body.order.timeline.map((e) => e.status)).toEqual([
       'pending',
       'payment_verified',
+      'ordered',
       'in_warehouse',
       'sorted',
       'shipping',

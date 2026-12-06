@@ -1,10 +1,26 @@
 import { Link, useNavigate } from 'react-router';
-import { AlarmClock, Camera, ChevronLeft, ImageIcon, Link2, Mic, UserRound } from 'lucide-react';
+import { AlarmClock, Camera, ChevronLeft, ImageIcon, Link2, Mic, PackageOpen, UserRound } from 'lucide-react';
 import { PERMISSIONS as P, formatDateTime, formatMoney, formatPhone, formatRelative, formatWaited } from '@3allmoda/shared';
 import { Ltr, OrderProgress, Skeleton, StatusBadge, cn, useNow } from '@3allmoda/ui';
 import { usePermissions } from '../../auth/useAuth';
 import { orderRowDelay } from '../lateness';
 import { StaffSteps } from './StaffSteps';
+import { GshChip } from '../../batches/components/BatchBadges';
+
+/** The box that picks a row (bulk actions). Its own click never opens the order. */
+function PickBox({ checked, disabled, label, onChange, className }) {
+  return (
+    <input
+      type="checkbox"
+      checked={checked}
+      disabled={disabled}
+      onChange={onChange}
+      onClick={(event) => event.stopPropagation()}
+      aria-label={label}
+      className={cn('size-5 shrink-0 cursor-pointer rounded-md accent-blush-600 disabled:cursor-not-allowed disabled:opacity-40', className)}
+    />
+  );
+}
 
 /** Who did the latest step ("بواسطة مريم"), or the customer for a new order. */
 function LastStep({ step, className }) {
@@ -36,6 +52,36 @@ function LateBadge({ order, className }) {
   );
 }
 
+/** A card of the phone list: opens the order — or, while picking rows, picks it. */
+function OrderCardShell({ order, selection, children }) {
+  const base = 'block rounded-2xl border bg-white p-4 transition';
+  if (!selection) {
+    return (
+      <Link to={`/orders/${order.id}`} className={cn(base, 'border-line/80 active:bg-blush-50/50')}>
+        {children}
+      </Link>
+    );
+  }
+  const can = selection.canSelect(order);
+  return (
+    <div
+      role="button"
+      tabIndex={can ? 0 : -1}
+      aria-pressed={selection.has(order.id)}
+      onClick={() => can && selection.toggle(order)}
+      onKeyDown={(event) => {
+        if (can && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          selection.toggle(order);
+        }
+      }}
+      className={cn(base, selection.has(order.id) ? 'border-blush-300 bg-blush-50/70' : 'border-line/80', !can && 'opacity-60')}
+    >
+      {children}
+    </div>
+  );
+}
+
 function LoadingRows() {
   return (
     <div className="space-y-2 p-2">
@@ -52,6 +98,8 @@ function LoadingRows() {
  *   compact      — fewer columns (dashboard widget)
  *   highlight    — a team member's id: their steps stand out in the "الفريق" column
  *   flagLate     — mark the orders that stayed too long in their stage («متأخر»)
+ *   selection    — pick rows for a bulk action: { has(id), toggle(order), setMany(orders, on), canSelect(order) }
+ *                  (a tap on a row picks it instead of opening it; the order code still opens it)
  */
 export function OrdersTable({
   orders,
@@ -60,6 +108,7 @@ export function OrdersTable({
   compact = false,
   highlight,
   flagLate = false,
+  selection = null,
   emptyText = 'مفيش طلبات هنا.',
   className,
 }) {
@@ -70,6 +119,13 @@ export function OrdersTable({
   if (isLoading) return <LoadingRows />;
   if (!orders?.length) return <p className="px-4 py-12 text-center text-sm text-ink-muted">{emptyText}</p>;
 
+  const selectable = selection ? orders.filter((order) => selection.canSelect(order)) : [];
+  const allPicked = selectable.length > 0 && selectable.every((order) => selection.has(order.id));
+  const openOrPick = (order) => {
+    if (!selection) navigate(`/orders/${order.id}`);
+    else if (selection.canSelect(order)) selection.toggle(order);
+  };
+
   return (
     // @container: the table appears only when THIS box is wide enough (not the screen) — cards otherwise
     <div className={cn('@container', className)}>
@@ -77,6 +133,16 @@ export function OrdersTable({
       <table className="hidden w-full text-sm @3xl:table">
         <thead>
           <tr className="border-b border-line text-xs text-ink-muted">
+            {selection && (
+              <th className="w-12 ps-4">
+                <PickBox
+                  checked={allPicked}
+                  disabled={!selectable.length}
+                  label={allPicked ? 'إلغاء تحديد الكل' : 'تحديد كل الطلبات اللي ينفع تتحدد'}
+                  onChange={() => selection.setMany(selectable, !allPicked)}
+                />
+              </th>
+            )}
             <th className="px-4 py-3 text-start font-semibold">رقم الطلب</th>
             {!hideCustomer && <th className="px-4 py-3 text-start font-semibold">العميل</th>}
             <th className="px-4 py-3 text-start font-semibold">الحالة</th>
@@ -91,9 +157,24 @@ export function OrdersTable({
           {orders.map((order) => (
             <tr
               key={order.id}
-              onClick={() => navigate(`/orders/${order.id}`)}
-              className="group cursor-pointer transition hover:bg-blush-50/40"
+              onClick={() => openOrPick(order)}
+              aria-selected={selection ? selection.has(order.id) : undefined}
+              className={cn(
+                'group cursor-pointer transition hover:bg-blush-50/40',
+                selection?.has(order.id) && 'bg-blush-50/70',
+                selection && !selection.canSelect(order) && 'cursor-default opacity-60',
+              )}
             >
+              {selection && (
+                <td className="ps-4">
+                  <PickBox
+                    checked={selection.has(order.id)}
+                    disabled={!selection.canSelect(order)}
+                    label={`تحديد طلب ${order.code}`}
+                    onChange={() => selection.toggle(order)}
+                  />
+                </td>
+              )}
               <td className="px-4 py-3.5">
                 <Link to={`/orders/${order.id}`} className="font-bold text-ink hover:text-blush-700" onClick={(event) => event.stopPropagation()}>
                   <Ltr className="tracking-wide">{order.code}</Ltr>
@@ -111,6 +192,7 @@ export function OrdersTable({
                 <div className={cn('space-y-2', flagLate ? 'w-40' : 'w-36')}>
                   <StatusBadge status={order.status} size="sm" />
                   <OrderProgress status={order.status} />
+                  {order.batch && <GshChip batch={order.batch} />}
                   {flagLate && <LateBadge order={order} />}
                   <LastStep step={order.lastStep} />
                 </div>
@@ -140,6 +222,12 @@ export function OrdersTable({
                         <Mic className="size-3.5" aria-hidden /> <span className="text-xs font-semibold">فويس</span>
                       </span>
                     )}
+                    {order.productsCount > 0 && (
+                      <span className="inline-flex items-center gap-1 text-violet-700" title="منتجات جهزها الفريق">
+                        <PackageOpen className="size-3.5" aria-hidden /> {order.productsCount}
+                        <span className="sr-only">منتج</span>
+                      </span>
+                    )}
                     {order.photosCount > 0 && (
                       <span className="inline-flex items-center gap-1" title="صور الفرز">
                         <Camera className="size-3.5" aria-hidden /> {order.photosCount}
@@ -167,14 +255,28 @@ export function OrdersTable({
       <ul className="space-y-2 @3xl:hidden">
         {orders.map((order) => (
           <li key={order.id}>
-            <Link
-              to={`/orders/${order.id}`}
-              className={cn('block rounded-2xl border border-line/80 bg-white p-4 transition active:bg-blush-50/50')}
-            >
+            <OrderCardShell order={order} selection={selection}>
               <div className="flex items-center justify-between gap-2">
-                <Ltr className="font-bold tracking-wide">{order.code}</Ltr>
+                <span className="flex min-w-0 items-center gap-2.5">
+                  {selection && (
+                    <PickBox
+                      checked={selection.has(order.id)}
+                      disabled={!selection.canSelect(order)}
+                      label={`تحديد طلب ${order.code}`}
+                      onChange={() => selection.toggle(order)}
+                    />
+                  )}
+                  {selection ? (
+                    <Link to={`/orders/${order.id}`} onClick={(event) => event.stopPropagation()} className="font-bold tracking-wide hover:text-blush-700">
+                      <Ltr>{order.code}</Ltr>
+                    </Link>
+                  ) : (
+                    <Ltr className="font-bold tracking-wide">{order.code}</Ltr>
+                  )}
+                </span>
                 <StatusBadge status={order.status} size="sm" />
               </div>
+              {order.batch && <GshChip batch={order.batch} className="mt-2" />}
               {flagLate && <LateBadge order={order} className="mt-2" />}
               {!hideCustomer && (
                 <p className="mt-2 text-sm">
@@ -191,7 +293,7 @@ export function OrdersTable({
                 {showAmount && order.receivedAmount != null && <span className="shrink-0 font-semibold text-ink">{formatMoney(order.receivedAmount)}</span>}
               </div>
               {!compact && <StaffSteps steps={order.steps} highlight={highlight} className="mt-2.5" />}
-            </Link>
+            </OrderCardShell>
           </li>
         ))}
       </ul>

@@ -3,9 +3,12 @@ import { PERMISSIONS as P } from './roles.js';
 /**
  * Order lifecycle (state machine).
  *
- *   pending ──► payment_verified ──► in_warehouse ──► sorted ──► shipping ──► delivered
- *      │
+ *   pending ──► payment_verified ──► ordered ──► in_warehouse ──► sorted ──► shipping ──► delivered
+ *      │                           (in a GSH)
  *      └──► rejected ──(customer uploads a new receipt)──► pending
+ *
+ * «ordered»: bought on SHEIN as part of a GSH (batches.js) — only reached by putting the order in a GSH, and left
+ * again (back to payment_verified) if it is taken out of it before the bag arrives.
  *
  * The same definitions drive the API (what is allowed), the admin dashboard
  * (which action buttons to show) and the customer tracking timeline.
@@ -14,6 +17,7 @@ import { PERMISSIONS as P } from './roles.js';
 export const ORDER_STATUS = Object.freeze({
   PENDING: 'pending',
   PAYMENT_VERIFIED: 'payment_verified',
+  ORDERED: 'ordered',
   IN_WAREHOUSE: 'in_warehouse',
   SORTED: 'sorted',
   SHIPPING: 'shipping',
@@ -29,6 +33,7 @@ export const ORDER_STATUS_LIST = Object.freeze(Object.values(S));
 export const ORDER_FLOW = Object.freeze([
   S.PENDING,
   S.PAYMENT_VERIFIED,
+  S.ORDERED,
   S.IN_WAREHOUSE,
   S.SORTED,
   S.SHIPPING,
@@ -57,10 +62,19 @@ export const STATUS_META = Object.freeze({
     label: 'تم التحقق من الدفع',
     step: 'تأكيد الدفع',
     title: 'تم تأكيد عملية الدفع',
-    description: 'طلبك في انتظار الوصول إلى مخازننا.',
-    next: 'في انتظار وصول الطلب إلى مخازننا',
+    description: 'دفعك اتأكد، وهنطلب منتجاتك من SHEIN في أقرب وقت.',
+    next: 'جاري طلب منتجاتك من SHEIN',
     action: 'تأكيد الدفع',
     tone: 'teal',
+  },
+  [S.ORDERED]: {
+    label: 'اتطلب من شين',
+    step: 'الطلب من SHEIN',
+    title: 'طلبنا منتجاتك من SHEIN',
+    description: 'منتجاتك اتطلبت من SHEIN وهي في الطريق لمخازننا.',
+    next: 'منتجاتك في الطريق لمخازننا',
+    action: 'إضافة لـ GSH',
+    tone: 'fuchsia',
   },
   [S.IN_WAREHOUSE]: {
     label: 'وصل المخزن',
@@ -110,7 +124,8 @@ export const STATUS_META = Object.freeze({
 /** from → { to: permission required } */
 export const TRANSITIONS = Object.freeze({
   [S.PENDING]: { [S.PAYMENT_VERIFIED]: P.PAYMENTS_REVIEW, [S.REJECTED]: P.PAYMENTS_REVIEW },
-  [S.PAYMENT_VERIFIED]: { [S.IN_WAREHOUSE]: P.WAREHOUSE_MANAGE },
+  [S.PAYMENT_VERIFIED]: { [S.ORDERED]: P.BATCHES_MANAGE },
+  [S.ORDERED]: { [S.IN_WAREHOUSE]: P.WAREHOUSE_MANAGE },
   [S.IN_WAREHOUSE]: { [S.SORTED]: P.WAREHOUSE_MANAGE },
   [S.SORTED]: { [S.SHIPPING]: P.SHIPPING_MANAGE },
   [S.SHIPPING]: { [S.DELIVERED]: P.SHIPPING_MANAGE },
@@ -118,8 +133,13 @@ export const TRANSITIONS = Object.freeze({
   [S.REJECTED]: {},
 });
 
-/** Statuses changed through the generic "update status" endpoint (no extra data needed). */
+/** Statuses changed through the generic "update status" endpoints — one order or many at once (no extra data needed). */
 export const SIMPLE_STATUS_TARGETS = Object.freeze([S.IN_WAREHOUSE, S.SHIPPING, S.DELIVERED]);
+
+/** The one status an order comes from to reach `to` (every step of the flow has a single way in): 'shipping' → 'sorted'. */
+export function previousStatus(to) {
+  return Object.keys(TRANSITIONS).find((from) => TRANSITIONS[from][to]) ?? null;
+}
 
 /** Permission needed to move an order from → to, or null if the move is not allowed. */
 export function transitionPermission(from, to) {
@@ -150,7 +170,8 @@ export const isActiveOrder = (status) => status !== S.DELIVERED && status !== S.
  */
 export const LATE_AFTER_HOURS = Object.freeze({
   [S.PENDING]: 24, // checking the payment: the same day
-  [S.PAYMENT_VERIFIED]: 21 * 24, // SHEIN delivering to our warehouse: up to 3 weeks
+  [S.PAYMENT_VERIFIED]: 3 * 24, // buying it on SHEIN (in a GSH)
+  [S.ORDERED]: 21 * 24, // SHEIN + the forwarder delivering it to our warehouse: up to 3 weeks
   [S.IN_WAREHOUSE]: 3 * 24, // sorting and photos
   [S.SORTED]: 3 * 24, // handing it to the courier
   [S.SHIPPING]: 7 * 24, // the courier delivering it

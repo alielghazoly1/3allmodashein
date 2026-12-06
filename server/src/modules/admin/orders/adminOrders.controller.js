@@ -1,16 +1,17 @@
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { ACTIVITY, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST, STATUS_ACTIVITY, objectIdSchema } from '@3allmoda/shared';
+import { ACTIVITY, ORDER_STATUS, ORDER_STATUS_LIST, STATUS_ACTIVITY, objectIdSchema, previousStatus } from '@3allmoda/shared';
 import { Order } from '../../../models/Order.js';
 import { Activity } from '../../../models/Activity.js';
 import { ApiError } from '../../../core/ApiError.js';
-import { cursorPage, cursorQuery, cursorResponse, idParams, searchQuery } from '../../../core/http.js';
-import { deleteImages, uploadImages } from '../../../services/storage.js';
+import { cursorPage, cursorQuery, cursorResponse, searchQuery } from '../../../core/http.js';
+import { deleteImages, uploadImage, uploadImages } from '../../../services/storage.js';
 import { orderSearchFilter } from '../../../services/search.js';
 import { countByStatus } from '../../../services/counts.js';
-import { logActivity, recentActivity, toActivityFor } from '../../../services/activity.js';
+import { logActivities, logActivity, recentActivity, toActivityFor } from '../../../services/activity.js';
 import { toAdminOrder, toAdminOrderRow } from '../../../serializers/order.serializer.js';
-import { assertTransition, transitionOrder } from '../../orders/order.service.js';
+import { assertTransition, transitionMany, transitionOrder } from '../../orders/order.service.js';
+import { saveProducts } from './products.service.js';
 
 const S = ORDER_STATUS;
 
@@ -21,6 +22,8 @@ export const ordersQuery = cursorQuery.extend({
   handledBy: objectIdSchema.optional().catch(undefined),
   /** …since this moment (e.g. "today" on the member's page). */
   handledSince: z.coerce.date().optional().catch(undefined),
+  /** The orders of one GSH. */
+  batch: objectIdSchema.optional().catch(undefined),
 });
 
 /**
@@ -42,10 +45,14 @@ export const ROW_FIELDS = {
   code: 1,
   status: 1,
   customer: 1,
+  address: 1,
+  batch: 1,
   links: 1,
   'request.attachments.kind': 1,
+  'products.qty': 1,
   'photos.publicId': 1,
   'payment.receivedAmount': 1,
+  'shipment.waybill': 1,
   createdAt: 1,
   updatedAt: 1,
   timeline: 1,
@@ -53,6 +60,8 @@ export const ROW_FIELDS = {
 export const ROW_POPULATE = [
   { path: 'customer', select: 'name phone' },
   { path: 'timeline.by', select: 'name' },
+  { path: 'batch', select: 'number stage' },
+  { path: 'shipment.waybill.uploadedBy', select: 'name' },
 ];
 
 const DETAIL_POPULATE = [
@@ -61,12 +70,11 @@ const DETAIL_POPULATE = [
   { path: 'payment.verifiedBy', select: 'name' },
   { path: 'photos.uploadedBy', select: 'name' },
   { path: 'linkSplits.by', select: 'name' },
+  { path: 'products.by', select: 'name' },
+  { path: 'productsBy', select: 'name' },
+  { path: 'batch', select: 'number stage shippingMethod tracking.number' },
+  { path: 'shipment.waybill.uploadedBy', select: 'name' },
 ];
-
-/** :id + :index — which of the customer's links (0-based). */
-export const linkParams = idParams.extend({
-  index: z.coerce.number({ error: 'رقم لينك غير صالح' }).int().min(0).max(ORDER_LIMITS.maxLinks - 1),
-});
 
 async function findOrder(id) {
   const order = await Order.findById(id).select('status receipt customer payment.receivedAmount payment.orderCost').lean();
@@ -85,9 +93,10 @@ const logStep = (admin, order, status, details) =>
 
 /** Newest first, `limit` at a time (infinite scroll — see cursorPage). */
 export async function listOrders(req, res) {
-  const { cursor, limit, status, q, handledBy, handledSince } = req.validated.query;
+  const { cursor, limit, status, q, handledBy, handledSince, batch } = req.validated.query;
   const filter = {
     ...(status && { status }),
+    ...(batch && { batch: new mongoose.Types.ObjectId(String(batch)) }),
     ...(await handledByFilter(handledBy, handledSince)),
     ...(q && (await orderSearchFilter(q))),
   };
@@ -160,58 +169,14 @@ export async function updatePayment(req, res) {
   await sendOrder(res, order._id, req.admin);
 }
 
-const pieces = (products) => products.reduce((sum, product) => sum + (product.qty ?? 1), 0);
-
-async function findSourceLink(id, index) {
-  const order = await Order.findById(id).select('links linkSplits.source customer').lean();
-  if (!order) throw ApiError.notFound('الطلب ده مش موجود');
-  const source = order.links[index];
-  if (!source) throw ApiError.notFound('اللينك ده مش موجود في الطلب');
-  return { order, source };
-}
-
 /**
- * Payment reviewer: a customer link (usually a shared bag) → the products inside it.
- * Saving again replaces the previous breakdown. The customer's own links never change.
+ * The order's products as the team prepares them (team only): a link, photos and/or a note each — the whole list
+ * at once, from the version the editor opened (see products.service.js).
  */
-export async function splitLink(req, res) {
-  const { id, index } = req.validated.params;
-  const { products } = req.validated.body;
-  const { order, source } = await findSourceLink(id, index);
-
-  const split = { source, products, by: req.admin._id, at: new Date() };
-  const options = { runValidators: true };
-  let edited = false;
-  // each update is atomic and never touches the breakdowns of the other links
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const replaced = await Order.updateOne({ _id: order._id, 'linkSplits.source': source }, { $set: { 'linkSplits.$': split } }, options);
-    if (replaced.matchedCount) {
-      edited = true;
-      break;
-    }
-    const added = await Order.updateOne({ _id: order._id, 'linkSplits.source': { $ne: source } }, { $push: { linkSplits: split } }, options);
-    if (added.matchedCount) break;
-  }
-
-  await logActivity(req.admin, ACTIVITY.LINK_SPLIT, {
-    order,
-    customer: order.customer,
-    details: { link: index + 1, products: products.length, pieces: pieces(products), ...(edited && { edited: true }) },
-  });
-  await sendOrder(res, order._id, req.admin);
-}
-
-/** Back to the customer's original link (as it was submitted). */
-export async function unsplitLink(req, res) {
-  const { id, index } = req.validated.params;
-  const { order, source } = await findSourceLink(id, index);
-
-  // match only if this link is split (timestamps make every update count as "modified")
-  const removed = await Order.updateOne({ _id: order._id, 'linkSplits.source': source }, { $pull: { linkSplits: { source } } });
-  if (!removed.matchedCount) throw ApiError.notFound('اللينك ده مش متقسم');
-
-  await logActivity(req.admin, ACTIVITY.LINK_UNSPLIT, { order, customer: order.customer, details: { link: index + 1 } });
-  await sendOrder(res, order._id, req.admin);
+export async function updateProducts(req, res) {
+  const { rev, products } = req.validated.body;
+  await saveProducts({ orderId: req.validated.params.id, admin: req.admin, rev, products });
+  await sendOrder(res, req.validated.params.id, req.admin);
 }
 
 /** Arrived at the warehouse / handed to shipping / delivered. */
@@ -248,4 +213,77 @@ export async function sortOrder(req, res) {
 
   await logStep(req.admin, order, S.SORTED, { photos: uploaded.length, ...(note && { note }) });
   await sendOrder(res, order._id, req.admin);
+}
+
+/* ───────────── shipping ───────────── */
+
+/** Orders whose waybill can be added or changed: ready for the courier, with it, or delivered. */
+const WAYBILL_STATUSES = [S.SORTED, S.SHIPPING, S.DELIVERED];
+
+/**
+ * The waybill (بوليصة الشحن) of one order — a photo the customer sees once it ships. A new one replaces the old.
+ * Saved only if nobody changed it meanwhile (two people on the same order never lose a photo in storage).
+ */
+export async function setWaybill(req, res) {
+  const { id } = req.validated.params;
+  const order = await Order.findById(id).select('status customer shipment.waybill').lean();
+  if (!order) throw ApiError.notFound('الطلب ده مش موجود');
+  if (!WAYBILL_STATUSES.includes(order.status)) throw ApiError.conflict('البوليصة بتتضاف بعد ما الطلب يتفرز ويبقى جاهز للشحن');
+
+  const previous = order.shipment?.waybill ?? null;
+  const image = await uploadImage(req.file.buffer, { folder: 'waybills' });
+  try {
+    const saved = await Order.updateOne(
+      { _id: order._id, status: { $in: WAYBILL_STATUSES }, 'shipment.waybill.publicId': previous?.publicId ?? { $exists: false } },
+      { $set: { 'shipment.waybill': { ...image, uploadedBy: req.admin._id, uploadedAt: new Date() } } },
+      { runValidators: true },
+    );
+    if (!saved.matchedCount) throw ApiError.conflict('البوليصة اتغيرت من شوية — حدّث الصفحة وشوفها', undefined, 'WAYBILL_CHANGED');
+  } catch (err) {
+    await deleteImages([image.publicId]);
+    throw err;
+  }
+
+  if (previous?.publicId) await deleteImages([previous.publicId]);
+  await logActivity(req.admin, ACTIVITY.WAYBILL_ADDED, { order, customer: order.customer, ...(previous && { details: { replaced: true } }) });
+  await sendOrder(res, order._id, req.admin);
+}
+
+export async function removeWaybill(req, res) {
+  const { id } = req.validated.params;
+  const order = await Order.findOneAndUpdate(
+    { _id: id, 'shipment.waybill.publicId': { $exists: true } },
+    { $unset: { 'shipment.waybill': 1 } },
+    { projection: { customer: 1, 'shipment.waybill': 1 } },
+  ).lean();
+  if (!order) throw ApiError.notFound('مفيش بوليصة على الطلب ده');
+
+  await deleteImages([order.shipment.waybill.publicId]);
+  await logActivity(req.admin, ACTIVITY.WAYBILL_REMOVED, { order, customer: order.customer });
+  await sendOrder(res, order._id, req.admin);
+}
+
+/**
+ * The same step for many orders at once — the courier picked up today's orders, they were delivered, a bag arrived.
+ * Orders someone else moved meanwhile are reported (never moved twice). → { moved, skipped: [{ id, code, status }] }
+ */
+export async function bulkUpdateStatus(req, res) {
+  const { ids, status, note } = req.validated.body;
+  assertTransition(previousStatus(status), status, req.admin);
+
+  const { moved, skipped } = await transitionMany(ids, status, { admin: req.admin, note });
+  const [movedOrders, skippedOrders] = await Promise.all([
+    moved.length ? Order.find({ _id: { $in: moved } }).select('customer').lean() : [],
+    skipped.length ? Order.find({ _id: { $in: skipped } }).select('code status').lean() : [],
+  ]);
+  await logActivities(
+    req.admin,
+    STATUS_ACTIVITY[status],
+    movedOrders.map((order) => ({ order: order._id, customer: order.customer, ...(note && { details: { note } }) })),
+  );
+
+  res.json({
+    moved: moved.length,
+    skipped: skippedOrders.map((order) => ({ id: String(order._id), code: order.code, status: order.status })),
+  });
 }

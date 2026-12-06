@@ -49,6 +49,9 @@ export const WAV = (() => {
 
 export const SHEIN_LINK = 'https://ar.shein.com/Floral-Dress-p-12345678.html';
 
+/** Where a test order ships (every new order has one). */
+export const ADDRESS = { governorate: 'الغربية', area: 'مركز طنطا', details: 'شارع الجيش، عمارة 5، الدور التالت، شقة 12' };
+
 /** Who the session cookie belongs to (null = signed out). */
 export async function sessionUser(c, path = '/api/auth/me') {
   const res = await c.get(path);
@@ -76,7 +79,7 @@ export const newDraftId = () => `test-draft-${(draftCount += 1)}`;
  * customer wrote (`details`, or the links + note joined as one text). Resolves with the answer of the step that
  * failed, or of the order.
  */
-export async function createOrder(c, { links = [SHEIN_LINK], note, details, images = [], voice, draftId = newDraftId() } = {}) {
+export async function createOrder(c, { links = [SHEIN_LINK], note, details, images = [], voice, draftId = newDraftId(), address = ADDRESS } = {}) {
   const receipt = await uploadOrderFile(c, 'receipt');
   if (receipt.status !== 201) return receipt;
   return c.post('/api/orders').send({
@@ -85,14 +88,27 @@ export async function createOrder(c, { links = [SHEIN_LINK], note, details, imag
     details: details ?? [...links, note].filter(Boolean).join('\n'),
     images,
     ...(voice && { voice }),
+    ...(address && { address }),
   });
 }
 
 /** An order from a page opened before the free text box: links typed one by one + notes, the receipt as the file. */
-export function createOrderFromOlderPage(c, { links = [SHEIN_LINK], note } = {}) {
+export function createOrderFromOlderPage(c, { links = [SHEIN_LINK], note, address = ADDRESS } = {}) {
   const req = c.post('/api/orders').field('links', JSON.stringify(links));
   if (note) req.field('note', note);
+  if (address) req.field('address', JSON.stringify(address));
   return req.attach('receipt', PNG, { filename: 'receipt.png', contentType: 'image/png' });
+}
+
+let gshCount = 0;
+export const newGshNumber = () => `GSH5Y8K2000${String((gshCount += 1)).padStart(4, '0')}`;
+
+/**
+ * Paid orders bought on SHEIN as one GSH (they move to «ordered») — `buyer` holds batches:manage.
+ * Resolves with the API's answer ({ batch, … }).
+ */
+export function orderInGsh(buyer, orderIds, details = {}) {
+  return buyer.post('/api/admin/batches').send({ number: newGshNumber(), orderIds, ...details });
 }
 
 export async function createAdmin({ username = 'owner', roles = ['owner'], password = 'Admin12345', name = 'Admin User' } = {}) {

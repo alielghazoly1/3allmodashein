@@ -9,7 +9,8 @@ const unusedVars = [
 ];
 
 export default [
-  { ignores: ['**/dist/**', '**/node_modules/**', 'server/.data/**', '**/coverage/**'] },
+  // build output and the test reports Playwright writes (its trace viewer is minified code)
+  { ignores: ['**/dist/**', '**/node_modules/**', 'server/.data/**', '**/coverage/**', 'e2e/report/**', 'e2e/results/**'] },
 
   js.configs.recommended,
 

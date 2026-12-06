@@ -16,7 +16,6 @@ import {
 } from '@3allmoda/ui';
 import { useSortOrderMutation } from '../ordersApi';
 import { CameraDialog } from './CameraDialog';
-import { orderProducts } from '../utils/products';
 
 const MAX = UPLOAD_LIMITS.maxSortingPhotos;
 
@@ -30,7 +29,8 @@ export function SortDialog({ order, open, onClose }) {
   const [preparing, setPreparing] = useState(false);
   const { uploadId, progress } = useUploadProgress();
   const busy = isLoading || preparing;
-  const expected = orderProducts(order); // products after the payment reviewer split the bag links
+  // what the team prepared to buy: the sorter checks it against what arrived
+  const expected = { products: order.products?.length ?? 0, pieces: (order.products ?? []).reduce((sum, product) => sum + (product.qty ?? 1), 0) };
 
   const openCamera = () => {
     setCameraOpen(true);
@@ -103,11 +103,11 @@ export function SortDialog({ order, open, onClose }) {
         }
       >
         <div className="space-y-5">
-          {expected.splits.size > 0 && (
+          {expected.products > 0 && (
             <p className="flex items-center gap-2.5 rounded-2xl bg-violet-50 px-4 py-3 text-sm text-violet-900 ring-1 ring-violet-200/70">
               <ListChecks className="size-[18px] shrink-0 text-violet-600" aria-hidden />
               <span>
-                المفروض يكون في الطلب <b>{expected.products} منتج ({expected.pieces} قطعة)</b> — قائمتهم بالمقاسات في كارت «لينكات المنتجات».
+                المفروض يكون في الطلب <b>{expected.products} منتج ({expected.pieces} قطعة)</b> — قائمتهم بالصور والمقاسات في كارت «منتجات الطلب».
               </span>
             </p>
           )}

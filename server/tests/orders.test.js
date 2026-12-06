@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ORDER_LIMITS, ORDER_NEEDS_PRODUCTS, ORDER_UPLOADS } from '@3allmoda/shared';
+import { ADDRESS_MISSING, ORDER_LIMITS, ORDER_NEEDS_PRODUCTS, ORDER_UPLOADS } from '@3allmoda/shared';
 import { deleteMedia, uploadAudio, uploadImage } from '../src/services/storage.js';
 import { Order } from '../src/models/Order.js';
 import { OrderUpload } from '../src/models/OrderUpload.js';
 import { sweepExpiredOrderUploads } from '../src/modules/orders/uploads.service.js';
 import {
+  ADDRESS,
   PNG,
   SHEIN_LINK,
   WAV,
@@ -34,6 +35,7 @@ describe('customer orders', () => {
     expect(receipt.body.upload).toMatchObject({ purpose: 'receipt', url: expect.stringContaining('https://'), thumbUrl: expect.stringContaining('https://') });
 
     const res = await c.post('/api/orders').send({
+      address: ADDRESS,
       draftId: newDraftId(),
       receipt: receipt.body.upload.id,
       details: `${BAG}\nعايز الفستان الأسود <b>مقاس M</b>\nar.shein.com/Floral-Dress-p-12345678.html و https://evil.com/x\n${BAG}`,
@@ -55,6 +57,38 @@ describe('customer orders', () => {
     expect(await OrderUpload.countDocuments()).toBe(0); // the file now belongs to the order
   });
 
+  it('every order says where to ship it — governorate, markaz or city, and the rest in detail, all required — and the next order starts with it', async () => {
+    const c = await signedInCustomer();
+    const owner = await adminClient(['owner']);
+
+    const missing = await createOrder(c, { address: null });
+    expect(missing.status).toBe(422);
+    expect(missing.body.errors).toEqual([{ field: 'address', message: ADDRESS_MISSING }]);
+
+    const invalid = await createOrder(c, { address: { governorate: 'Cairo', area: ' ', details: 'شارع' } });
+    expect(invalid.status).toBe(422);
+    expect(invalid.body.errors.map((error) => error.field).sort()).toEqual(['address.area', 'address.details', 'address.governorate']);
+
+    const sent = await createOrder(c, { address: { governorate: 'الغربية', area: ' مركز   طنطا ', details: 'شارع الجيش،\nعمارة 5 — الدور التالت <b>شقة 12</b>' } });
+    expect(sent.status).toBe(201);
+    const address = { governorate: 'الغربية', area: 'مركز طنطا', details: 'شارع الجيش،\nعمارة 5 — الدور التالت شقة 12' };
+    expect(sent.body.order.address).toEqual(address);
+    expect((await owner.get(`/api/admin/orders/${sent.body.order.id}`)).body.order.address).toEqual(address);
+    expect((await c.get('/api/auth/me')).body.user.address).toEqual(address); // the next order starts with it
+
+    // another address for the next order: that order keeps it, the earlier one keeps its own
+    const other = { governorate: 'القاهرة', area: 'مدينة نصر', details: 'عباس العقاد، عمارة 20، الدور الخامس' };
+    const next = await createOrder(c, { address: other });
+    expect(next.body.order.address).toEqual(other);
+    expect((await c.get(`/api/orders/${sent.body.order.id}`)).body.order.address).toEqual(address);
+    expect((await c.get('/api/auth/me')).body.user.address).toEqual(other);
+
+    // a page opened before the address existed is told to refresh (its draft is kept on the device)
+    const older = await createOrderFromOlderPage(c, { address: null });
+    expect(older.status).toBe(422);
+    expect(older.body.message).toBe(ADDRESS_MISSING);
+  });
+
   it('takes photos and a voice note with the order — they can replace the link — and the whole team sees them (never the receipt without finance)', async () => {
     const c = await signedInCustomer();
     const receipt = (await uploadOrderFile(c, 'receipt')).body.upload;
@@ -65,6 +99,7 @@ describe('customer orders', () => {
     expect(uploadAudio).toHaveBeenCalledWith(expect.any(Buffer), { folder: 'orders/voice' });
 
     const res = await c.post('/api/orders').send({
+      address: ADDRESS,
       draftId: newDraftId(),
       receipt: receipt.id,
       images: photos.map((photo) => photo.id),
@@ -108,11 +143,11 @@ describe('customer orders', () => {
     expect(tooLong.body).toMatchObject({ code: 'FILE_TOO_LARGE', message: 'الفويس طويل — أقصى مدة 4 دقايق' });
     expect(deleteMedia).toHaveBeenCalledWith([expect.objectContaining({ publicId: 'test/orders/voice/too-long' })]);
 
-    const tooMany = await c.post('/api/orders').send({ draftId: newDraftId(), receipt, details: SHEIN_LINK, images });
+    const tooMany = await c.post('/api/orders').send({ address: ADDRESS, draftId: newDraftId(), receipt, details: SHEIN_LINK, images });
     expect(tooMany.status).toBe(422);
     expect(tooMany.body.errors).toEqual([{ field: 'images', message: `أقصى عدد ${ORDER_LIMITS.maxRequestImages} صور في الطلب` }]);
 
-    const sent = await c.post('/api/orders').send({ draftId: newDraftId(), receipt, images: images.slice(1), voice: voice.body.upload.id });
+    const sent = await c.post('/api/orders').send({ address: ADDRESS, draftId: newDraftId(), receipt, images: images.slice(1), voice: voice.body.upload.id });
     expect(sent.status).toBe(201);
     expect(sent.body.order.request.images).toHaveLength(ORDER_LIMITS.maxRequestImages);
     expect(sent.body.order.request.voice.duration).toBe(ORDER_LIMITS.maxVoiceSeconds - 2);
@@ -130,20 +165,20 @@ describe('customer orders', () => {
     const receipt = (await uploadOrderFile(c, 'receipt')).body.upload.id;
 
     for (const details of ['عايز الفستان الأسود', 'https://evil.com/shein.com', 'javascript:alert(1)', undefined]) {
-      const res = await c.post('/api/orders').send({ draftId: newDraftId(), receipt, details });
+      const res = await c.post('/api/orders').send({ address: ADDRESS, draftId: newDraftId(), receipt, details });
       expect(res.status, details).toBe(422);
       expect(res.body.errors, details).toEqual([{ field: 'details', message: ORDER_NEEDS_PRODUCTS }]);
     }
     expect(await Order.countDocuments()).toBe(0);
 
     // the receipt was never taken: the same file goes with the corrected order
-    const fixed = await c.post('/api/orders').send({ draftId: newDraftId(), receipt, details: SHEIN_LINK });
+    const fixed = await c.post('/api/orders').send({ address: ADDRESS, draftId: newDraftId(), receipt, details: SHEIN_LINK });
     expect(fixed.status).toBe(201);
   });
 
   it('requires the receipt', async () => {
     const c = await signedInCustomer();
-    const res = await c.post('/api/orders').send({ draftId: newDraftId(), details: SHEIN_LINK });
+    const res = await c.post('/api/orders').send({ address: ADDRESS, draftId: newDraftId(), details: SHEIN_LINK });
     expect(res.status).toBe(422);
     expect(res.body.errors).toEqual([{ field: 'receipt', message: 'ارفع صورة وصل الدفع' }]);
   });
@@ -151,7 +186,7 @@ describe('customer orders', () => {
   it('the same order sent twice — a double tap, or again after the answer got lost — is made once', async () => {
     const c = await signedInCustomer();
     const receipt = (await uploadOrderFile(c, 'receipt')).body.upload.id;
-    const draft = { draftId: newDraftId(), receipt, details: SHEIN_LINK };
+    const draft = { address: ADDRESS, draftId: newDraftId(), receipt, details: SHEIN_LINK };
 
     const [first, second] = await Promise.all([c.post('/api/orders').send(draft), c.post('/api/orders').send(draft)]);
     expect([first.status, second.status].sort()).toEqual([200, 201]);
@@ -169,14 +204,15 @@ describe('customer orders', () => {
     const monaReceipt = (await uploadOrderFile(mona, 'receipt')).body.upload.id;
     const monaPhoto = (await uploadOrderFile(mona, 'image')).body.upload.id;
 
-    const stolen = await sara.post('/api/orders').send({ draftId: newDraftId(), receipt: monaReceipt, details: SHEIN_LINK });
+    const stolen = await sara.post('/api/orders').send({ address: ADDRESS, draftId: newDraftId(), receipt: monaReceipt, details: SHEIN_LINK });
     expect(stolen.status).toBe(422);
     expect(stolen.body).toMatchObject({ code: 'UPLOAD_MISSING', errors: [{ field: 'receipt' }] });
 
-    const mixedUp = await mona.post('/api/orders').send({ draftId: newDraftId(), receipt: monaPhoto, details: SHEIN_LINK });
+    const mixedUp = await mona.post('/api/orders').send({ address: ADDRESS, draftId: newDraftId(), receipt: monaPhoto, details: SHEIN_LINK });
     expect(mixedUp.body).toMatchObject({ code: 'UPLOAD_MISSING', errors: [{ field: 'receipt', message: expect.stringMatching(/ارفعها تاني/) }] });
 
     const gone = await mona.post('/api/orders').send({
+      address: ADDRESS,
       draftId: newDraftId(),
       receipt: monaReceipt,
       images: [monaPhoto, '0'.repeat(24)],
@@ -184,8 +220,8 @@ describe('customer orders', () => {
     });
     expect(gone.body.errors).toEqual([{ field: 'images.1', message: 'صورة من صورك مبقتش موجودة عندنا — ارفعها تاني' }]);
 
-    expect((await mona.post('/api/orders').send({ draftId: newDraftId(), receipt: monaReceipt, images: [monaPhoto] })).status).toBe(201);
-    const reused = await mona.post('/api/orders').send({ draftId: newDraftId(), receipt: monaReceipt, details: SHEIN_LINK });
+    expect((await mona.post('/api/orders').send({ address: ADDRESS, draftId: newDraftId(), receipt: monaReceipt, images: [monaPhoto] })).status).toBe(201);
+    const reused = await mona.post('/api/orders').send({ address: ADDRESS, draftId: newDraftId(), receipt: monaReceipt, details: SHEIN_LINK });
     expect(reused.body.code).toBe('UPLOAD_MISSING');
     expect(await Order.countDocuments()).toBe(1);
   });

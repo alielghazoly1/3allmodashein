@@ -8,6 +8,7 @@ import { logger } from '../config/logger.js';
 const DUPLICATE_MESSAGES = {
   phone: 'رقم الموبايل ده متسجل قبل كده',
   username: 'اسم المستخدم ده مستخدم بالفعل',
+  number: 'رقم الـ GSH ده متسجل قبل كده — افتحه من صفحة GSH وضيف عليه',
 };
 
 const MULTER_ERRORS = {

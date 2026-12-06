@@ -1,10 +1,37 @@
 import { Link } from 'react-router';
-import { ArrowLeft, UserRound } from 'lucide-react';
-import { BRAND, PERMISSIONS as P, formatPhone, toLocalPhone, whatsappLink } from '@3allmoda/shared';
-import { Avatar, Button, Card, CardBody, CardHeader, CopyButton, Ltr, WhatsAppIcon } from '@3allmoda/ui';
+import { ArrowLeft, Check, ClipboardCopy, MapPin, UserRound } from 'lucide-react';
+import { BRAND, PERMISSIONS as P, addressPlace, formatPhone, toLocalPhone, whatsappLink } from '@3allmoda/shared';
+import { Avatar, Button, Card, CardBody, CardHeader, CopyButton, Ltr, WhatsAppIcon, useClipboard } from '@3allmoda/ui';
 import { usePermissions } from '../../auth/useAuth';
+import { shippingText } from '../../shipping/shippingText';
 
-export function CustomerCard({ customer, orderCode }) {
+/** Where the order goes — each part copied on its own, or everything at once for the courier. */
+function ShippingAddress({ order }) {
+  const { copy, copied } = useClipboard();
+  const { address } = order;
+  if (!address) return <p className="mt-4 rounded-2xl bg-cream-100 px-3 py-2.5 text-sm text-ink-muted">الطلب ده اتبعت قبل ما نطلب عنوان الشحن.</p>;
+
+  return (
+    <div className="mt-4 rounded-2xl border border-line bg-cream-50/60 p-3">
+      <p className="mb-2 flex items-center gap-1.5 text-xs font-bold text-ink-muted">
+        <MapPin className="size-3.5" aria-hidden /> عنوان الشحن
+      </p>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="font-bold text-ink">{addressPlace(address)}</p>
+          <p className="text-sm leading-relaxed whitespace-pre-line text-ink-soft wrap-anywhere">{address.details}</p>
+        </div>
+        <CopyButton value={`${addressPlace(address)}\n${address.details}`} label="نسخ العنوان" />
+      </div>
+      <Button size="sm" variant="secondary" icon={copied ? Check : ClipboardCopy} onClick={() => copy(shippingText(order))} className="mt-3" fullWidth>
+        {copied ? 'اتنسخت بيانات الشحن' : 'نسخ بيانات الشحن كلها (الاسم، الرقم، العنوان)'}
+      </Button>
+    </div>
+  );
+}
+
+/** The customer of an order (with where it ships), or of a conversation (`customer` + the code of its order). */
+export function CustomerCard({ order, customer = order?.customer, orderCode = order?.code }) {
   const { can } = usePermissions();
   const about = orderCode ? ` بخصوص طلبك رقم ${orderCode}` : '';
   const message = `أهلاً ${customer.name.split(' ')[0]} 👋\nمعاك فريق ${BRAND.name}${about}.`;
@@ -26,13 +53,17 @@ export function CustomerCard({ customer, orderCode }) {
         <div className="flex items-center gap-3">
           <Avatar name={customer.name} className="size-12" />
           <div className="min-w-0 flex-1">
-            <p className="truncate font-bold">{customer.name}</p>
+            <p className="flex items-center gap-1 font-bold">
+              <span className="truncate">{customer.name}</span>
+              <CopyButton value={customer.name} label="نسخ الاسم" />
+            </p>
             <p className="text-sm text-ink-soft">
               <Ltr>{formatPhone(customer.phone)}</Ltr>
             </p>
           </div>
           <CopyButton value={toLocalPhone(customer.phone)} label="نسخ الرقم" />
         </div>
+        {order && <ShippingAddress order={order} />}
         <Button
           as="a"
           href={whatsappLink(customer.phone, message)}

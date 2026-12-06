@@ -1,5 +1,6 @@
-import { escapeRegex, normalizeEgyptianPhone, normalizeOrderCode, toLatinDigits } from '@3allmoda/shared';
+import { escapeRegex, normalizeEgyptianPhone, normalizeGshNumber, normalizeOrderCode, toLatinDigits } from '@3allmoda/shared';
 import { Customer } from '../models/Customer.js';
+import { Batch } from '../models/Batch.js';
 
 /**
  * Search customers by name or (part of) phone number.
@@ -15,10 +16,14 @@ export function customerSearchFilter(q) {
   return { $or: or };
 }
 
-/** Search orders by order code, customer name or customer phone. */
+/** Search orders by order code, a GSH number (→ its orders), customer name or customer phone. */
 export async function orderSearchFilter(q) {
   const code = normalizeOrderCode(q);
   if (code) return { code };
+
+  const gsh = normalizeGshNumber(q);
+  const batch = gsh ? await Batch.findOne({ number: gsh }).select('_id').lean() : null;
+  if (batch) return { batch: batch._id };
 
   const customers = await Customer.find(customerSearchFilter(q)).select('_id').limit(500).lean();
   return {

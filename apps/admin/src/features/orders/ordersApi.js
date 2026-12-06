@@ -10,11 +10,11 @@ const withActivity = (response) => ({ ...response.order, activity: response.acti
  * Every action returns the updated order: we write it straight into the cache
  * (no extra request) and refresh the lists, counters, stats and activity log.
  */
-const orderAction = (build, request) =>
+const orderAction = (build, request, extraTags = []) =>
   build.mutation({
     query: request,
     transformResponse: withActivity,
-    invalidatesTags: [LIST, 'Summary', 'Stats', 'Customer', 'Activity'],
+    invalidatesTags: [LIST, 'Summary', 'Stats', 'Customer', 'Activity', ...extraTags],
     async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
       const { data: order } = await queryFulfilled.catch(() => ({}));
       if (order) dispatch(ordersApi.util.upsertQueryData('getOrder', order.id, order));
@@ -28,7 +28,7 @@ export const ordersApi = api.injectEndpoints({
       query: (params) => ({ url: '/orders', params }),
       providesTags: (result) => [...(result?.items ?? []).map(({ id }) => ({ type: 'Order', id })), LIST],
     }),
-    /** Infinite scroll. arg: { limit, status, q, handledBy, handledSince } */
+    /** Infinite scroll. arg: { limit, status, q, handledBy, handledSince, batch } */
     getOrdersList: build.infiniteQuery({ ...cursorPages('/orders'), providesTags: listTags('Order') }),
     getOrdersSummary: build.query({
       query: () => '/orders/summary',
@@ -43,12 +43,27 @@ export const ordersApi = api.injectEndpoints({
     verifyPayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/verify-payment`, method: 'POST', body })),
     rejectPayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/reject`, method: 'POST', body })),
     updatePayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/payment`, method: 'PATCH', body })),
-    updateStatus: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/status`, method: 'POST', body })),
-    // a bag link → the products inside it (payment reviewer); DELETE = back to the customer's link
-    splitLink: orderAction(build, ({ id, index, products }) => ({ url: `/orders/${id}/links/${index}/split`, method: 'PUT', body: { products } })),
-    unsplitLink: orderAction(build, ({ id, index }) => ({ url: `/orders/${id}/links/${index}/split`, method: 'DELETE' })),
+    updateStatus: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/status`, method: 'POST', body }), ['Batch']),
+    // what to buy: links, photos and notes (team only) — the whole list, from the version the editor opened
+    updateProducts: orderAction(build, ({ id, rev, products }) => ({ url: `/orders/${id}/products`, method: 'PUT', body: { rev, products } })),
     // uploadId → live upload progress of the photos (useUploadProgress)
     sortOrder: orderAction(build, ({ id, formData, uploadId }) => ({ url: `/orders/${id}/sort`, method: 'POST', body: formData, uploadId })),
+    // the waybill photo (بوليصة الشحن): a new one replaces the old one
+    setWaybill: orderAction(build, ({ id, formData, uploadId }) => ({ url: `/orders/${id}/waybill`, method: 'PUT', body: formData, uploadId })),
+    removeWaybill: orderAction(build, (id) => ({ url: `/orders/${id}/waybill`, method: 'DELETE' })),
+
+    /** Many orders, one step → { moved, skipped: [{ id, code, status }] } */
+    bulkUpdateStatus: build.mutation({
+      query: (body) => ({ url: '/orders/bulk/status', method: 'POST', body }),
+      invalidatesTags: ['Order', 'Summary', 'Stats', 'Customer', 'Activity', 'Batch'],
+    }),
+
+    /** One photo of an order's products, uploaded the moment it is picked (saving the products names it). */
+    uploadStaffFile: build.mutation({
+      query: ({ formData, uploadId }) => ({ url: '/uploads', method: 'POST', body: formData, uploadId }),
+      transformResponse: (response) => response.upload,
+    }),
+    discardStaffFile: build.mutation({ query: (id) => ({ url: `/uploads/${id}`, method: 'DELETE' }) }),
   }),
 });
 
@@ -61,7 +76,11 @@ export const {
   useRejectPaymentMutation,
   useUpdatePaymentMutation,
   useUpdateStatusMutation,
+  useUpdateProductsMutation,
   useSortOrderMutation,
-  useSplitLinkMutation,
-  useUnsplitLinkMutation,
+  useSetWaybillMutation,
+  useRemoveWaybillMutation,
+  useBulkUpdateStatusMutation,
+  useUploadStaffFileMutation,
+  useDiscardStaffFileMutation,
 } = ordersApi;

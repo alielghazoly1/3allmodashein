@@ -6,7 +6,20 @@ import {
   activitiesOfGroup,
   describeSheinLink,
   settingsSchema,
-  splitLinkSchema,
+  orderProductsSchema,
+  PRODUCT_EMPTY,
+  addressSchema,
+  ADDRESS_MISSING,
+  EG_GOVERNORATES,
+  formatAddress,
+  batchDetailsSchema,
+  batchTrackingSchema,
+  bulkStatusSchema,
+  createBatchSchema,
+  normalizeGshNumber,
+  previousStatus,
+  trackingDue,
+  canEditProducts,
   ticketReplySchema,
   ORDER_FLOW,
   ORDER_LIMITS,
@@ -52,6 +65,8 @@ import {
   mediumLabel,
   trackingLink,
 } from '../src/index.js';
+
+const ADDRESS = { governorate: 'الغربية', area: 'مركز طنطا', details: 'شارع الجيش، عمارة 5، الدور التالت' };
 
 describe('Egyptian phone numbers', () => {
   it.each([
@@ -187,15 +202,18 @@ describe('validation schemas', () => {
   });
 
   it('orders from a page opened before the update: links arrive as JSON, are cleaned and de-duplicated', () => {
-    const parsed = legacyCreateOrderSchema.parse({ links: JSON.stringify(['ar.shein.com/a', 'https://ar.shein.com/a']), note: '<i>hi</i>' });
-    expect(parsed).toEqual({ links: ['https://ar.shein.com/a'], note: 'hi' });
-    expect(legacyCreateOrderSchema.safeParse({ links: '[]' }).success).toBe(false);
-    expect(legacyCreateOrderSchema.safeParse({ links: 'not json' }).success).toBe(false);
+    const address = JSON.stringify(ADDRESS);
+    const parsed = legacyCreateOrderSchema.parse({ links: JSON.stringify(['ar.shein.com/a', 'https://ar.shein.com/a']), note: '<i>hi</i>', address });
+    expect(parsed).toEqual({ links: ['https://ar.shein.com/a'], note: 'hi', address: ADDRESS });
+    expect(legacyCreateOrderSchema.safeParse({ links: '[]', address }).success).toBe(false);
+    expect(legacyCreateOrderSchema.safeParse({ links: 'not json', address }).success).toBe(false);
+    // a page from before the address: told to refresh (its draft stays on the device)
+    expect(legacyCreateOrderSchema.safeParse({ links: JSON.stringify(['ar.shein.com/a']) }).error.issues[0].message).toBe(ADDRESS_MISSING);
   });
 
   it('an order names its uploaded files, and says what to buy: a SHEIN link, a photo or a voice note', () => {
     const id = 'a'.repeat(24);
-    const base = { draftId: 'draft-12345678', receipt: id };
+    const base = { draftId: 'draft-12345678', receipt: id, address: ADDRESS };
     expect(createOrderSchema.parse({ ...base, details: ' https://onelink.shein.com/14/abc\n  الأسود مقاس M ' })).toEqual({
       ...base,
       details: 'https://onelink.shein.com/14/abc\nالأسود مقاس M',
@@ -207,7 +225,8 @@ describe('validation schemas', () => {
     const issues = (data) => createOrderSchema.safeParse(data).error?.issues.map((issue) => [issue.path.join('.'), issue.message]);
     expect(issues({ ...base, details: 'عايز الفستان الأسود' })).toEqual([['details', ORDER_NEEDS_PRODUCTS]]);
     expect(issues({ ...base, details: 'https://evil.com/phish' })).toEqual([['details', ORDER_NEEDS_PRODUCTS]]); // not a SHEIN link
-    expect(issues({ draftId: 'draft-12345678', details: 'https://ar.shein.com/a' })).toEqual([['receipt', 'ارفع صورة وصل الدفع']]);
+    expect(issues({ draftId: 'draft-12345678', address: ADDRESS, details: 'https://ar.shein.com/a' })).toEqual([['receipt', 'ارفع صورة وصل الدفع']]);
+    expect(issues({ draftId: 'draft-12345678', receipt: id, details: 'https://ar.shein.com/a' })).toEqual([['address', ADDRESS_MISSING]]);
     expect(issues({ ...base, images: Array(ORDER_LIMITS.maxRequestImages + 1).fill(id) })[0][0]).toBe('images');
     expect(issues({ ...base, receipt: 'x', details: 'https://ar.shein.com/a' })).toEqual([['receipt', 'ارفع صورة وصل الدفع']]);
     expect(createOrderSchema.safeParse({ ...base, details: 'https://ar.shein.com/a', links: '[]' }).success).toBe(false); // unknown field
@@ -268,24 +287,108 @@ describe('splitting a bag link into products', () => {
     expect(describeSheinLink('not a url')).toMatchObject({ kind: 'link', goodsId: null });
   });
 
-  it('validates the products: real SHEIN links, quantity, details, no duplicates', () => {
-    const ok = splitLinkSchema.parse({
+  it("validates the team's products: a SHEIN link, photos and/or a note each — never an empty one", () => {
+    const photo = 'b'.repeat(24);
+    const ok = orderProductsSchema.parse({
+      rev: 3,
       products: [
         { link: 'ar.shein.com/Dress-p-11111111.html', qty: '٢', note: '  مقاس M — أسود  ' },
-        { link: 'https://ar.shein.com/Bag-p-22222222.html' },
+        { link: '', images: [photo, photo] }, // only a photo (the same photo once)
+        { note: 'الشنطة اللي في الفويس' },
+        { link: 'https://ar.shein.com/Dress-p-11111111.html', note: 'نفس الفستان مقاس L' }, // one dress, two sizes
       ],
     });
     expect(ok.products).toEqual([
-      { link: 'https://ar.shein.com/Dress-p-11111111.html', qty: 2, note: 'مقاس M — أسود' },
-      { link: 'https://ar.shein.com/Bag-p-22222222.html', qty: 1, note: undefined },
+      { link: 'https://ar.shein.com/Dress-p-11111111.html', qty: 2, note: 'مقاس M — أسود', images: [] },
+      { link: undefined, qty: 1, note: undefined, images: [photo] },
+      { link: undefined, qty: 1, note: 'الشنطة اللي في الفويس', images: [] },
+      { link: 'https://ar.shein.com/Dress-p-11111111.html', qty: 1, note: 'نفس الفستان مقاس L', images: [] },
     ]);
 
-    const duplicate = splitLinkSchema.safeParse({ products: [{ link: 'https://ar.shein.com/A-p-11111111.html' }, { link: 'ar.shein.com/A-p-11111111.html' }] });
-    expect(duplicate.error.issues[0]).toMatchObject({ path: ['products', 1, 'link'], message: expect.stringMatching(/متكرر/) });
-    expect(splitLinkSchema.safeParse({ products: [{ link: 'https://evil.com/p-1.html' }] }).error.issues[0].path).toEqual(['products', 0, 'link']);
-    expect(splitLinkSchema.safeParse({ products: [{ link: 'https://ar.shein.com/A-p-11111111.html', qty: 0 }] }).success).toBe(false);
-    expect(splitLinkSchema.safeParse({ products: [] }).success).toBe(false);
-    expect(splitLinkSchema.safeParse({ products: [{ link: 'https://ar.shein.com/A-p-11111111.html', price: 5 }] }).success).toBe(false);
+    const issues = (products) => orderProductsSchema.safeParse({ rev: 0, products }).error?.issues.map((issue) => [issue.path.join('.'), issue.message]);
+    expect(issues([{ link: ' ', note: '' }])).toEqual([['products.0.link', PRODUCT_EMPTY]]);
+    expect(issues([{ link: 'https://evil.com/p-1.html' }])[0][0]).toBe('products.0.link');
+    expect(issues([{ note: 'x', qty: 0 }])[0][0]).toBe('products.0.qty');
+    expect(issues([{ images: Array.from({ length: ORDER_LIMITS.maxProductImages + 1 }, (_, i) => String(i).padStart(24, 'c')) }])[0][0]).toBe('products.0.images');
+    expect(issues([{ images: [photo] }, { images: [photo] }])).toEqual([['products.1.images.0', 'الصورة دي موجودة في منتج تاني']]);
+    expect(issues([{ note: 'x', price: 5 }])).toBeTruthy(); // unknown field
+    expect(orderProductsSchema.safeParse({ products: [] }).success).toBe(false); // the version is required
+    expect(orderProductsSchema.parse({ rev: 0, products: [] }).products).toEqual([]); // a list can be emptied
+
+    expect(canEditProducts(permissionsForRoles(['accountant']))).toBe(true);
+    expect(canEditProducts(permissionsForRoles(['purchasing']))).toBe(true);
+    expect(canEditProducts(permissionsForRoles(['warehouse']))).toBe(false);
+  });
+});
+
+describe('the shipping address', () => {
+  it('needs the governorate from the list, the markaz or city, and the rest in detail', () => {
+    expect(EG_GOVERNORATES).toHaveLength(27);
+    expect(addressSchema.parse({ governorate: 'الجيزة', area: ' 6 أكتوبر\n', details: ' الحي السابع،  عمارة 12\n\n\n الدور 3 ' })).toEqual({
+      governorate: 'الجيزة',
+      area: '6 أكتوبر',
+      details: 'الحي السابع، عمارة 12\n\nالدور 3',
+    });
+    const issues = (address) => addressSchema.safeParse(address).error?.issues.map((issue) => [issue.path.join('.'), issue.message]);
+    expect(issues(undefined)).toEqual([['', ADDRESS_MISSING]]);
+    expect(issues({ governorate: 'Cairo', area: '', details: '' })).toEqual([
+      ['governorate', 'اختار المحافظة'],
+      ['area', 'اكتب المركز أو المدينة'],
+      ['details', 'اكتب العنوان بالتفصيل'],
+    ]);
+    expect(issues({ governorate: 'القاهرة', area: 'م', details: 'شارع 9' })).toEqual([
+      ['area', 'اكتب اسم المركز أو المدينة كامل'],
+      ['details', 'اكتب العنوان بالتفصيل: الشارع ورقم العمارة والدور والشقة'],
+    ]);
+    expect(issues({ ...ADDRESS, city: 'x' })).toBeTruthy(); // unknown field
+    expect(formatAddress(ADDRESS)).toBe('الغربية — مركز طنطا\nشارع الجيش، عمارة 5، الدور التالت');
+    expect(formatAddress(null)).toBe('');
+  });
+});
+
+describe('GSH', () => {
+  const id = 'a'.repeat(24);
+
+  it('the GSH number is the SHEIN order number: letters and digits, written any way', () => {
+    expect(normalizeGshNumber(' gsh5y8k 20000abc ')).toBe('GSH5Y8K20000ABC');
+    expect(normalizeGshNumber('#GSH-١٢٣٤٥')).toBe('GSH-12345');
+    expect(normalizeGshNumber('GSH')).toBeNull();
+    expect(normalizeGshNumber('جي اس اتش 123')).toBeNull();
+    expect(normalizeGshNumber('GSH5Y8K<script>')).toBeNull();
+  });
+
+  it('a GSH is made of paid orders, with optional details — a field left empty is cleared', () => {
+    expect(createBatchSchema.parse({ number: 'gsh123456', orderIds: [id, id], pieces: '١٢', amountPaid: '1,500.5', shippingMethod: 'sea' })).toEqual({
+      number: 'GSH123456',
+      orderIds: [id],
+      pieces: 12,
+      amountPaid: 1500.5,
+      shippingMethod: 'sea',
+    });
+    expect(batchDetailsSchema.parse({ number: 'GSH123456', shippingMethod: '', note: '  ', pieces: '', amountRemaining: '' })).toEqual({ number: 'GSH123456' });
+    const fields = (data) => createBatchSchema.safeParse(data).error?.issues.map((issue) => issue.path.join('.'));
+    expect(fields({ number: '', orderIds: [] })).toEqual(['number', 'orderIds']);
+    expect(fields({ number: 'GSH123456', orderIds: [id], shippingMethod: 'air', pieces: 1.5, amountPaid: -1 })).toEqual(['shippingMethod', 'pieces', 'amountPaid']);
+    expect(fields({ number: 'GSH123456', orderIds: Array.from({ length: 201 }, (_, i) => String(i).padStart(24, '0')) })).toEqual(['orderIds']);
+    expect(batchTrackingSchema.parse({ number: ' ١٢٣ ABC\n9 ' })).toEqual({ number: '123 ABC 9' });
+    expect(batchTrackingSchema.safeParse({ number: ' ' }).error.issues.map((issue) => issue.message)).toEqual(['اكتب رقم التراك']);
+  });
+
+  it('flags a GSH still without a tracking number a few days after the SHEIN order', () => {
+    const now = Date.parse('2026-12-06T12:00:00Z');
+    const daysAgo = (days) => new Date(now - days * 86_400_000).toISOString();
+    expect(trackingDue({ stage: 'ordered', createdAt: daysAgo(2) }, now).due).toBe(false);
+    expect(trackingDue({ stage: 'ordered', createdAt: daysAgo(3) }, now).due).toBe(true);
+    expect(trackingDue({ stage: 'in_transit', createdAt: daysAgo(10) }, now).due).toBe(false);
+  });
+
+  it('many orders move one step together, only through the steps that need nothing else', () => {
+    expect(bulkStatusSchema.parse({ ids: [id, id], status: 'shipping' })).toEqual({ ids: [id], status: 'shipping' });
+    expect(bulkStatusSchema.safeParse({ ids: [id], status: 'ordered' }).success).toBe(false); // only through a GSH
+    expect(bulkStatusSchema.safeParse({ ids: [], status: 'shipping' }).success).toBe(false);
+    expect(previousStatus('shipping')).toBe('sorted');
+    expect(previousStatus('in_warehouse')).toBe('ordered');
+    expect(previousStatus('ordered')).toBe('payment_verified');
   });
 });
 
@@ -313,6 +416,11 @@ describe('order flow and roles', () => {
     expect(transitionPermission('pending', 'shipping')).toBeNull();
     expect(availableTransitions('pending', permissionsForRoles(['accountant']))).toEqual(['payment_verified', 'rejected']);
     expect(availableTransitions('pending', permissionsForRoles(['warehouse']))).toEqual([]);
+    // bought on SHEIN (in a GSH) by the GSH team, then received by the warehouse
+    expect(availableTransitions('payment_verified', permissionsForRoles(['purchasing']))).toEqual(['ordered']);
+    expect(availableTransitions('payment_verified', permissionsForRoles(['warehouse']))).toEqual([]);
+    expect(availableTransitions('ordered', permissionsForRoles(['warehouse']))).toEqual(['in_warehouse']);
+    expect(availableTransitions('ordered', permissionsForRoles(['tracking']))).toEqual([]);
     expect(availableTransitions('in_warehouse', permissionsForRoles(['warehouse']))).toEqual(['sorted']);
     expect(availableTransitions('sorted', permissionsForRoles(['shipping']))).toEqual(['shipping']);
     expect(availableTransitions('delivered', permissionsForRoles(['owner']))).toEqual([]);
@@ -467,8 +575,10 @@ describe('late orders and conversations', () => {
   it('flags an order that stayed in its stage longer than that stage allows', () => {
     expect(orderDelay({ status: 'pending', since: hoursAgo(23) }, now).late).toBe(false); // payment checked the same day
     expect(orderDelay({ status: 'pending', since: hoursAgo(25) }, now)).toMatchObject({ late: true, inStageMs: 25 * HOUR, limitMs: 24 * HOUR });
-    expect(orderDelay({ status: 'payment_verified', since: hoursAgo(20 * 24) }, now).late).toBe(false); // SHEIN takes up to 3 weeks
-    expect(orderDelay({ status: 'payment_verified', since: hoursAgo(22 * 24) }, now).late).toBe(true);
+    expect(orderDelay({ status: 'payment_verified', since: hoursAgo(2 * 24) }, now).late).toBe(false); // bought on SHEIN within 3 days
+    expect(orderDelay({ status: 'payment_verified', since: hoursAgo(4 * 24) }, now).late).toBe(true);
+    expect(orderDelay({ status: 'ordered', since: hoursAgo(20 * 24) }, now).late).toBe(false); // SHEIN + the forwarder: up to 3 weeks
+    expect(orderDelay({ status: 'ordered', since: hoursAgo(22 * 24) }, now).late).toBe(true);
     expect(orderDelay({ status: 'shipping', since: hoursAgo(8 * 24) }, now).late).toBe(true);
   });
 

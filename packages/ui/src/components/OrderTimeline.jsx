@@ -60,12 +60,33 @@ function StepDot({ state, status }) {
   );
 }
 
+/** The waybill (بوليصة الشحن) under the shipping step: proof the order is with the courier. */
+function WaybillThumb({ waybill, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="group mt-3 flex w-full max-w-xs items-center gap-3 rounded-2xl bg-sky-50/70 p-2 text-start ring-1 ring-sky-200/70 transition hover:bg-sky-50"
+      aria-label="عرض بوليصة الشحن"
+    >
+      <span className="size-14 shrink-0 overflow-hidden rounded-xl bg-white ring-1 ring-sky-200">
+        <RemoteImage src={waybill.thumbUrl} className="size-full" imgClassName="transition duration-300 group-hover:scale-105" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-bold text-sky-900">بوليصة الشحن</span>
+        <span className="block text-xs text-sky-800/80">اضغط عشان تكبّرها</span>
+      </span>
+    </button>
+  );
+}
+
 /**
  * Vertical order-tracking timeline, shared by the customer app and the dashboard.
  *   photos       — sorting photos, shown under the "sorted" step
+ *   waybill      — the waybill photo, shown under the "shipping" step
  *   showActors   — dashboard only: who performed each step
  */
-export function OrderTimeline({ status, timeline = [], photos = [], onPhotoClick, showActors = false, className }) {
+export function OrderTimeline({ status, timeline = [], photos = [], onPhotoClick, waybill = null, onWaybillClick, showActors = false, className }) {
   const steps = buildTimelineSteps(status, timeline);
   const currentMeta = STATUS_META[status];
 
@@ -75,6 +96,7 @@ export function OrderTimeline({ status, timeline = [], photos = [], onPhotoClick
         const meta = STATUS_META[step.status];
         const isLast = index === steps.length - 1;
         const stepPhotos = step.status === ORDER_STATUS.SORTED && step.state === 'done' ? photos : [];
+        const stepWaybill = step.status === ORDER_STATUS.SHIPPING && step.state === 'done' && waybill?.thumbUrl ? waybill : null;
 
         return (
           <li key={step.status} className="relative flex gap-4 pb-7 last:pb-0">
@@ -137,6 +159,8 @@ export function OrderTimeline({ status, timeline = [], photos = [], onPhotoClick
                   )}
                 </p>
               )}
+
+              {stepWaybill && <WaybillThumb waybill={stepWaybill} onClick={() => onWaybillClick?.()} />}
 
               {stepPhotos.length > 0 && (
                 <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-5">

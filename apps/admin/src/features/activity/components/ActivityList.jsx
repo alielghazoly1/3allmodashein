@@ -4,6 +4,7 @@ import { History } from 'lucide-react';
 import {
   ACTIVITY,
   ACTIVITY_META,
+  BATCH_FIELD_LABELS,
   ROLE_META,
   SETTINGS_LABELS,
   cairoDayKey,
@@ -40,13 +41,22 @@ function describe({ action, details }) {
   }
   if (action === A.LINK_UNSPLIT) lines.push(`اللينك رقم ${details.link} رجع زي ما العميل بعته`);
   if (action === A.ORDER_SORTED) lines.push(details.photos ? `رفع ${details.photos} صور للعميل` : 'من غير صور');
+  if (action === A.PRODUCTS_UPDATED) {
+    lines.push(details.products ? `${details.products} منتج (${details.pieces} قطعة)${details.photos ? ` · ${details.photos} صورة` : ''}` : 'اتمسحت كل المنتجات');
+  }
+  if (action === A.ORDER_UNBATCHED && details.gsh) lines.push(`رجع لـ «تم التحقق من الدفع» — كان في GSH ${details.gsh}`);
+  if (action === A.WAYBILL_ADDED && details.replaced) lines.push('بوليصة جديدة بدل القديمة');
+  if ([A.BATCH_CREATED, A.BATCH_ORDERS_ADDED].includes(action) && details.orders) lines.push(`${details.orders} طلب اتنقلوا لـ «اتطلب من شين»`);
+  if (action === A.BATCH_TRACKING && details.tracking) lines.push(`التراك: ${details.tracking}${details.edited ? ' — تعديل' : ''}`);
+  if (action === A.BATCH_ARRIVED) lines.push(`${details.orders ?? 0} طلب اتنقلوا لـ «وصل المخزن»`);
+  if (action === A.BATCH_DELETED) lines.push(`GSH ${details.gsh} — ${details.orders ?? 0} طلب رجعوا لـ «تم التحقق من الدفع»`);
   if (action === A.TICKET_REPLIED) {
     if (details.voice) lines.push('رد برسالة صوتية 🎤');
     if (details.photos) lines.push(`بعت ${details.photos} صور`);
   }
 
   if (details.changed?.length) {
-    const names = action === A.SETTINGS_UPDATED ? SETTINGS_LABELS : MEMBER_FIELDS;
+    const names = action === A.SETTINGS_UPDATED ? SETTINGS_LABELS : action === A.BATCH_UPDATED ? BATCH_FIELD_LABELS : MEMBER_FIELDS;
     lines.push(`اللي اتغير: ${details.changed.map((key) => names[key] ?? key).join('، ')}`);
   }
   if (details.roles?.length) lines.push(`الأدوار: ${details.roles.map((role) => ROLE_META[role]?.label ?? role).join('، ')}`);
@@ -89,6 +99,24 @@ function Targets({ entry, hide }) {
     );
   }
   if (entry.member?.name) parts.push(<span key="member" className="font-semibold text-ink">{entry.member.name}</span>);
+  if (!hide.includes('batch') && (entry.batch || entry.details?.gsh) && entry.action !== A.BATCH_DELETED) {
+    parts.push(
+      <span key="batch">
+        GSH{' '}
+        {entry.batch ? (
+          <Link to={`/gsh/${entry.batch.id}`} className={linkClass}>
+            <bdi dir="ltr" className="font-mono">
+              {entry.batch.number}
+            </bdi>
+          </Link>
+        ) : (
+          <bdi dir="ltr" className="font-mono font-semibold">
+            {entry.details.gsh}
+          </bdi>
+        )}
+      </span>,
+    );
+  }
   if (!parts.length) return null;
 
   return (

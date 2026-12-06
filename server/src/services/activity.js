@@ -10,19 +10,39 @@ const FINANCE_KEYS = ['receivedAmount', 'orderCost'];
  * the action already happened, so a logging problem is only written to the server log.
  *   await logActivity(req.admin, ACTIVITY.PAYMENT_VERIFIED, { order, details: { receivedAmount } })
  */
-export async function logActivity(admin, action, { order, customer, ticket, member, details } = {}) {
+const idOf = (value) => value?._id ?? value;
+
+const toRow = (admin, action, { order, customer, ticket, member, batch, details } = {}, at = new Date()) => ({
+  actor: admin._id,
+  action,
+  order: idOf(order),
+  customer: idOf(customer),
+  ticket: idOf(ticket),
+  member: idOf(member),
+  batch: idOf(batch),
+  details,
+  at,
+});
+
+export async function logActivity(admin, action, targets = {}) {
   try {
-    await Activity.create({
-      actor: admin._id,
-      action,
-      order: order?._id ?? order,
-      customer: customer?._id ?? customer,
-      ticket: ticket?._id ?? ticket,
-      member: member?._id ?? member,
-      details,
-    });
+    await Activity.create(toRow(admin, action, targets));
   } catch (err) {
     logger.error({ err, action }, 'Could not record activity');
+  }
+}
+
+/**
+ * The same action on many things at once (e.g. 30 orders moved together) — one row each, one write.
+ *   await logActivities(req.admin, ACTIVITY.ORDER_SHIPPED, orders.map((order) => ({ order, customer: order.customer })))
+ */
+export async function logActivities(admin, action, targetsList = []) {
+  if (!targetsList.length) return;
+  const at = new Date();
+  try {
+    await Activity.insertMany(targetsList.map((targets) => toRow(admin, action, targets, at)), { ordered: false });
+  } catch (err) {
+    logger.error({ err, action, count: targetsList.length }, 'Could not record activity');
   }
 }
 
@@ -32,6 +52,7 @@ export const ACTIVITY_POPULATE = [
   { path: 'customer', select: 'name phone' },
   { path: 'ticket', select: 'code' },
   { path: 'member', select: 'name username' },
+  { path: 'batch', select: 'number' },
 ];
 
 const ref = (doc, fields) => (doc ? { id: String(doc._id), ...Object.fromEntries(fields.map((f) => [f, doc[f] ?? null])) } : null);
@@ -45,6 +66,7 @@ export const toActivity = (row) => ({
   customer: ref(row.customer, ['name', 'phone']),
   ticket: ref(row.ticket, ['code']),
   member: ref(row.member, ['name', 'username']),
+  batch: ref(row.batch, ['number']),
   details: row.details ?? null,
 });
 

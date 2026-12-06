@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST } from '@3allmoda/shared';
+import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST } from '@3allmoda/shared';
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -14,6 +14,46 @@ const imageSchema = new mongoose.Schema(
     bytes: Number,
     uploadedAt: { type: Date, default: Date.now },
     uploadedBy: { type: ObjectId, ref: 'Admin' },
+  },
+  { _id: false },
+);
+
+/** A photo of a product prepared by the team — with its own id, so the editor can keep, move or drop it. */
+const productImageSchema = new mongoose.Schema({
+  publicId: { type: String, required: true },
+  version: Number,
+  format: String,
+  width: Number,
+  height: Number,
+  bytes: Number,
+  uploadedAt: { type: Date, default: Date.now },
+  uploadedBy: { type: ObjectId, ref: 'Admin' },
+});
+
+/**
+ * One product of the order, as the team prepares what to buy (team only — the customer never sees it): a SHEIN link,
+ * photos and/or a note (size, color…). Any of them can be left out (a product can be only a photo), never all three.
+ */
+const productSchema = new mongoose.Schema({
+  link: { type: String, maxlength: 2048 },
+  note: { type: String, maxlength: ORDER_LIMITS.maxProductNoteLength },
+  qty: { type: Number, min: 1, max: ORDER_LIMITS.maxProductQty, default: 1 },
+  images: {
+    type: [productImageSchema],
+    default: [],
+    validate: { validator: (images) => images.length <= ORDER_LIMITS.maxProductImages, message: 'Too many photos' },
+  },
+  /** Who added the product, and when. */
+  by: { type: ObjectId, ref: 'Admin' },
+  at: { type: Date, default: Date.now },
+});
+
+/** Where the order goes: written by the customer with the order (orders sent before it existed have none). */
+const addressSchema = new mongoose.Schema(
+  {
+    governorate: { type: String, enum: EG_GOVERNORATES, required: true },
+    area: { type: String, required: true, maxlength: ADDRESS_LIMITS.areaMax },
+    details: { type: String, required: true, maxlength: ADDRESS_LIMITS.detailsMax },
   },
   { _id: false },
 );
@@ -114,6 +154,8 @@ const orderSchema = new mongoose.Schema(
     request: { type: requestSchema, default: undefined },
     /** Notes of an order sent before the free text box (new orders write everything in request.text). */
     note: { type: String, maxlength: ORDER_LIMITS.maxNoteLength },
+    /** Where to ship it (governorate, markaz / city, the rest in detail) — required for every new order. */
+    address: { type: addressSchema, default: undefined },
     /** Made by the customer's page for this order: sending it again returns this order instead of a second one. */
     draftId: { type: String, maxlength: 64 },
     receipt: { type: imageSchema, required: true },
@@ -127,8 +169,31 @@ const orderSchema = new mongoose.Schema(
       verifiedBy: { type: ObjectId, ref: 'Admin' },
       rejectionReason: { type: String, maxlength: 300 },
     },
-    /** Bag links split into their products by the payment reviewer (one entry per split link). */
+    /**
+     * Bag links split into their products by the payment reviewer (one entry per split link) — before the product
+     * list existed. Shown as the order's products until the list is first saved (which replaces them).
+     */
     linkSplits: { type: [linkSplitSchema], default: [] },
+    /** What to buy, prepared by the team (team only). `productsRev` grows with every save (see saveProducts). */
+    products: {
+      type: [productSchema],
+      default: [],
+      validate: {
+        validator: (products) =>
+          products.length <= ORDER_LIMITS.maxProducts &&
+          products.reduce((sum, product) => sum + product.images.length, 0) <= ORDER_LIMITS.maxProductImagesTotal,
+        message: 'Too many products',
+      },
+    },
+    productsRev: { type: Number, default: 0 },
+    productsBy: { type: ObjectId, ref: 'Admin' },
+    productsAt: Date,
+    /** The GSH it was bought in (status «ordered» and after). */
+    batch: { type: ObjectId, ref: 'Batch' },
+    /** Handed to the courier: the waybill photo (بوليصة الشحن) — the customer sees it once the order ships. */
+    shipment: {
+      waybill: { type: imageSchema, default: undefined },
+    },
     /** Photos taken by the sorting team to reassure the customer. */
     photos: { type: [imageSchema], default: [] },
     timeline: { type: [timelineEntrySchema], default: [] },
@@ -144,6 +209,8 @@ orderSchema.index({ status: 1, createdAt: -1, _id: -1 });
 orderSchema.index({ createdAt: -1, _id: -1 });
 // "orders this team member worked on"
 orderSchema.index({ 'timeline.by': 1, createdAt: -1, _id: -1 });
+// the orders of a GSH
+orderSchema.index({ batch: 1, createdAt: -1, _id: -1 }, { partialFilterExpression: { batch: { $exists: true } } });
 orderSchema.index({ 'payment.verifiedAt': -1 });
 
 export const Order = mongoose.model('Order', orderSchema);

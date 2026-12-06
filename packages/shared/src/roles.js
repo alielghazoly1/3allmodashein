@@ -17,11 +17,17 @@ export const PERMISSIONS = Object.freeze({
   SUPPORT_MANAGE: 'support:manage',
   SETTINGS_MANAGE: 'settings:manage',
   ACTIVITY_READ: 'activity:read',
+  /** GSH (batches.js): see them / make them from paid orders and keep their details / add their tracking number. */
+  BATCHES_READ: 'batches:read',
+  BATCHES_MANAGE: 'batches:manage',
+  TRACKING_MANAGE: 'tracking:manage',
 });
 
 export const ROLES = Object.freeze({
   OWNER: 'owner',
   ACCOUNTANT: 'accountant',
+  PURCHASING: 'purchasing',
+  TRACKING: 'tracking',
   WAREHOUSE: 'warehouse',
   SHIPPING: 'shipping',
   SUPPORT: 'support',
@@ -40,14 +46,24 @@ export const ROLE_META = Object.freeze({
     description: 'مراجعة الوصولات، تأكيد أو رفض الدفع وتسجيل المبلغ الواصل',
     permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.FINANCE_READ, P.PAYMENTS_REVIEW],
   },
+  [ROLES.PURCHASING]: {
+    label: 'مسؤول الـ GSH',
+    description: 'طلب الأوردرات المدفوعة من شين وتجميعها في GSH، وتجهيز منتجات كل طلب',
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.BATCHES_READ, P.BATCHES_MANAGE],
+  },
+  [ROLES.TRACKING]: {
+    label: 'مسؤول التراك',
+    description: 'إضافة رقم التراك لكل GSH ومتابعتها لحد ما توصل المخزن',
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.BATCHES_READ, P.TRACKING_MANAGE],
+  },
   [ROLES.WAREHOUSE]: {
     label: 'مسؤول الفرز',
-    description: 'استلام الطلبات في المخزن، فرزها ورفع صور المنتجات',
-    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.WAREHOUSE_MANAGE],
+    description: 'استلام الطلبات والباجات في المخزن، فرزها ورفع صور المنتجات',
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.WAREHOUSE_MANAGE, P.BATCHES_READ],
   },
   [ROLES.SHIPPING]: {
     label: 'مسؤول الشحن',
-    description: 'تسليم الطلبات لشركة الشحن وتأكيد وصولها للعميل',
+    description: 'تسليم الطلبات لشركة الشحن مع بوليصة الشحن، وتأكيد وصولها للعميل',
     permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHIPPING_MANAGE],
   },
   [ROLES.SUPPORT]: {
@@ -67,3 +83,8 @@ export function permissionsForRoles(roles = []) {
 export function rolesHavePermission(roles, permission) {
   return roles.some((role) => ROLE_META[role]?.permissions.includes(permission));
 }
+
+/** Who prepares an order's product list (links, photos and notes — team only): the payment reviewer and the GSH buyer. */
+export const PRODUCTS_EDIT_PERMISSIONS = Object.freeze([P.PAYMENTS_REVIEW, P.BATCHES_MANAGE]);
+
+export const canEditProducts = (permissions = []) => PRODUCTS_EDIT_PERMISSIONS.some((permission) => permissions.includes(permission));

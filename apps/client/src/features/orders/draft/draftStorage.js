@@ -1,4 +1,4 @@
-import { ORDER_LIMITS, ORDER_UPLOADS } from '@3allmoda/shared';
+import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_LIMITS, ORDER_UPLOADS } from '@3allmoda/shared';
 
 /**
  * The draft of an order, saved on this device for its account: what was written and the files already uploaded
@@ -26,6 +26,17 @@ const keepItem = (item) =>
     ? { key: item.key, purpose: item.purpose, name: item.name, size: item.size, duration: item.duration, waveform: item.waveform, upload: item.upload, status: 'uploaded' }
     : null;
 
+const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
+
+/** An address saved earlier, if it still looks right (a governorate from the list, short texts). */
+const savedAddress = (address) => ({
+  governorate: EG_GOVERNORATES.includes(address?.governorate) ? address.governorate : '',
+  area: text(address?.area, ADDRESS_LIMITS.areaMax * 2),
+  details: text(address?.details, ADDRESS_LIMITS.detailsMax * 2),
+});
+
+const hasAddress = (address) => Object.values(address ?? {}).some((value) => typeof value === 'string' && value.trim());
+
 /** Saves the draft in the store (or forgets it when there is nothing left in it). */
 export function saveDraft(draft) {
   const store = storage();
@@ -34,17 +45,20 @@ export function saveDraft(draft) {
   const images = draft.images.map(keepItem).filter(Boolean);
   const voice = keepItem(draft.voice);
   try {
-    if (!draft.details.trim() && !receipt && !images.length && !voice) {
+    if (!draft.details.trim() && !receipt && !images.length && !voice && !hasAddress(draft.address)) {
       store.removeItem(keyOf(draft.owner));
       return;
     }
-    store.setItem(keyOf(draft.owner), JSON.stringify({ v: VERSION, savedAt: Date.now(), draftId: draft.draftId, details: draft.details, receipt, images, voice }));
+    store.setItem(
+      keyOf(draft.owner),
+      JSON.stringify({ v: VERSION, savedAt: Date.now(), draftId: draft.draftId, details: draft.details, receipt, images, voice, address: draft.address }),
+    );
   } catch {
     // storage full or blocked — the draft still lives in this tab
   }
 }
 
-/** The draft saved for this account, if it is recent enough → { draftId, details, receipt, images, voice } | undefined */
+/** The draft saved for this account, if it is recent enough → { draftId, details, receipt, images, voice, address? } | undefined */
 export function loadDraft(owner) {
   const store = storage();
   if (!store || !owner) return undefined;
@@ -64,6 +78,7 @@ export function loadDraft(owner) {
         .filter(Boolean)
         .slice(0, ORDER_LIMITS.maxRequestImages),
       voice: savedItem(saved.voice, 'voice'),
+      ...(hasAddress(saved.address) && { address: savedAddress(saved.address) }),
     };
   } catch {
     return undefined;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { Camera, History, MessagesSquare, NotebookPen, Route, SearchX } from 'lucide-react';
-import { PERMISSIONS as P, formatDateTime, formatRelative } from '@3allmoda/shared';
+import { Camera, History, MessagesSquare, NotebookPen, Route, SearchX, Truck } from 'lucide-react';
+import { ORDER_STATUS as S, PERMISSIONS as P, formatDateTime, formatRelative } from '@3allmoda/shared';
 import {
   Button,
   Card,
@@ -27,6 +27,9 @@ import { CustomerCard } from '../components/CustomerCard';
 import { PaymentCard } from '../components/PaymentCard';
 import { LinksCard } from '../components/LinksCard';
 import { RequestCard } from '../components/RequestCard';
+import { ProductsCard } from '../products/ProductsCard';
+import { WaybillSlot } from '../../shipping/components/WaybillSlot';
+import { GshChip } from '../../batches/components/BatchBadges';
 import { useGetTicketsQuery } from '../../support/supportApi';
 import { TicketsList } from '../../support/components/TicketsList';
 
@@ -45,6 +48,20 @@ function OrderTickets({ orderId }) {
 }
 
 const LIVE = { pollingInterval: 30_000, skipPollingIfUnfocused: true };
+
+/** The waybill (بوليصة الشحن), once the order is sorted: the shipping team adds it, the customer sees it once it ships. */
+function ShipmentCard({ order, onView }) {
+  const { can } = usePermissions();
+  if (![S.SORTED, S.SHIPPING, S.DELIVERED].includes(order.status)) return null;
+  return (
+    <Card>
+      <CardHeader icon={Truck} title="الشحن" description="صورة البوليصة — العميل بيشوفها أول ما الطلب يتسلم لشركة الشحن." />
+      <CardBody className="pt-4">
+        <WaybillSlot order={order} canEdit={can(P.SHIPPING_MANAGE)} onView={onView} />
+      </CardBody>
+    </Card>
+  );
+}
 
 export default function OrderDetailsPage() {
   const { id } = useParams();
@@ -97,6 +114,7 @@ export default function OrderDetailsPage() {
               طلب <Ltr className="tracking-wide">{order.code}</Ltr>
             </span>
             <StatusBadge status={order.status} />
+            {order.batch && <GshChip batch={order.batch} className="px-2.5 py-1 text-xs" />}
           </span>
         }
         description={`اتطلب ${formatDateTime(order.createdAt)} · آخر تحديث ${formatRelative(order.updatedAt)}`}
@@ -113,6 +131,8 @@ export default function OrderDetailsPage() {
                 timeline={order.timeline}
                 photos={order.photos}
                 onPhotoClick={(index) => viewImages(order.photos, index)}
+                waybill={order.waybill}
+                onWaybillClick={() => order.waybill && viewImages([order.waybill])}
                 showActors
               />
             </CardBody>
@@ -120,8 +140,10 @@ export default function OrderDetailsPage() {
 
           {order.request && <RequestCard order={order} onViewImages={viewImages} />}
 
+          <ProductsCard order={order} onViewImages={viewImages} />
+
           {/* orders sent with photos or a voice note only have no links */}
-          {(order.links.length > 0 || !order.request) && <LinksCard order={order} />}
+          {order.links.length > 0 && <LinksCard order={order} />}
 
           {order.photos.length > 0 && (
             <Card>
@@ -161,7 +183,8 @@ export default function OrderDetailsPage() {
 
         <div className="order-1 space-y-5 lg:sticky lg:top-6 lg:order-2">
           <OrderActions order={order} onViewReceipt={() => order.receipt && viewImages([order.receipt])} />
-          <CustomerCard customer={order.customer} orderCode={order.code} />
+          <ShipmentCard order={order} onView={(image) => viewImages([image])} />
+          <CustomerCard order={order} />
           {can(P.SUPPORT_MANAGE) && <OrderTickets orderId={order.id} />}
           {can(P.FINANCE_READ) && <PaymentCard order={order} onViewImages={viewImages} />}
         </div>

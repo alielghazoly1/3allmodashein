@@ -1,11 +1,12 @@
 import { Suspense, useMemo } from 'react';
 import { NavLink, Outlet } from 'react-router';
-import { Headset, History, LayoutDashboard, LogOut, Menu, Package, Settings2, UserCog, UserRound, Users, X } from 'lucide-react';
-import { ORDER_STATUS_LIST, PERMISSIONS as P, ROLE_META, availableTransitions } from '@3allmoda/shared';
+import { Boxes, Headset, History, LayoutDashboard, LogOut, Menu, Package, Radar, Settings2, Truck, UserCog, UserRound, Users, X } from 'lucide-react';
+import { BATCH_STAGE, ORDER_STATUS, ORDER_STATUS_LIST, PERMISSIONS as P, ROLE_META, availableTransitions } from '@3allmoda/shared';
 import { Avatar, BrandName, LogoMark, PageLoader, cn, useDisclosure } from '@3allmoda/ui';
 import { useAuth, useLogout, usePermissions } from '../../features/auth/useAuth';
 import { useGetOrdersSummaryQuery } from '../../features/orders/ordersApi';
 import { useGetTicketsSummaryQuery } from '../../features/support/supportApi';
+import { useGetBatchesSummaryQuery } from '../../features/batches/batchesApi';
 import { GlobalSearch } from '../../features/search/GlobalSearch';
 import { SystemBanner } from '../../features/system/SystemBanner';
 import { LOGO_URL } from '../../config';
@@ -13,6 +14,9 @@ import { LOGO_URL } from '../../config';
 const NAV = [
   { to: '/', label: 'الرئيسية', icon: LayoutDashboard, end: true },
   { to: '/orders', label: 'الطلبات', icon: Package, permission: P.ORDERS_READ, badge: 'orders' },
+  { to: '/gsh', label: 'GSH', icon: Boxes, permission: P.BATCHES_READ },
+  { to: '/tracking', label: 'التراك', icon: Radar, permission: P.BATCHES_READ, badge: 'tracking' },
+  { to: '/shipping', label: 'الشحن', icon: Truck, permission: P.SHIPPING_MANAGE, badge: 'shipping' },
   { to: '/support', label: 'الدعم', icon: Headset, permission: P.SUPPORT_MANAGE, badge: 'support' },
   { to: '/customers', label: 'العملاء', icon: Users, permission: P.CUSTOMERS_READ },
   { to: '/team', label: 'الفريق والصلاحيات', icon: UserCog, permission: P.ADMINS_MANAGE },
@@ -23,21 +27,34 @@ const NAV = [
 
 const LIVE = { pollingInterval: 60_000, skipPollingIfUnfocused: true };
 
-/** Badges: orders waiting for an action this admin can take + conversations waiting for a reply. */
+const BADGE_TITLES = {
+  orders: 'طلبات مستنية إجراء منك',
+  support: 'رسايل مستنية رد',
+  tracking: 'GSH مستنية رقم تراك',
+  shipping: 'طلبات اتفرزت وجاهزة للشحن',
+};
+
+/**
+ * Badges: orders waiting for an action this admin can take, conversations waiting for a reply, GSH waiting for their
+ * tracking number, orders ready for the courier. Orders that have their own desk (the shipping page) are counted there.
+ */
 function useBadges() {
   const { permissions, can } = usePermissions();
-  const { data: orders } = useGetOrdersSummaryQuery(undefined, LIVE);
+  const canShip = can(P.SHIPPING_MANAGE);
+  const { data: orders } = useGetOrdersSummaryQuery(undefined, { ...LIVE, skip: !can(P.ORDERS_READ) });
   const { data: tickets } = useGetTicketsSummaryQuery(undefined, { ...LIVE, skip: !can(P.SUPPORT_MANAGE) });
+  const { data: batches } = useGetBatchesSummaryQuery(undefined, { ...LIVE, skip: !can(P.TRACKING_MANAGE) });
 
   return useMemo(
     () => ({
-      orders: ORDER_STATUS_LIST.filter((status) => availableTransitions(status, permissions).length > 0).reduce(
-        (sum, status) => sum + (orders?.counts[status] ?? 0),
-        0,
-      ),
+      orders: ORDER_STATUS_LIST.filter((status) => availableTransitions(status, permissions).length > 0)
+        .filter((status) => !(canShip && status === ORDER_STATUS.SORTED))
+        .reduce((sum, status) => sum + (orders?.counts[status] ?? 0), 0),
       support: tickets?.counts.open ?? 0,
+      tracking: batches?.counts[BATCH_STAGE.ORDERED] ?? 0,
+      shipping: canShip ? (orders?.counts[ORDER_STATUS.SORTED] ?? 0) : 0,
     }),
-    [orders, tickets, permissions],
+    [orders, tickets, batches, permissions, canShip],
   );
 }
 
@@ -99,7 +116,7 @@ function Sidebar({ open, onClose }) {
                   {badge && badges[badge] > 0 && (
                     <span
                       className="min-w-6 rounded-full bg-blush-500 px-1.5 py-0.5 text-center text-xs font-bold text-white tabular-nums"
-                      title={badge === 'orders' ? 'طلبات مستنية إجراء منك' : 'رسايل مستنية رد'}
+                      title={BADGE_TITLES[badge]}
                     >
                       {badges[badge]}
                     </span>

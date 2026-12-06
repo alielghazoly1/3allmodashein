@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adminClient, client, createOrder, registerCustomer } from './helpers.js';
+import { adminClient, client, createOrder, orderInGsh, registerCustomer } from './helpers.js';
 import { Activity } from '../src/models/Activity.js';
 
 /** One customer with `count` orders, created one after the other (newest last). */
@@ -94,14 +94,17 @@ describe('who worked on each order', () => {
     const owner = await adminClient(['owner'], 'boss', 'Yasmine Owner');
     const accountant = await adminClient(['accountant'], 'mariam', 'Mariam Accountant');
     const sorter = await adminClient(['warehouse'], 'omar', 'Omar Sorter');
+    const buyer = await adminClient(['purchasing'], 'abdelrahman', 'Abdelrahman Buyer');
 
     await accountant.post(`/api/admin/orders/${orders[0].id}/verify-payment`).send({ receivedAmount: 900 });
+    await orderInGsh(buyer, [orders[0].id]);
     await sorter.post(`/api/admin/orders/${orders[0].id}/status`).send({ status: 'in_warehouse' });
 
     const rows = (await owner.get('/api/admin/orders')).body.items;
     const worked = rows.find((row) => row.id === orders[0].id);
     expect(worked.steps.map((step) => [step.status, step.by.name])).toEqual([
       ['payment_verified', 'Mariam Accountant'],
+      ['ordered', 'Abdelrahman Buyer'],
       ['in_warehouse', 'Omar Sorter'],
     ]);
     expect(rows.find((row) => row.id === orders[1].id).steps).toEqual([]); // nobody touched it yet

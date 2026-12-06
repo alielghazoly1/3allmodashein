@@ -36,3 +36,12 @@ export const requirePermission =
     if (!permissions.every((permission) => granted.includes(permission))) throw ApiError.forbidden();
     next();
   };
+
+/** Use after requireAdmin: the admin must hold at least one of the listed permissions. */
+export const requireAnyPermission =
+  (...permissions) =>
+  (req, _res, next) => {
+    const granted = req.admin?.permissions ?? [];
+    if (!permissions.some((permission) => granted.includes(permission))) throw ApiError.forbidden();
+    next();
+  };

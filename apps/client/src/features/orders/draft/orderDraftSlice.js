@@ -7,17 +7,20 @@ import { createSlice, nanoid } from '@reduxjs/toolkit';
  *   owner    — the account it belongs to (another account on the same device never sees it)
  *   draftId  — made once per order: sending it twice returns the same order (see createOrderSchema)
  *   details  — what the customer writes: the bag / product links and, under them, what they want
+ *   address  — where to ship it: { governorate, area, details } (the next order starts with the same one)
  *   receipt / images[] / voice — files, each one:
  *     { key, purpose, name, size, status: 'uploading' | 'uploaded' | 'failed', error, retryable, upload, duration, waveform }
  *     upload = what the API returned once stored ({ id, url, thumbUrl, … }); the file itself lives in draftFiles.js
- *   errors   — what stops it from being sent, shown where it applies: { receipt, details, files }
+ *   errors   — what stops it from being sent, shown where it applies: { receipt, details, files, address: { field: message } }
  *   sending  — 'idle' | 'waiting' (for the last uploads) | 'sending'
  *   sendError — why the last attempt failed (an API error, for <ErrorAlert>)
  */
 
 export const newDraftId = () => `d-${nanoid(21)}`;
 
-const emptyDraft = () => ({ draftId: newDraftId(), details: '', receipt: null, images: [], voice: null });
+export const emptyAddress = () => ({ governorate: '', area: '', details: '' });
+
+const emptyDraft = () => ({ draftId: newDraftId(), details: '', receipt: null, images: [], voice: null, address: emptyAddress() });
 
 const initialState = { owner: null, ...emptyDraft(), errors: {}, sending: 'idle', sendError: null };
 
@@ -28,18 +31,33 @@ export const findItem = (draft, key) => draftItems(draft).find((item) => item.ke
 
 const fresh = (owner, saved) => ({ ...initialState, owner, ...emptyDraft(), ...saved });
 
+/** A saved address the customer used before (their account), when the draft has none of its own. */
+const withAddress = (draft, fallback) =>
+  fallback && !Object.values(draft.address).some(Boolean)
+    ? { ...draft, address: { governorate: fallback.governorate ?? '', area: fallback.area ?? '', details: fallback.details ?? '' } }
+    : draft;
+
 const hasFailedFiles = (state) => [...state.images, state.voice].some((item) => item?.status === 'failed');
 
 const orderDraftSlice = createSlice({
   name: 'orderDraft',
   initialState,
   reducers: {
-    /** The page opened for this account: its saved draft (or a new one). */
-    draftOpened: (_state, { payload: { owner, saved } }) => fresh(owner, saved),
+    /** The page opened for this account: its saved draft (or a new one) — with the address of their last order. */
+    draftOpened: (_state, { payload: { owner, saved, address } }) => withAddress(fresh(owner, saved), address),
 
     detailsChanged(state, { payload }) {
       state.details = payload;
       delete state.errors.details;
+      state.sendError = null;
+    },
+
+    addressChanged(state, { payload: { field, value } }) {
+      state.address[field] = value;
+      if (state.errors.address) {
+        delete state.errors.address[field];
+        if (!Object.keys(state.errors.address).length) delete state.errors.address;
+      }
       state.sendError = null;
     },
 
@@ -85,8 +103,8 @@ const orderDraftSlice = createSlice({
       state.sendError = error;
     },
 
-    /** Sent: the next order starts empty (with its own draftId). */
-    draftSent: (state) => fresh(state.owner),
+    /** Sent: the next order starts empty (with its own draftId) — shipped to the same address unless changed. */
+    draftSent: (state) => fresh(state.owner, { address: { ...state.address } }),
 
     /** Signed out, or the session ended: nothing of this account stays on screen. */
     draftClosed: () => fresh(null),

@@ -50,12 +50,22 @@ async function registerCustomer(browser, { name, phone, errors }) {
   return page;
 }
 
-/** Step 1 the receipt (it uploads at once), step 2 the shared text with its links — then send. */
+const ADDRESS = { governorate: 'الغربية', area: 'مركز طنطا', details: 'شارع الجيش، عمارة 5، الدور التالت، شقة 12' };
+
+/** Step 3: where to ship it (the governorate from the list, the markaz, the rest in detail). */
+async function fillAddress(page, address = ADDRESS) {
+  await page.locator('#address-governorate').selectOption(address.governorate);
+  await page.locator('#address-area').fill(address.area);
+  await page.locator('#address-details').fill(address.details);
+}
+
+/** Step 1 the receipt (it uploads at once), step 2 the shared text with its links, step 3 the address — then send. */
 async function submitOrder(page) {
   await page.goto(`${CLIENT}/orders/new`);
   await page.locator('input[name=receipt]').setInputFiles(fixture('receipt.png'));
   await page.locator('#order-details').fill(SHEIN_SHARE);
   await expect(page.getByText('لقينا لينكين من SHEIN')).toBeVisible();
+  await fillAddress(page);
   await page.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
 }
 
@@ -250,24 +260,65 @@ test('a customer confirms an order and follows it until delivery', async ({ brow
   await accountant.locator('form#verify-payment-form').evaluate((form) => form.requestSubmit());
   await expect(accountant.getByText('تم التحقق من الدفع').first()).toBeVisible();
 
-  // Sorting team: arrived → sorted with photos; never sees money
+  // GSH team: picks the paid order on the orders page and buys it on SHEIN as one GSH
+  const buyer = await adminLogin(browser, 'purchaser', errors);
+  await buyer.getByRole('link', { name: 'GSH', exact: true }).click();
+  await buyer.getByRole('link', { name: 'GSH جديدة' }).click();
+  await expect(buyer.getByRole('tab', { name: /تم التحقق من الدفع/ })).toHaveAttribute('aria-selected', 'true');
+  await buyer.getByRole('checkbox', { name: `تحديد طلب ${code}` }).check();
+  await buyer.getByRole('button', { name: /عمل GSH \(1\)/ }).click();
+  await buyer.fill('#gshNumber', 'gsh5y8k 20000abc');
+  await buyer.getByRole('radio', { name: 'بحري' }).click();
+  await buyer.fill('#gshPieces', '3');
+  await buyer.fill('#gshPaid', '1500');
+  await buyer.fill('#gshRemaining', '500');
+  await buyer.fill('#gshNote', 'باج الأسبوع ده');
+  await buyer.getByRole('dialog').getByRole('button', { name: /عمل GSH بـ 1 طلب/ }).click();
+  await expect(buyer.getByRole('heading', { name: /GSH5Y8K20000ABC/ })).toBeVisible();
+  await expect(buyer.getByText('اتطلب من شين').first()).toBeVisible();
+  await expect(buyer.getByRole('link', { name: code }).first()).toBeVisible(); // in the GSH's orders (and its log)
+  await expect(buyer.getByText('بواسطة Abdelrahman Purchasing').first()).toBeVisible();
+
+  // Tracking: the GSH waits on the tracking page until its tracking number is added
+  const tracker = await adminLogin(browser, 'tracker', errors);
+  await tracker.getByRole('link', { name: /^التراك/ }).click(); // the menu (its badge counts the GSH waiting)
+  await tracker.getByRole('listitem').filter({ hasText: 'GSH5Y8K20000ABC' }).getByRole('button', { name: 'إضافة تراك' }).click();
+  await tracker.fill('#trackingNumber', 'EG 778899');
+  await tracker.getByRole('dialog').getByRole('button', { name: 'حفظ التراك' }).click();
+  await expect(tracker.getByText('كل الـ GSH ليها تراك 👌')).toBeVisible();
+  await expect(tracker.getByText('المدفوع')).toHaveCount(0); // the money of a GSH isn't theirs
+
+  // Sorting team: the bag arrives (all its orders at once) → sorted with photos; never sees money
   const sorter = await adminLogin(browser, 'sorter', errors);
+  await sorter.goto(`${ADMIN}/gsh`);
+  await sorter.getByRole('link', { name: 'GSH GSH5Y8K20000ABC' }).click();
+  await expect(sorter.getByText('EG 778899').first()).toBeVisible();
+  await sorter.getByRole('button', { name: 'الباج وصلت' }).click();
+  await sorter.getByRole('dialog').getByRole('button', { name: 'تأكيد الوصول' }).click();
+  await expect(sorter.getByText(/وصلت .* — استلمها Omar Sorter/)).toBeVisible();
   await openOrderFromSearch(sorter, code);
   await expect(sorter.getByText('المبلغ الواصل')).toHaveCount(0);
-  await sorter.getByRole('button', { name: 'تأكيد الوصول للمخزن' }).click();
-  await sorter.getByRole('dialog').getByRole('button', { name: 'وصل المخزن' }).click();
   await sorter.getByRole('button', { name: 'تم الفرز ورفع الصور' }).click();
   await sorter.getByRole('dialog').locator('input[type=file]').setInputFiles([fixture('product-1.png'), fixture('product-2.png')]);
   await sorter.fill('#sortNote', 'كل القطع وصلت سليمة ✨');
   await sorter.getByRole('dialog').getByRole('button', { name: /تأكيد الفرز ورفع 2 صور/ }).click();
   await expect(sorter.getByRole('heading', { name: 'صور الفرز' })).toBeVisible();
 
-  // Shipping: to the courier → delivered
+  // Shipping desk: name, phone and address to copy, the waybill photo, then shipped
   const shipper = await adminLogin(browser, 'shipper', errors);
+  await shipper.getByRole('link', { name: /^الشحن/ }).click(); // the menu (its badge counts the orders ready)
+  const row = shipper.getByRole('listitem').filter({ hasText: code });
+  await expect(row.getByText('الغربية — مركز طنطا')).toBeVisible();
+  await expect(row.getByText(ADDRESS.details)).toBeVisible();
+  await expect(row.getByText('منى أحمد')).toBeVisible();
+  await row.locator('input[type=file]').setInputFiles(fixture('product-1.png'));
+  await expect(row.getByText('بوليصة الشحن ✓')).toBeVisible();
+  await row.getByRole('checkbox', { name: `تحديد طلب ${code}` }).check();
+  await shipper.getByRole('button', { name: /تم الشحن \(1\)/ }).click();
+  await shipper.fill('#bulkNote', 'مع شركة بوسطة — بوليصة 99812');
+  await shipper.getByRole('dialog').getByRole('button', { name: /تم الشحن \(1\)/ }).click();
+  await expect(shipper.getByText('مفيش طلبات مستنية الشحن دلوقتي 👌')).toBeVisible();
   await openOrderFromSearch(shipper, code);
-  await shipper.getByRole('button', { name: 'تسليم لشركة الشحن' }).click();
-  await shipper.fill('#statusNote', 'مع شركة بوسطة — بوليصة 99812');
-  await shipper.getByRole('dialog').getByRole('button', { name: 'تم التسليم للشحن' }).click();
   await shipper.getByRole('button', { name: 'تأكيد التوصيل' }).click();
   await shipper.getByRole('dialog').getByRole('button', { name: 'تم التوصيل' }).click();
   await expect(shipper.getByText('الطلب وصل للعميل — مفيش خطوات تانية.')).toBeVisible();
@@ -278,6 +329,13 @@ test('a customer confirms an order and follows it until delivery', async ({ brow
   await expect(customer.getByText('كل القطع وصلت سليمة ✨')).toBeVisible();
   await expect(customer.getByText('مع شركة بوسطة — بوليصة 99812')).toBeVisible();
   await expect(customer.getByRole('button', { name: 'عرض الصورة 1' }).first()).toBeVisible();
+  await expect(customer.getByRole('heading', { name: 'الطلب من SHEIN' })).toBeVisible(); // the new step of the journey
+  await expect(customer.getByRole('heading', { name: 'بوليصة الشحن' })).toBeVisible();
+  await customer.getByRole('button', { name: 'عرض صورة البوليصة' }).click();
+  await expect(customer.getByRole('dialog')).toBeVisible();
+  await customer.keyboard.press('Escape');
+  await expect(customer.getByText('الغربية — مركز طنطا')).toBeVisible();
+  expect(await customer.content()).not.toContain('GSH5Y8K20000ABC'); // the GSH stays with the team
 
   // The orders list counts it as delivered
   await customer.goto(`${CLIENT}/orders`);
@@ -287,7 +345,7 @@ test('a customer confirms an order and follows it until delivery', async ({ brow
   expect(errors).toEqual([]);
 });
 
-test('the payment reviewer splits a bag link into its products — the customer never sees it', async ({ browser }) => {
+test('the team prepares the order products — a link, photos and a note each — and the customer never sees them', async ({ browser }) => {
   const errors = [];
   const customer = await registerCustomer(browser, { name: 'رنا مصطفى', phone: '01077777777', errors });
   await submitOrder(customer); // a product link + a shared bag (onelink)
@@ -296,63 +354,58 @@ test('the payment reviewer splits a bag link into its products — the customer 
 
   const accountant = await adminLogin(browser, 'accountant', errors);
   await openOrderFromSearch(accountant, code);
-  await expect(accountant.getByRole('link', { name: /ممكن يكون باج/ })).toBeVisible(); // reminder in "next step"
+  await expect(accountant.getByRole('link', { name: /جهّز منتجات الطلب/ })).toBeVisible(); // reminder in "next step"
 
-  const links = accountant.locator('#order-links');
-  await links.getByRole('listitem').filter({ hasText: 'onelink.shein.com' }).getByRole('button', { name: 'تقسيم لمنتجات' }).click();
+  // start from the customer's two links
+  const card = accountant.locator('#order-products');
+  await card.getByRole('button', { name: /ابدأ من لينكات العميل \(2\)/ }).click();
   const dialog = accountant.getByRole('dialog');
-  await expect(dialog.getByText('لينك العميل رقم 2')).toBeVisible();
+  await expect(dialog.getByLabel('لينك المنتج 2')).toHaveValue(/onelink\.shein\.com/);
 
-  // paste a whole message: 2 products + a non-SHEIN link + a duplicate
-  await dialog.locator('#split-paste').evaluate((element, text) => {
+  // paste a whole message: 2 more products + a link that isn't SHEIN
+  await dialog.locator('#products-paste').evaluate((element, text) => {
     const data = new DataTransfer();
     data.setData('text/plain', text);
     element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, 'دول المنتجات: https://ar.shein.com/Satin-Dress-p-11111111.html و https://ar.shein.com/Block-Heels-p-22222222.html https://evil.com/x https://ar.shein.com/Satin-Dress-p-11111111.html');
-  await expect(dialog.getByText('✓ اتضاف 2 منتج')).toBeVisible();
-  await expect(dialog.getByText(/1 لينك اتشال لأنه مش من SHEIN/)).toBeVisible();
-  await expect(dialog.getByText(/1 لينك موجود قبل كده/)).toBeVisible();
+  }, 'دول المنتجات: https://ar.shein.com/Satin-Dress-p-11111111.html و https://ar.shein.com/Block-Heels-p-22222222.html https://evil.com/x');
+  await expect(dialog.getByText('اتضاف 2 منتج — و1 لينك اتشال لأنه مش من SHEIN.')).toBeVisible();
 
-  // …then one more typed by hand
-  await dialog.locator('#split-paste').fill('ar.shein.com/Mini-Bag-p-33333333.html');
-  await dialog.locator('#split-paste').press('Enter');
-  await expect(dialog.locator('ol > li')).toHaveCount(3);
+  // two photos picked together for the satin dress, and a product that is only a photo
+  await dialog.locator('[data-product-key]').nth(2).locator('input[type=file]').setInputFiles([fixture('product-1.png'), fixture('product-2.png')]);
+  await dialog.locator('input[type=file]').first().setInputFiles(fixture('product-1.png')); // «منتجات من صور»
+  await expect(dialog.getByRole('button', { name: 'عرض صورة 2 للمنتج 3' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'عرض صورة 1 للمنتج 5' })).toBeVisible();
 
-  // quantity + size for the dress
-  await dialog.getByRole('group', { name: 'كمية المنتج 1' }).getByRole('button', { name: 'زوّد الكمية' }).click();
-  await dialog.getByLabel('تفاصيل المنتج 1').fill('مقاس M — أسود');
-  await expect(dialog.getByText('3 منتج · 4 قطعة')).toBeVisible();
-  await dialog.getByRole('button', { name: /حفظ التقسيم/ }).click();
-  await expect(accountant.getByText('اتقسم اللينك لـ 3 منتج')).toBeVisible();
+  // quantity and size for the dress; the bag link itself goes (its products are listed now)
+  await dialog.getByRole('group', { name: 'كمية المنتج 3' }).getByRole('button', { name: 'زوّد الكمية' }).click();
+  await dialog.getByLabel('ملاحظة المنتج 3').fill('مقاس M — أسود');
+  await dialog.getByRole('button', { name: 'حذف المنتج 2' }).click();
+  await dialog.getByRole('button', { name: 'حفظ المنتجات' }).click();
+  await expect(accountant.getByText('اتحفظت منتجات الطلب (4 منتج)')).toBeVisible();
 
-  // the card: the bag's products under it, with quantity, size and who split it
-  await expect(links.getByText('اتقسم لـ 3 منتج')).toBeVisible();
-  await expect(links.getByText('بواسطة Mariam Accountant')).toBeVisible();
-  await expect(links.getByText('Satin Dress')).toBeVisible();
-  await expect(links.getByText('×2')).toBeVisible();
-  await expect(links.getByText('مقاس M — أسود')).toBeVisible();
-  await expect(links.getByText('2 لينك من العميل ← 4 منتج (5 قطعة) بعد التقسيم')).toBeVisible();
-  await expect(accountant.getByText('تقسيم لينك لمنتجات').first()).toBeVisible(); // order activity log
-  await expectFitsEveryScreen(accountant, 'order page with a split bag');
+  // the card: each product with its quantity, size, photos and who added it
+  await expect(card.getByText(/4 منتج · 5 قطعة/)).toBeVisible();
+  await expect(card.getByText('Satin Dress')).toBeVisible();
+  await expect(card.getByText('×2')).toBeVisible();
+  await expect(card.getByText('مقاس M — أسود')).toBeVisible();
+  await expect(card.getByText('منتج بالصورة')).toBeVisible();
+  await expect(card.getByText('ضافه Mariam Accountant').first()).toBeVisible();
+  await card.getByRole('button', { name: 'عرض صورة 2 للمنتج 2' }).click();
+  await expect(accountant.getByRole('dialog')).toBeVisible();
+  await accountant.keyboard.press('Escape');
+  await expect(accountant.getByText('تجهيز منتجات الطلب').first()).toBeVisible(); // order activity log
+  await expectFitsEveryScreen(accountant, 'order page with its products');
 
-  // the sorting team sees the products (to check them on arrival) but can't change the split
+  // the sorting team sees the products (to check them on arrival) but can't change them
   const sorter = await adminLogin(browser, 'sorter', errors);
   await openOrderFromSearch(sorter, code);
-  await expect(sorter.locator('#order-links').getByText('Satin Dress')).toBeVisible();
-  await expect(sorter.getByRole('button', { name: /تقسيم لمنتجات|تعديل التقسيم/ })).toHaveCount(0);
+  await expect(sorter.locator('#order-products').getByText('Satin Dress')).toBeVisible();
+  await expect(sorter.locator('#order-products').getByRole('button', { name: 'تعديل' })).toHaveCount(0);
 
-  // the customer keeps seeing exactly the links they sent
+  // the customer keeps seeing exactly what they sent
   await customer.reload();
   await expect(customer.getByText('onelink.shein.com')).toBeVisible();
   await expect(customer.getByText('Satin Dress')).toHaveCount(0);
-
-  // undo → back to the customer's link
-  await accountant.setViewportSize({ width: 1440, height: 900 });
-  await links.getByRole('button', { name: 'تعديل التقسيم' }).click();
-  await dialog.getByRole('button', { name: 'رجّع اللينك زي ما هو' }).click();
-  await dialog.getByRole('button', { name: 'متأكد؟ اضغط تاني' }).click();
-  await expect(accountant.getByText('اللينك رجع زي ما العميل بعته')).toBeVisible();
-  await expect(links.getByText('اتقسم لـ 3 منتج')).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });
@@ -366,6 +419,7 @@ test('a customer explains the order with photos and a voice note — a reload lo
   await customer.locator('input[name=receipt]').setInputFiles(fixture('receipt.png'));
   await customer.locator('#order-details').fill(WANTED);
   await customer.locator('input[name=images]').setInputFiles([fixture('product-1.png'), fixture('product-2.png')]);
+  await fillAddress(customer, { governorate: 'القاهرة', area: 'مدينة نصر', details: 'شارع عباس العقاد، عمارة 20، الدور الخامس' });
 
   // a voice note: record (Chrome's fake microphone), and «تم» adds it to the order
   await customer.getByRole('button', { name: 'فويس' }).click();
@@ -380,6 +434,8 @@ test('a customer explains the order with photos and a voice note — a reload lo
   await customer.waitForTimeout(600); // saved on the device a moment after the last change
   await customer.reload();
   await expect(customer.locator('#order-details')).toHaveValue(WANTED);
+  await expect(customer.locator('#address-governorate')).toHaveValue('القاهرة');
+  await expect(customer.locator('#address-details')).toHaveValue('شارع عباس العقاد، عمارة 20، الدور الخامس');
   await expect(customer.getByText('اترفعت')).toBeVisible();
   await expect(customer.getByRole('button', { name: 'عرض الصورة 2' })).toBeVisible();
   await expect(customer.getByRole('group', { name: 'الفويس' })).toBeVisible();
@@ -392,10 +448,11 @@ test('a customer explains the order with photos and a voice note — a reload lo
   await expect(customer.getByRole('button', { name: 'تشغيل الرسالة الصوتية' })).toHaveCount(1);
   const code = (await customer.locator('bdi').filter({ hasText: '3M-' }).first().textContent()).trim();
 
-  // the next order starts empty
+  // the next order starts empty — shipped to the same address unless changed
   await customer.goto(`${CLIENT}/orders/new`);
   await expect(customer.locator('#order-details')).toHaveValue('');
   await expect(customer.getByRole('button', { name: 'ارفع صورة وصل الدفع' })).toBeVisible();
+  await expect(customer.locator('#address-area')).toHaveValue('مدينة نصر');
 
   // The warehouse team (no access to money) sees the request, opens a photo and hears the voice note
   const sorter = await adminLogin(browser, 'sorter', errors);
@@ -516,6 +573,14 @@ test('every failure is explained clearly, with a way to reach support', async ({
   await alert.getByRole('button', { name: 'جرب تاني' }).click(); // service is back → goes through
   await expect(customer.getByText('اترفعت')).toBeVisible();
   await customer.locator('#order-details').fill(SHEIN_SHARE);
+  // the address is required: sending stops on it, says what is missing, and goes once it is written
+  await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
+  const addressAlert = (text) => customer.getByRole('alert').filter({ hasText: text });
+  await expect(addressAlert('اختار المحافظة')).toBeVisible();
+  await expect(addressAlert('اكتب المركز أو المدينة')).toBeVisible();
+  await expect(addressAlert('اكتب العنوان بالتفصيل')).toBeVisible();
+  await fillAddress(customer);
+  await expect(addressAlert('اختار المحافظة')).toHaveCount(0);
   await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
   await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/);
 
@@ -571,6 +636,7 @@ test('every page fits phones, tablets and laptops with real-world data', async (
   await customer.locator('#order-details').fill(`${REAL_LINKS[0]}\nالتيشيرت الأبيض مقاس L\n\n${REAL_LINKS[1]}\n${LONG_NOTE}`);
   await customer.locator('input[name=images]').setInputFiles([fixture('product-1.png'), fixture('product-2.png')]);
   await expect(customer.getByRole('button', { name: 'عرض الصورة 2' })).toBeVisible();
+  await fillAddress(customer, { governorate: 'البحر الأحمر', area: 'الغردقة', details: LONG_NOTE.slice(0, 290) });
   await expectFitsEveryScreen(customer, 'new order form');
 
   await customer.setViewportSize({ width: 390, height: 844 });
@@ -605,6 +671,16 @@ test('every page fits phones, tablets and laptops with real-world data', async (
   await expectFitsEveryScreen(owner, 'support inbox');
   await owner.goto(`${ADMIN}/orders`);
   await expectFitsEveryScreen(owner, 'orders list');
+  await owner.goto(`${ADMIN}/orders?status=all&select=1`);
+  await expect(owner.getByRole('region', { name: 'الطلبات المتحددة' })).toBeVisible();
+  await expectFitsEveryScreen(owner, 'orders list while picking orders');
+  await owner.goto(`${ADMIN}/gsh`);
+  await expect(owner.getByRole('heading', { name: 'GSH', exact: true })).toBeVisible();
+  await expectFitsEveryScreen(owner, 'GSH list');
+  await owner.goto(`${ADMIN}/tracking`);
+  await expectFitsEveryScreen(owner, 'tracking desk');
+  await owner.goto(`${ADMIN}/shipping`);
+  await expectFitsEveryScreen(owner, 'shipping desk');
   await owner.goto(`${ADMIN}/activity`);
   await expect(owner.getByRole('heading', { name: 'سجل العمليات' })).toBeVisible();
   await expectFitsEveryScreen(owner, 'activity log');
@@ -634,6 +710,7 @@ test('uploads show live progress, and photos load with a placeholder', async ({ 
 
   // sending waits for it, and says so
   await customer.locator('#order-details').fill(REAL_LINKS[0]);
+  await fillAddress(customer);
   await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
   await expect(customer.getByRole('button', { name: /بنخلّص رفع الملفات… \(0 من 1\)/ })).toBeVisible();
 
@@ -691,8 +768,10 @@ test('the owner sets the WhatsApp number and sees who did what on every order', 
   await expect(owner.getByText('بواسطة Hassan Shipping').first()).toBeVisible();
   await expect(owner.getByText('بواسطة العميل').first()).toBeVisible(); // the customer uploaded the receipt
 
-  // Orders list: who did the latest step
+  // Orders list: opens on the orders waiting for their payment check; «الكل» shows who did the latest step
   await owner.goto(`${ADMIN}/orders`);
+  await expect(owner.getByRole('tab', { name: /في انتظار التأكيد/ })).toHaveAttribute('aria-selected', 'true');
+  await owner.getByRole('tab', { name: /^الكل/ }).click();
   await expect(owner.getByText('بواسطة Hassan Shipping').filter({ visible: true }).first()).toBeVisible();
 
   expect(errors).toEqual([]);
@@ -707,7 +786,9 @@ async function seedOrders(playwright, count) {
     const phone = `0109${String(1000000 + i).slice(-7)}`;
     expect((await api.post('/api/auth/register', { data: { name: ["سلمى حسن", "هالة محمود", "ريم سامي"][i], phone, password: 'Mona2026!' } })).status()).toBe(201);
     for (let n = 0; n < Math.min(perCustomer, count - i * perCustomer); n += 1) {
-      const res = await api.post('/api/orders', { multipart: { links: JSON.stringify(['https://ar.shein.com/Floral-Dress-p-12345678.html']), receipt } });
+      const res = await api.post('/api/orders', {
+        multipart: { links: JSON.stringify(['https://ar.shein.com/Floral-Dress-p-12345678.html']), address: JSON.stringify(ADDRESS), receipt },
+      });
       expect(res.status()).toBe(201);
     }
     await api.dispose();
@@ -740,8 +821,8 @@ test('the owner sees what each team member did today and who worked on every ord
   await expect(owner.locator('tbody tr').first()).toBeVisible();
   await expect(owner.locator('tbody tr').getByTitle(/Mariam Accountant/).first()).toBeVisible();
 
-  // Orders list: who did every step, next to each order — and a filter by team member
-  await owner.goto(`${ADMIN}/orders`);
+  // Orders list (every status): who did every step, next to each order — and a filter by team member
+  await owner.goto(`${ADMIN}/orders?status=all`);
   await expect(owner.getByRole('columnheader', { name: 'الفريق' })).toBeVisible();
   await owner.getByRole('combobox', { name: 'فلتر حسب عضو الفريق' }).selectOption({ label: 'اشتغل عليه: Omar Sorter' });
   await expect(owner.getByText('الطلبات اللي العضو ده عمل فيها أي خطوة')).toBeVisible();

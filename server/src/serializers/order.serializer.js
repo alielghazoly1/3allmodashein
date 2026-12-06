@@ -47,6 +47,15 @@ const customerRef = (customer) =>
 
 const canSeeFinance = (admin) => admin.permissions.includes(PERMISSIONS.FINANCE_READ);
 
+/** Where the order goes (null: an order sent before the address was asked for). */
+const toAddress = (address) => (address?.governorate ? { governorate: address.governorate, area: address.area, details: address.details } : null);
+
+/** The customer sees the waybill once the order is with the courier. */
+const SHIPPED = new Set([ORDER_STATUS.SHIPPING, ORDER_STATUS.DELIVERED]);
+
+/** The GSH an order was bought in (when it is populated: number, stage). */
+const batchRef = (batch) => (batch ? { id: idOf(batch), number: batch.number ?? null, stage: batch.stage ?? null } : null);
+
 /* ───────────── customer ───────────── */
 
 export const toCustomerOrderSummary = (order) => ({
@@ -67,8 +76,10 @@ export const toCustomerOrder = (order) => ({
   links: [...order.links],
   request: toRequest(order.request),
   note: order.note ?? '',
+  address: toAddress(order.address),
   receipt: toImage(order.receipt),
   photos: (order.photos ?? []).map(toImage),
+  waybill: SHIPPED.has(order.status) ? toImage(order.shipment?.waybill) : null,
   rejectionReason: order.status === ORDER_STATUS.REJECTED ? (order.payment?.rejectionReason ?? '') : null,
   timeline: (order.timeline ?? []).map((entry) => ({ status: entry.status, note: entry.note ?? '', at: entry.at })),
   createdAt: order.createdAt,
@@ -99,14 +110,26 @@ const lastStep = (timeline = []) => {
 const staffSteps = (timeline = []) =>
   timeline.filter((entry) => entry.by).map((entry) => ({ status: entry.status, at: entry.at, by: { id: idOf(entry.by), name: entry.by.name ?? null } }));
 
+/** How many products the team prepared, and how many pieces in all (lists: only `products.qty` is loaded). */
+const productCounts = (order) => {
+  const products = order.products ?? [];
+  return { productsCount: products.length, pieces: products.reduce((sum, product) => sum + (product.qty ?? 1), 0) };
+};
+
+const toWaybill = (waybill) => (waybill?.publicId ? { ...toImage(waybill), uploadedBy: waybill.uploadedBy?.name ?? null } : null);
+
 export const toAdminOrderRow = (order, admin) => ({
   id: idOf(order),
   code: order.code,
   status: order.status,
   customer: customerRef(order.customer),
+  address: toAddress(order.address),
+  batch: batchRef(order.batch),
   linksCount: order.links?.length ?? 0,
   ...requestCounts(order),
+  ...productCounts(order),
   photosCount: order.photos?.length ?? 0,
+  waybill: toWaybill(order.shipment?.waybill),
   receivedAmount: canSeeFinance(admin) ? (order.payment?.receivedAmount ?? null) : undefined,
   lastStep: lastStep(order.timeline),
   steps: staffSteps(order.timeline),
@@ -114,18 +137,49 @@ export const toAdminOrderRow = (order, admin) => ({
   updatedAt: order.updatedAt,
 });
 
-/** Bag links broken down into products — team only (customers keep seeing their own links). */
-const toLinkSplits = (order) =>
+const toProduct = (product) => ({
+  id: idOf(product),
+  link: product.link ?? '',
+  note: product.note ?? '',
+  qty: product.qty ?? 1,
+  images: (product.images ?? []).map((image) => ({ id: idOf(image), ...toImage(image) })),
+  by: product.by?.name ?? null,
+  at: product.at ?? null,
+});
+
+/**
+ * Bag links split by the payment reviewer before the product list existed, shown as products (without an id: saving
+ * the list for the first time makes them real products and drops the old splits).
+ */
+const legacyProducts = (order) =>
   (order.linkSplits ?? [])
-    .map((split) => ({
-      index: order.links.indexOf(split.source),
-      source: split.source,
-      products: (split.products ?? []).map((product) => ({ link: product.link, qty: product.qty ?? 1, note: product.note ?? '' })),
-      by: split.by?.name ?? null,
-      at: split.at,
-    }))
-    .filter((split) => split.index !== -1)
-    .sort((a, b) => a.index - b.index);
+    .map((split) => ({ split, index: order.links.indexOf(split.source) }))
+    .filter(({ index }) => index !== -1)
+    .sort((a, b) => a.index - b.index)
+    .flatMap(({ split }) =>
+      (split.products ?? []).map((product) => ({
+        id: null,
+        link: product.link,
+        note: product.note ?? '',
+        qty: product.qty ?? 1,
+        images: [],
+        by: split.by?.name ?? null,
+        at: split.at ?? null,
+      })),
+    );
+
+/** What to buy, as the team prepared it — team only (customers keep seeing what they sent). */
+const toProducts = (order) => {
+  const saved = order.products ?? [];
+  const legacy = !saved.length && (order.linkSplits ?? []).length > 0;
+  return {
+    products: legacy ? legacyProducts(order) : saved.map(toProduct),
+    productsLegacy: legacy,
+    productsRev: order.productsRev ?? 0,
+    productsBy: order.productsBy?.name ?? null,
+    productsAt: order.productsAt ?? null,
+  };
+};
 
 export const toAdminOrder = (order, admin) => {
   const finance = canSeeFinance(admin);
@@ -134,10 +188,19 @@ export const toAdminOrder = (order, admin) => {
     code: order.code,
     status: order.status,
     customer: customerRef(order.customer),
+    address: toAddress(order.address),
+    batch: order.batch
+      ? {
+          ...batchRef(order.batch),
+          trackingNumber: order.batch.tracking?.number ?? null,
+          shippingMethod: order.batch.shippingMethod ?? null,
+        }
+      : null,
     links: [...order.links],
-    linkSplits: toLinkSplits(order),
+    ...toProducts(order),
     request: toRequest(order.request),
     note: order.note ?? '',
+    waybill: toWaybill(order.shipment?.waybill),
     rejectionReason: order.payment?.rejectionReason ?? null,
     photos: (order.photos ?? []).map((photo) => ({ ...toImage(photo), uploadedBy: photo.uploadedBy?.name ?? null })),
     timeline: (order.timeline ?? []).map((entry) => ({

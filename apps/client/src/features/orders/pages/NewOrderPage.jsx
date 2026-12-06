@@ -11,6 +11,7 @@ import { selectUploadSummary } from '../draft/orderDraftSlice';
 import { openDraft, retryFailed, sendOrder } from '../draft/orderDraftThunks';
 import { ReceiptPicker } from '../components/ReceiptPicker';
 import { OrderRequestComposer } from '../components/OrderRequestComposer';
+import { AddressFields } from '../components/AddressFields';
 
 const reveal = (element) => element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
@@ -58,12 +59,16 @@ export default function NewOrderPage() {
   const receiptRef = useRef(null);
   const requestRef = useRef(null);
   const textareaRef = useRef(null);
+  const addressRef = useRef(null);
+  const governorateRef = useRef(null);
   const errorRef = useRef(null);
+  const savedAddress = user?.address ?? null;
 
-  // this account's draft (the one in memory, or the one saved on this device) — before the first paint, so nothing jumps
+  // this account's draft (the one in memory, or the one saved on this device) — before the first paint, so nothing jumps.
+  // A new draft starts with the address of their last order.
   useLayoutEffect(() => {
-    if (user?.id) dispatch(openDraft(user.id));
-  }, [dispatch, user?.id]);
+    if (user?.id) dispatch(openDraft(user.id, savedAddress));
+  }, [dispatch, user?.id, savedAddress]);
 
   // back online: the files that failed because of the network go again by themselves
   useEffect(() => {
@@ -93,11 +98,16 @@ export default function NewOrderPage() {
       navigate(`/orders/${result.order.id}`, { replace: true });
       return;
     }
-    // show what stops it, where it applies
-    if (result.problems?.receipt) reveal(receiptRef.current);
-    else if (result.problems) {
+    // show what stops it, where it applies (in the order of the page)
+    const problems = result.problems;
+    if (problems?.receipt) reveal(receiptRef.current);
+    else if (problems?.details || problems?.files) {
       reveal(requestRef.current);
-      if (result.problems.details) textareaRef.current?.focus({ preventScroll: true });
+      if (problems.details) textareaRef.current?.focus({ preventScroll: true });
+    } else if (problems?.address) {
+      reveal(addressRef.current);
+      const first = ['governorate', 'area', 'details'].find((field) => problems.address[field]);
+      (first === 'governorate' ? governorateRef.current : document.getElementById(`address-${first}`))?.focus({ preventScroll: true });
     }
   };
 
@@ -111,7 +121,7 @@ export default function NewOrderPage() {
         backTo="/orders"
         backLabel="طلباتي"
         title="تأكيد طلب جديد"
-        description="ارفع وصل الدفع، وابعتلنا لينك الباج أو المنتجات واكتب تحته اللي عايزه — وإحنا هنراجع ونأكد طلبك."
+        description="ارفع وصل الدفع، وابعتلنا لينك الباج أو المنتجات واكتب تحته اللي عايزه، وعنوان الشحن — وإحنا هنراجع ونأكد طلبك."
       />
 
       {!uploads.available && (
@@ -142,6 +152,13 @@ export default function NewOrderPage() {
           />
           <CardBody>
             <OrderRequestComposer disabled={sendingNow} textareaRef={textareaRef} onViewImages={(images, index) => setViewer({ images, index })} />
+          </CardBody>
+        </Card>
+
+        <Card ref={addressRef}>
+          <CardHeader step={3} title="عنوان الشحن" description="هنشحن طلبك على العنوان ده — المحافظة والمركز والعنوان بالتفصيل." />
+          <CardBody>
+            <AddressFields disabled={sendingNow} firstFieldRef={governorateRef} />
           </CardBody>
         </Card>
 

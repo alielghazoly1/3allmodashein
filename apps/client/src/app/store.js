@@ -31,9 +31,10 @@ listener.startListening({
 /* The order being prepared is saved on this device as it changes (a reload, or the phone killing the tab, loses nothing). */
 listener.startListening({
   predicate: (action) => action.type.startsWith('orderDraft/'),
-  effect: async (_action, { getState, cancelActiveListeners, delay }) => {
+  effect: async (action, { getState, cancelActiveListeners, delay }) => {
     cancelActiveListeners();
-    await delay(300);
+    // a sent order leaves the device at once: a reload right after sending must never bring it back
+    if (!orderDraftActions.draftSent.match(action)) await delay(300);
     saveDraft(getState().orderDraft);
   },
 });

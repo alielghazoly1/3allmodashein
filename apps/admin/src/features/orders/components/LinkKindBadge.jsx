@@ -4,7 +4,6 @@ const KINDS = {
   product: { label: 'منتج', className: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20' },
   bag: { label: 'باج', className: 'bg-violet-50 text-violet-700 ring-violet-600/20' },
   link: { label: 'لينك مشاركة', className: 'bg-amber-50 text-amber-800 ring-amber-600/20' },
-  split: { label: 'اتقسم', className: 'bg-violet-600 text-white ring-violet-600' },
 };
 
 /** What a link looks like it points to: a product page, a bag, or a share link (open it to know). */

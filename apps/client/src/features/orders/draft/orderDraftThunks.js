@@ -1,5 +1,5 @@
 import { nanoid } from '@reduxjs/toolkit';
-import { ORDER_LIMITS, UPLOAD_LIMITS, orderRequestProblem } from '@3allmoda/shared';
+import { ORDER_LIMITS, UPLOAD_LIMITS, addressSchema, orderRequestProblem } from '@3allmoda/shared';
 import { getErrorDetails, prepareImage } from '@3allmoda/ui';
 import { ordersApi } from '../ordersApi';
 import { draftFiles } from './draftFiles';
@@ -117,12 +117,18 @@ function addFile(dispatch, purpose, file, extra = {}) {
 
 /* ───────────── what the page calls ───────────── */
 
-/** The page opened for this account: the draft in memory if it is theirs, otherwise the one saved on this device. */
-export const openDraft = (owner) => (dispatch, getState) => {
+/**
+ * The page opened for this account: the draft in memory if it is theirs, otherwise the one saved on this device.
+ * `address`: the address of their last order (their account) — a new draft starts with it.
+ */
+export const openDraft = (owner, address = null) => (dispatch, getState) => {
   if (!owner || draftOf(getState).owner === owner) return;
   draftFiles.clear();
-  dispatch(A.draftOpened({ owner, saved: loadDraft(owner) }));
+  dispatch(A.draftOpened({ owner, saved: loadDraft(owner), address }));
 };
+
+/** One field of the shipping address. */
+export const changeAddress = (field, value) => A.addressChanged({ field, value });
 
 /** Takes a file off the page: its upload stops, and its stored copy is deleted. */
 export const removeItem = (key) => (dispatch, getState) => {
@@ -196,6 +202,17 @@ export function draftProblems(draft) {
   if ([...draft.images, draft.voice].some((item) => item?.status === 'failed')) {
     problems.files = 'في ملف مترفعش — دوس «حاول تاني» عليه أو شيله';
   }
+  const address = addressProblems(draft.address);
+  if (address) problems.address = address;
+  return problems;
+}
+
+/** What is missing in the shipping address → { governorate?, area?, details? } (null: complete). The API's rules. */
+function addressProblems(address) {
+  const parsed = addressSchema.safeParse(address);
+  if (parsed.success) return null;
+  const problems = {};
+  for (const issue of parsed.error.issues) problems[issue.path[0] ?? 'details'] ??= issue.message;
   return problems;
 }
 
@@ -250,6 +267,7 @@ export const sendOrder = () => async (dispatch, getState) => {
       details: draft.details,
       images: draft.images.map((item) => item.upload.id),
       ...(draft.voice && { voice: draft.voice.upload.id }),
+      address: draft.address,
     });
     draftFiles.clear();
     dispatch(A.draftSent());
@@ -264,10 +282,14 @@ export const sendOrder = () => async (dispatch, getState) => {
       dispatch(A.errorsShown(missing));
       return { problems: missing };
     }
-    const onPage = fields.filter((item) => item.field === 'receipt' || item.field === 'details');
+    const onPage = fields.filter((item) => item.field === 'receipt' || item.field === 'details' || String(item.field ?? '').startsWith('address.'));
     if (onPage.length) {
       // the server's own check (the same rules as the page): shown where it applies
-      const shown = Object.fromEntries(onPage.map((item) => [item.field, item.message]));
+      const shown = {};
+      for (const { field, message } of onPage) {
+        if (field.startsWith('address.')) shown.address = { ...shown.address, [field.slice('address.'.length)]: message };
+        else shown[field] = message;
+      }
       dispatch(A.sendingChanged('idle'));
       dispatch(A.errorsShown(shown));
       return { problems: shown };

@@ -107,13 +107,21 @@ export async function createOrder(req, res) {
   if (req.file) return createOrderFromOlderPage(req, res);
 
   const customerId = req.customer._id;
-  const { draftId, receipt, details, images, voice } = req.validated.body;
+  const { draftId, receipt, details, images, voice, address } = req.validated.body;
 
   const made = await Order.findOne({ customer: customerId, draftId }).lean();
   if (made) return res.json({ order: toCustomerOrder(made) });
 
   await assertCanOrder(customerId);
-  const files = await claimOrderUploads({ customerId, draftId, receipt, images, voice });
+  let files;
+  try {
+    files = await claimOrderUploads({ customerId, draftId, receipt, images, voice });
+  } catch (err) {
+    // the same draft, sent twice at the same moment: the other request made the order and took its files already
+    const twin = err?.code === 'UPLOAD_MISSING' ? await Order.findOne({ customer: customerId, draftId }).lean() : null;
+    if (twin) return res.json({ order: toCustomerOrder(twin) });
+    throw err;
+  }
   const request = {
     text: details,
     attachments: [...files.images.map((media) => ({ kind: 'image', ...media })), ...(files.voice ? [{ kind: 'audio', ...files.voice }] : [])],
@@ -122,7 +130,7 @@ export async function createOrder(req, res) {
   let order;
   let twin = null;
   try {
-    order = await orderService.createOrder({ customerId, draftId, links: findOrderLinks(details).shein, request, receipt: files.receipt });
+    order = await orderService.createOrder({ customerId, draftId, links: findOrderLinks(details).shein, request, receipt: files.receipt, address });
   } catch (err) {
     // the same draft, sent twice at the same moment: the other request made it
     if (err?.code === 11000 && err.keyPattern?.draftId) twin = await Order.findOne({ customer: customerId, draftId }).lean();
@@ -138,12 +146,12 @@ export async function createOrder(req, res) {
 
 /** A page opened before the free text box: the receipt comes as a file, with the links typed one by one + notes. */
 async function createOrderFromOlderPage(req, res) {
-  const { links, note } = req.validated.body;
+  const { links, note, address } = req.validated.body;
   await assertCanOrder(req.customer._id);
 
   const receipt = await uploadImage(req.file.buffer, { folder: 'receipts' });
   try {
-    const order = await orderService.createOrder({ customerId: req.customer._id, links, note, receipt });
+    const order = await orderService.createOrder({ customerId: req.customer._id, links, note, receipt, address });
     res.status(201).json({ order: toCustomerOrder(order) });
   } catch (err) {
     await deleteImages([receipt.publicId]);

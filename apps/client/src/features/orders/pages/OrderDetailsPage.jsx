@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowRight, Camera, Link2, MessageSquareText, NotebookPen, ReceiptText, Route, SearchX } from 'lucide-react';
-import { ORDER_STATUS } from '@3allmoda/shared';
+import { ArrowRight, Camera, FileImage, Link2, MapPin, MessageSquareText, NotebookPen, ReceiptText, Route, SearchX } from 'lucide-react';
+import { ORDER_STATUS, addressPlace } from '@3allmoda/shared';
 import {
   Button,
   Card,
@@ -81,11 +81,40 @@ export default function OrderDetailsPage() {
         <Card className="lg:sticky lg:top-24">
           <CardHeader icon={Route} title="مراحل الطلب" description="كل خطوة بتتحدث هنا أول بأول." />
           <CardBody>
-            <OrderTimeline status={order.status} timeline={order.timeline} photos={order.photos} onPhotoClick={(index) => openViewer(order.photos, index)} />
+            <OrderTimeline
+              status={order.status}
+              timeline={order.timeline}
+              photos={order.photos}
+              onPhotoClick={(index) => openViewer(order.photos, index)}
+              waybill={order.waybill}
+              onWaybillClick={() => order.waybill && openViewer([order.waybill])}
+            />
           </CardBody>
         </Card>
 
         <div className="space-y-5">
+          {order.waybill && (
+            <Card>
+              <CardHeader icon={FileImage} title="بوليصة الشحن" description="طلبك اتسلم لشركة الشحن — دي صورة البوليصة." />
+              <CardBody>
+                <button
+                  type="button"
+                  onClick={() => openViewer([order.waybill])}
+                  className="group block w-full overflow-hidden rounded-2xl bg-cream-200 ring-1 ring-line"
+                  aria-label="عرض صورة البوليصة"
+                >
+                  <RemoteImage
+                    src={order.waybill.thumbUrl}
+                    alt="بوليصة الشحن"
+                    fit="contain"
+                    className="h-64 w-full bg-white"
+                    imgClassName="transition duration-300 group-hover:scale-[1.02]"
+                  />
+                </button>
+              </CardBody>
+            </Card>
+          )}
+
           {order.photos.length > 0 && (
             <Card>
               <CardHeader icon={Camera} title="صور منتجاتك" description="صورناها لك بعد الفرز عشان تطمن." />
@@ -118,6 +147,16 @@ export default function OrderDetailsPage() {
               <CardHeader icon={Link2} title="لينكات المنتجات" description={`${order.links.length} لينك`} />
               <CardBody>
                 <LinkList links={order.links} />
+              </CardBody>
+            </Card>
+          )}
+
+          {order.address && (
+            <Card>
+              <CardHeader icon={MapPin} title="عنوان الشحن" description="هنشحن طلبك على العنوان ده." />
+              <CardBody className="space-y-1">
+                <p className="font-bold text-ink">{addressPlace(order.address)}</p>
+                <p className="leading-relaxed whitespace-pre-line text-ink-soft wrap-anywhere">{order.address.details}</p>
               </CardBody>
             </Card>
           )}

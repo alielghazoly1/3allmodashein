@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { SOURCE_EVIDENCE_LIST, TRAFFIC_CHANNELS } from '@3allmoda/shared';
+import { ADDRESS_LIMITS, EG_GOVERNORATES, SOURCE_EVIDENCE_LIST, TRAFFIC_CHANNELS } from '@3allmoda/shared';
 import { loginProtection } from './plugins/loginProtection.js';
 
 /** Where the customer first came from, captured by their browser before they signed up (see shared/tracking.js). */
@@ -19,6 +19,16 @@ const acquisitionSchema = new mongoose.Schema(
   { _id: false },
 );
 
+/** The shipping address of the customer's last order — the next order starts with it (they can change it). */
+const savedAddressSchema = new mongoose.Schema(
+  {
+    governorate: { type: String, enum: EG_GOVERNORATES, required: true },
+    area: { type: String, required: true, maxlength: ADDRESS_LIMITS.areaMax },
+    details: { type: String, required: true, maxlength: ADDRESS_LIMITS.detailsMax },
+  },
+  { _id: false },
+);
+
 const customerSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 60 },
@@ -28,6 +38,8 @@ const customerSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     /** Incremented to sign the customer out of every device. */
     tokenVersion: { type: Number, default: 0 },
+    /** Written by the customer with their last order (each order keeps its own copy). */
+    address: { type: savedAddressSchema, default: undefined },
 
     /* Tracking — only the team sees these (services/presence.js). */
     acquisition: { type: acquisitionSchema, default: undefined },

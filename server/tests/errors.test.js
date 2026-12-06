@@ -3,7 +3,7 @@ import { classifyStorageError, uploadImage } from '../src/services/storage.js';
 import { ApiError } from '../src/core/ApiError.js';
 import { errorHandler } from '../src/middlewares/error.js';
 import { Order } from '../src/models/Order.js';
-import { PNG, SHEIN_LINK, client, createOrder, registerCustomer } from './helpers.js';
+import { ADDRESS, PNG, SHEIN_LINK, client, createOrder, registerCustomer } from './helpers.js';
 
 async function signedInCustomer(phone = '01012345678') {
   const c = client();
@@ -12,7 +12,11 @@ async function signedInCustomer(phone = '01012345678') {
 }
 
 const sendReceipt = (c, buffer, { filename = 'receipt.png', contentType = 'image/png' } = {}) =>
-  c.post('/api/orders').field('links', JSON.stringify([SHEIN_LINK])).attach('receipt', buffer, { filename, contentType });
+  c
+    .post('/api/orders')
+    .field('links', JSON.stringify([SHEIN_LINK]))
+    .field('address', JSON.stringify(ADDRESS))
+    .attach('receipt', buffer, { filename, contentType });
 
 describe('clear, traceable errors', () => {
   it('every error has a message, a code and a reference number', async () => {

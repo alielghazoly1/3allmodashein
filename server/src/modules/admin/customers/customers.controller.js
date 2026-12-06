@@ -82,7 +82,15 @@ export async function getCustomer(req, res) {
   if (!customer) throw notFound();
 
   const [orders, activity, devices] = await Promise.all([
-    Order.find({ customer: customer._id }).sort({ createdAt: -1 }).limit(200).select(ROW_FIELDS).populate('timeline.by', 'name').lean(),
+    Order.find({ customer: customer._id })
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .select(ROW_FIELDS)
+      .populate([
+        { path: 'timeline.by', select: 'name' },
+        { path: 'batch', select: 'number stage' },
+      ])
+      .lean(),
     recentActivity({ customer: customer._id }, 40),
     Session.countDocuments({ user: customer._id, kind: 'customer', expiresAt: { $gt: new Date() } }),
   ]);
