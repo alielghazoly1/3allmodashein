@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowRight, Camera, Link2, NotebookPen, ReceiptText, Route, SearchX } from 'lucide-react';
+import { ArrowRight, Camera, Link2, MessageSquareText, NotebookPen, ReceiptText, Route, SearchX } from 'lucide-react';
 import { ORDER_STATUS } from '@3allmoda/shared';
 import {
   Button,
@@ -11,6 +11,7 @@ import {
   ErrorAlert,
   ImageViewer,
   LinkList,
+  OrderRequestView,
   OrderTimeline,
   RemoteImage,
   Skeleton,
@@ -104,12 +105,22 @@ export default function OrderDetailsPage() {
             </Card>
           )}
 
-          <Card>
-            <CardHeader icon={Link2} title="لينكات المنتجات" description={`${order.links.length} لينك`} />
-            <CardBody>
-              <LinkList links={order.links} />
-            </CardBody>
-          </Card>
+          {order.request ? (
+            <Card>
+              <CardHeader icon={MessageSquareText} title="طلبك" description="اللي كتبته وبعته مع الطلب." />
+              <CardBody>
+                <OrderRequestView request={order.request} onOpenImage={(index) => openViewer(order.request.images, index)} />
+              </CardBody>
+            </Card>
+          ) : (
+            // orders sent before the free text: their links (and note, below)
+            <Card>
+              <CardHeader icon={Link2} title="لينكات المنتجات" description={`${order.links.length} لينك`} />
+              <CardBody>
+                <LinkList links={order.links} />
+              </CardBody>
+            </Card>
+          )}
 
           {order.receipt && (
             <Card>
@@ -133,7 +144,7 @@ export default function OrderDetailsPage() {
             </Card>
           )}
 
-          {order.note && (
+          {!order.request && order.note && (
             <Card>
               <CardHeader icon={NotebookPen} title="ملاحظاتك" />
               <CardBody>

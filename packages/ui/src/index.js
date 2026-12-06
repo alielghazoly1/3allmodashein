@@ -11,14 +11,16 @@ export { TONES, STATUS_ICONS, statusTone, StatusBadge, StatusIcon, OrderProgress
 export { OrderTimeline, buildTimelineSteps } from './components/OrderTimeline.jsx';
 export { Modal } from './components/Modal.jsx';
 export { ImageViewer } from './components/ImageViewer.jsx';
-export { ImageDropzone, FilePreviewImage, IMAGE_ACCEPT, dropzoneErrorMessage } from './components/ImageDropzone.jsx';
+export { ImageDropzone, ImageDropTarget, FilePreviewImage, IMAGE_ACCEPT, dropzoneErrorMessage } from './components/ImageDropzone.jsx';
 export { ImagesPicker } from './components/ImagesPicker.jsx';
 export { RemoteImage, ProgressRing, UploadOverlay, UploadProgressBar } from './components/media.jsx';
 export { AudioPlayer } from './components/AudioPlayer.jsx';
 export { LinkList } from './components/LinkList.jsx';
+export { LinkifiedText } from './components/LinkifiedText.jsx';
+export { OrderRequestView } from './components/OrderRequest.jsx';
 export { ChangePasswordCard } from './components/ChangePasswordCard.jsx';
 export { SessionsCard } from './components/SessionsCard.jsx';
-export { SupportStatusBadge, MessageThread, MessageComposer } from './components/support.jsx';
+export { SupportStatusBadge, MessageThread, MessageComposer, LiveLevels } from './components/support.jsx';
 export { PageHeader, Pagination, LoadMore, FilterTabs, SearchInput } from './components/navigation.jsx';
 export { RequireAuth, GuestOnly, RouteError, ReconnectScreen } from './components/routing.jsx';
 
@@ -31,7 +33,7 @@ export { useClipboard } from './hooks/useClipboard.js';
 export { useDocumentTitle } from './hooks/useDocumentTitle.js';
 export { useCamera } from './hooks/useCamera.js';
 export { useOnlineStatus } from './hooks/useOnlineStatus.js';
-export { useUploadProgress } from './hooks/useUploadProgress.js';
+export { useUploadProgress, useUploadProgressOf } from './hooks/useUploadProgress.js';
 export { useInfiniteList } from './hooks/useInfiniteList.js';
 export { useNow } from './hooks/useNow.js';
 export { useVoiceRecorder, VOICE_ERRORS } from './hooks/useVoiceRecorder.js';

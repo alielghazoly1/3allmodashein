@@ -1,5 +1,5 @@
 import { ORDER_STATUS, PERMISSIONS } from '@3allmoda/shared';
-import { imageUrl } from '../services/storage.js';
+import { audioUrl, imageUrl } from '../services/storage.js';
 
 /**
  * Serializers decide exactly which fields leave the server (whitelist).
@@ -21,6 +21,27 @@ const toImage = (image) =>
       }
     : null;
 
+/**
+ * What the customer asked for, as they wrote it: { text, images, voice } — null for orders sent before the free text
+ * box (those have `links` + `note`). Seen by the customer and by every team member who can open the order.
+ */
+const toRequest = (request) => {
+  if (!request) return null;
+  const attachments = request.attachments ?? [];
+  const voice = attachments.find((item) => item.kind === 'audio');
+  return {
+    text: request.text ?? '',
+    images: attachments.filter((item) => item.kind === 'image').map(toImage),
+    voice: voice ? { url: audioUrl(voice), duration: voice.duration ?? null, waveform: voice.waveform ?? [] } : null,
+  };
+};
+
+/** How many photos the customer sent, and whether there is a voice note (lists). */
+const requestCounts = (order) => {
+  const attachments = order.request?.attachments ?? [];
+  return { imagesCount: attachments.filter((item) => item.kind === 'image').length, hasVoice: attachments.some((item) => item.kind === 'audio') };
+};
+
 const customerRef = (customer) =>
   customer?.name ? { id: idOf(customer), name: customer.name, phone: customer.phone } : { id: idOf(customer) };
 
@@ -33,6 +54,7 @@ export const toCustomerOrderSummary = (order) => ({
   code: order.code,
   status: order.status,
   linksCount: order.links?.length ?? 0,
+  ...requestCounts(order),
   photosCount: order.photos?.length ?? 0,
   createdAt: order.createdAt,
   updatedAt: order.updatedAt,
@@ -43,6 +65,7 @@ export const toCustomerOrder = (order) => ({
   code: order.code,
   status: order.status,
   links: [...order.links],
+  request: toRequest(order.request),
   note: order.note ?? '',
   receipt: toImage(order.receipt),
   photos: (order.photos ?? []).map(toImage),
@@ -82,6 +105,7 @@ export const toAdminOrderRow = (order, admin) => ({
   status: order.status,
   customer: customerRef(order.customer),
   linksCount: order.links?.length ?? 0,
+  ...requestCounts(order),
   photosCount: order.photos?.length ?? 0,
   receivedAmount: canSeeFinance(admin) ? (order.payment?.receivedAmount ?? null) : undefined,
   lastStep: lastStep(order.timeline),
@@ -112,6 +136,7 @@ export const toAdminOrder = (order, admin) => {
     customer: customerRef(order.customer),
     links: [...order.links],
     linkSplits: toLinkSplits(order),
+    request: toRequest(order.request),
     note: order.note ?? '',
     rejectionReason: order.payment?.rejectionReason ?? null,
     photos: (order.photos ?? []).map((photo) => ({ ...toImage(photo), uploadedBy: photo.uploadedBy?.name ?? null })),

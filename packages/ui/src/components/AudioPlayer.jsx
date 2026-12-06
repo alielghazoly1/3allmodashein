@@ -173,7 +173,7 @@ export function AudioPlayer({ src, duration: knownDuration, waveform, tone = 'li
             event.preventDefault();
           }}
           className={cn(
-            'flex h-8 cursor-pointer touch-none items-center justify-between gap-[2px] rounded-md outline-offset-2 focus-visible:outline-2',
+            'flex h-8 cursor-pointer touch-none items-center justify-between gap-[2px] overflow-hidden rounded-md outline-offset-2 focus-visible:outline-2',
             dark ? 'focus-visible:outline-white' : 'focus-visible:outline-blush-500',
           )}
         >
@@ -183,7 +183,7 @@ export function AudioPlayer({ src, duration: knownDuration, waveform, tone = 'li
               <span
                 key={index}
                 className={cn(
-                  'w-[3px] shrink-0 rounded-full transition-colors duration-150',
+                  'w-[3px] min-w-px rounded-full transition-colors duration-150', // narrow space (phones): the bars get thinner, never spill out
                   played ? (dark ? 'bg-white' : 'bg-blush-600') : dark ? 'bg-white/40' : 'bg-blush-200',
                 )}
                 style={{ height: `${Math.max(14, (value / peak) * 100)}%` }}

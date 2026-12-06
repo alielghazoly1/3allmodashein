@@ -1,14 +1,24 @@
 import { z } from 'zod';
 import mongoose from 'mongoose';
-import { ORDER_LIMITS, ORDER_STATUS } from '@3allmoda/shared';
+import { ORDER_LIMITS, ORDER_STATUS, findOrderLinks } from '@3allmoda/shared';
 import { Order } from '../../models/Order.js';
 import { ApiError } from '../../core/ApiError.js';
 import { cursorPage, cursorQuery, cursorResponse } from '../../core/http.js';
+import { logger } from '../../config/logger.js';
 import { deleteImages, uploadImage } from '../../services/storage.js';
 import { toCustomerOrder, toCustomerOrderSummary } from '../../serializers/order.serializer.js';
 import * as orderService from './order.service.js';
+import {
+  claimOrderUploads,
+  consumeOrderUploads,
+  discardOrderUpload,
+  releaseOrderUploads,
+  storeOrderUpload,
+  sweepExpiredOrderUploads,
+  toOrderUpload,
+} from './uploads.service.js';
 
-const SUMMARY_FIELDS = 'code status links photos.publicId createdAt updatedAt';
+const SUMMARY_FIELDS = 'code status links request.attachments.kind photos.publicId createdAt updatedAt';
 
 /** A customer can only ever load their own orders. */
 async function findMyOrder(req) {
@@ -58,16 +68,78 @@ export async function getMyOrder(req, res) {
   res.json({ order: toCustomerOrder(await findMyOrder(req)) });
 }
 
-export async function createOrder(req, res) {
-  const { links, note } = req.validated.body;
-
-  const pending = await Order.countDocuments({ customer: req.customer._id, status: ORDER_STATUS.PENDING });
+/** Anti-spam: customers can have many orders under review, not endless ones. */
+async function assertCanOrder(customerId) {
+  const pending = await Order.countDocuments({ customer: customerId, status: ORDER_STATUS.PENDING });
   if (pending >= ORDER_LIMITS.maxPendingPerCustomer) {
     throw ApiError.tooMany(
       `عندك ${pending} طلب لسه بيتراجع — استنى لحد ما نأكد شوية منهم، أو كلم خدمة العملاء لو مستعجل`,
       'PENDING_LIMIT',
     );
   }
+}
+
+/**
+ * POST /orders/uploads — one file of the order being prepared (the receipt, a photo or the voice note), stored the
+ * moment it is picked: the order itself then goes in an instant, and a weak network only ever retries one file.
+ */
+export async function uploadOrderFile(req, res) {
+  const { purpose, waveform } = req.validated.body;
+  const upload = await storeOrderUpload({ customerId: req.customer._id, purpose, file: req.file, waveform });
+  res.status(201).json({ upload: toOrderUpload(upload) });
+
+  // now and then, files nobody sent are deleted (never slows the answer above, never fails it)
+  await sweepExpiredOrderUploads().catch((err) => logger.warn({ err }, 'Could not clean up abandoned order files'));
+}
+
+/** DELETE /orders/uploads/:id — the customer took a file off the page. */
+export async function discardOrderFile(req, res) {
+  await discardOrderUpload({ customerId: req.customer._id, uploadId: req.validated.params.id });
+  res.status(204).end();
+}
+
+/**
+ * POST /orders. The page names its files (uploaded already) and sends what the customer wrote; the SHEIN links in it
+ * become the order's links. Sent again with the same draftId (a double tap, a retry after the answer got lost on a
+ * weak network) → the order already made, never a second one.
+ */
+export async function createOrder(req, res) {
+  if (req.file) return createOrderFromOlderPage(req, res);
+
+  const customerId = req.customer._id;
+  const { draftId, receipt, details, images, voice } = req.validated.body;
+
+  const made = await Order.findOne({ customer: customerId, draftId }).lean();
+  if (made) return res.json({ order: toCustomerOrder(made) });
+
+  await assertCanOrder(customerId);
+  const files = await claimOrderUploads({ customerId, draftId, receipt, images, voice });
+  const request = {
+    text: details,
+    attachments: [...files.images.map((media) => ({ kind: 'image', ...media })), ...(files.voice ? [{ kind: 'audio', ...files.voice }] : [])],
+  };
+
+  let order;
+  let twin = null;
+  try {
+    order = await orderService.createOrder({ customerId, draftId, links: findOrderLinks(details).shein, request, receipt: files.receipt });
+  } catch (err) {
+    // the same draft, sent twice at the same moment: the other request made it
+    if (err?.code === 11000 && err.keyPattern?.draftId) twin = await Order.findOne({ customer: customerId, draftId }).lean();
+    if (!twin) {
+      await releaseOrderUploads({ customerId, draftId });
+      throw err;
+    }
+  }
+
+  await consumeOrderUploads({ customerId, ids: files.ids });
+  res.status(twin ? 200 : 201).json({ order: toCustomerOrder(twin ?? order) });
+}
+
+/** A page opened before the free text box: the receipt comes as a file, with the links typed one by one + notes. */
+async function createOrderFromOlderPage(req, res) {
+  const { links, note } = req.validated.body;
+  await assertCanOrder(req.customer._id);
 
   const receipt = await uploadImage(req.file.buffer, { folder: 'receipts' });
   try {

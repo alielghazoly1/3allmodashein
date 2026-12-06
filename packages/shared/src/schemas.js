@@ -5,9 +5,9 @@
  */
 import { z } from 'zod';
 import { isValidEgyptianPhone, normalizeEgyptianPhone, toLatinDigits } from './phone.js';
-import { isValidProductLink, normalizeProductLink, MAX_LINK_LENGTH } from './links.js';
+import { findOrderLinks, isValidProductLink, normalizeProductLink, MAX_LINK_LENGTH } from './links.js';
 import { sanitizeText } from './text.js';
-import { ORDER_LIMITS, PASSWORD_RULES, SUPPORT_LIMITS } from './constants.js';
+import { ORDER_LIMITS, ORDER_UPLOADS, PASSWORD_RULES, SUPPORT_LIMITS } from './constants.js';
 import { ROLE_LIST } from './roles.js';
 import { SIMPLE_STATUS_TARGETS } from './orderStatus.js';
 import { SUPPORT_TOPIC_LIST } from './support.js';
@@ -50,6 +50,23 @@ const optionalText = (max, message) =>
     .max(max, message)
     .optional()
     .transform((value) => sanitizeText(value) || undefined);
+
+export const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i, 'معرّف غير صالح');
+
+/**
+ * Shape of a voice note (bar heights 0–100) measured while recording, sent as a JSON string
+ * in the upload form. Purely cosmetic → anything invalid is simply dropped.
+ */
+export const voiceWaveformSchema = z
+  .preprocess((value) => {
+    if (typeof value !== 'string' || value === '') return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }, z.array(z.number().int().min(0).max(100)).max(SUPPORT_LIMITS.maxWaveformBars).optional())
+  .catch(undefined);
 
 const ARABIC_THOUSANDS = new RegExp(`[\\s,${String.fromCodePoint(0x66c)}]`, 'g'); // 1,250 / ١٬٢٥٠
 const ARABIC_DECIMAL = new RegExp(String.fromCodePoint(0x66b), 'g'); // ١٢٥٠٫٥
@@ -224,10 +241,59 @@ export const orderNoteSchema = optionalText(
   `الملاحظات أقصى حد ${ORDER_LIMITS.maxNoteLength} حرف`,
 );
 
-/** POST /orders — multipart body: the receipt is the file, `links` arrives as a JSON string. */
-export const createOrderSchema = z.strictObject({
+/**
+ * The page as it was before one free text box (a list of links + notes, the receipt sent as the file): a page
+ * opened before the update can still send its order. POST /orders, multipart.
+ */
+export const legacyCreateOrderSchema = z.strictObject({
   links: z.preprocess(parseJson, productLinksSchema),
   note: orderNoteSchema,
+});
+
+/** What the customer writes with an order: the bag / product links, and under them what they want. */
+export const orderDetailsSchema = optionalText(ORDER_LIMITS.maxDetailsLength, `الكلام أقصى حد ${ORDER_LIMITS.maxDetailsLength} حرف`);
+
+export const ORDER_NEEDS_PRODUCTS = 'حط لينك الباج أو المنتجات من SHEIN — أو ضيف صور للمنتجات أو فويس — عشان نعرف إنت طالب إيه';
+
+/**
+ * Why an order can't tell the team what to buy yet (null = it can): it needs a SHEIN link, a photo or a voice note.
+ * The page checks it as the customer types; the API with the same words.
+ */
+export function orderRequestProblem({ details, images = 0, voice = false }) {
+  const { shein } = findOrderLinks(details);
+  if (shein.length > ORDER_LIMITS.maxLinks) return `أقصى عدد ${ORDER_LIMITS.maxLinks} لينك في الطلب الواحد — ابعت الباقي في طلب تاني`;
+  if (!shein.length && !images && !voice) return ORDER_NEEDS_PRODUCTS;
+  return null;
+}
+
+const uploadIdSchema = (message) => z.string({ error: message }).regex(/^[a-f\d]{24}$/i, message);
+
+/**
+ * POST /orders (JSON). The files were already uploaded one by one while the page was filled (POST /orders/uploads)
+ * — the order names them. `draftId` is made by the page: sending the same order twice (a double tap, or again
+ * after the answer got lost on a weak network) returns the order already made instead of a second one.
+ */
+export const createOrderSchema = z
+  .strictObject({
+    draftId: z.string({ error: 'حدّث الصفحة وجرب تاني' }).regex(/^[A-Za-z0-9_-]{8,64}$/, 'حدّث الصفحة وجرب تاني'),
+    receipt: uploadIdSchema('ارفع صورة وصل الدفع'),
+    details: orderDetailsSchema,
+    images: z
+      .array(uploadIdSchema('صورة غير صالحة'), { error: 'صور غير صالحة' })
+      .max(ORDER_LIMITS.maxRequestImages, `أقصى عدد ${ORDER_LIMITS.maxRequestImages} صور في الطلب`)
+      .transform((ids) => [...new Set(ids)])
+      .default([]),
+    voice: uploadIdSchema('الفويس غير صالح').optional(),
+  })
+  .superRefine((order, ctx) => {
+    const problem = orderRequestProblem({ details: order.details, images: order.images.length, voice: Boolean(order.voice) });
+    if (problem) ctx.addIssue({ code: 'custom', path: ['details'], message: problem });
+  });
+
+/** POST /orders/uploads — one file of an order being prepared (multipart: the file is `file`). */
+export const orderUploadSchema = z.strictObject({
+  purpose: z.enum(ORDER_UPLOADS.purposes, { error: 'نوع الملف غير معروف' }),
+  waveform: voiceWaveformSchema,
 });
 
 /* ───────────────────────── admin ───────────────────────── */
@@ -303,8 +369,6 @@ export const sortOrderSchema = z.strictObject({
 
 /* ───────────────────────── support ───────────────────────── */
 
-export const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i, 'معرّف غير صالح');
-
 /**
  * Text of a support message. Optional because a message can be only a photo or a voice
  * note — the API then checks that SOMETHING was sent (text, photo or voice).
@@ -314,21 +378,6 @@ export const supportMessageSchema = z
   .max(SUPPORT_LIMITS.maxMessageLength, `الرسالة أقصى حد ${SUPPORT_LIMITS.maxMessageLength} حرف`)
   .optional()
   .transform((text) => sanitizeText(text) || undefined);
-
-/**
- * Shape of a voice note (bar heights 0–100) measured while recording, sent as a JSON string
- * in the upload form. Purely cosmetic → anything invalid is simply dropped.
- */
-export const voiceWaveformSchema = z
-  .preprocess((value) => {
-    if (typeof value !== 'string' || value === '') return value;
-    try {
-      return JSON.parse(value);
-    } catch {
-      return null;
-    }
-  }, z.array(z.number().int().min(0).max(100)).max(SUPPORT_LIMITS.maxWaveformBars).optional())
-  .catch(undefined);
 
 export const createTicketSchema = z.strictObject({
   topic: z.enum(SUPPORT_TOPIC_LIST, { error: 'اختار موضوع الرسالة' }),

@@ -60,7 +60,36 @@ export function registerCustomer(c, overrides = {}) {
   return c.post('/api/auth/register').send({ name: 'Mona Ali', phone: '01012345678', password: 'secret123', ...overrides });
 }
 
-export function createOrder(c, { links = [SHEIN_LINK], note } = {}) {
+/** One file of an order being prepared, uploaded the moment it is picked — as the page does. */
+export function uploadOrderFile(c, purpose = 'receipt', { buffer, waveform } = {}) {
+  const voice = purpose === 'voice';
+  const req = c.post('/api/orders/uploads').field('purpose', purpose);
+  if (waveform) req.field('waveform', JSON.stringify(waveform));
+  return req.attach('file', buffer ?? (voice ? WAV : PNG), voice ? { filename: 'voice.wav', contentType: 'audio/wav' } : { filename: 'photo.png', contentType: 'image/png' });
+}
+
+let draftCount = 0;
+export const newDraftId = () => `test-draft-${(draftCount += 1)}`;
+
+/**
+ * Places an order as the page does: the receipt is uploaded first, then the order names it and sends what the
+ * customer wrote (`details`, or the links + note joined as one text). Resolves with the answer of the step that
+ * failed, or of the order.
+ */
+export async function createOrder(c, { links = [SHEIN_LINK], note, details, images = [], voice, draftId = newDraftId() } = {}) {
+  const receipt = await uploadOrderFile(c, 'receipt');
+  if (receipt.status !== 201) return receipt;
+  return c.post('/api/orders').send({
+    draftId,
+    receipt: receipt.body.upload.id,
+    details: details ?? [...links, note].filter(Boolean).join('\n'),
+    images,
+    ...(voice && { voice }),
+  });
+}
+
+/** An order from a page opened before the free text box: links typed one by one + notes, the receipt as the file. */
+export function createOrderFromOlderPage(c, { links = [SHEIN_LINK], note } = {}) {
   const req = c.post('/api/orders').field('links', JSON.stringify(links));
   if (note) req.field('note', note);
   return req.attach('receipt', PNG, { filename: 'receipt.png', contentType: 'image/png' });

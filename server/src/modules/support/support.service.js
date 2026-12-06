@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
-import { ORDER_CODE, TICKET_CODE_PREFIX, UPLOAD_LIMITS } from '@3allmoda/shared';
+import { ORDER_CODE, TICKET_CODE_PREFIX } from '@3allmoda/shared';
 import { SupportTicket } from '../../models/SupportTicket.js';
 import { ApiError } from '../../core/ApiError.js';
-import { deleteMedia, uploadAudio, uploadImages } from '../../services/storage.js';
+import { deleteMedia, uploadImages } from '../../services/storage.js';
+import { storeVoiceNote } from '../../services/voiceNotes.js';
 
 export const TICKET_POPULATE = [
   { path: 'order', select: 'code status' },
@@ -31,24 +32,13 @@ export function assertHasContent(text, media = NO_MEDIA) {
   throw ApiError.unprocessable(message, [{ field: 'message', message }]);
 }
 
-const VOICE_GRACE_SECONDS = 5;
-
-async function storeVoice(file, waveform) {
-  const voice = await uploadAudio(file.buffer, { folder: 'support/voice' });
-  if (voice.duration > UPLOAD_LIMITS.maxVoiceSeconds + VOICE_GRACE_SECONDS) {
-    await deleteMedia([voice]);
-    throw ApiError.badRequest(`الفويس طويل — أقصى مدة ${UPLOAD_LIMITS.maxVoiceSeconds / 60} دقايق`, undefined, 'FILE_TOO_LARGE');
-  }
-  return { ...voice, ...(waveform?.length && { waveform }) };
-}
-
 /** Uploads the photos and the voice note of a message → attachments to store. */
 export async function storeAttachments(media = NO_MEDIA, { waveform } = {}) {
   const images = media.images.length
     ? (await uploadImages(media.images.map((file) => file.buffer), { folder: 'support' })).map((image) => ({ ...image, kind: 'image' }))
     : [];
   try {
-    const voice = media.voice ? [await storeVoice(media.voice, waveform)] : [];
+    const voice = media.voice ? [await storeVoiceNote(media.voice, { folder: 'support/voice', waveform })] : [];
     return [...images, ...voice];
   } catch (err) {
     await deleteMedia(images);

@@ -1,98 +1,109 @@
-import { useEffect, useRef, useState } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { shallowEqual, useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { z } from 'zod';
-import { Lightbulb, LockKeyhole, Send, TriangleAlert } from 'lucide-react';
-import { ORDER_LIMITS, productLinkSchema } from '@3allmoda/shared';
-import {
-  Alert,
-  Button,
-  Card,
-  CardBody,
-  CardHeader,
-  CharCount,
-  ErrorAlert,
-  Field,
-  ImageDropzone,
-  PageHeader,
-  TextArea,
-  UploadProgressBar,
-  applyServerErrors,
-  prepareImage,
-  useDocumentTitle,
-  useUploadProgress,
-} from '@3allmoda/ui';
-import { useCreateOrderMutation } from '../ordersApi';
-import { LinksField } from '../components/LinksField';
+import { CloudUpload, LockKeyhole, Send, TriangleAlert } from 'lucide-react';
+import { Alert, Button, Card, CardBody, CardHeader, ErrorAlert, ImageViewer, PageHeader, useDocumentTitle } from '@3allmoda/ui';
+import { useAuth } from '../../auth/useAuth';
 import { useAppConfig } from '../../config/configApi';
 import { ErrorSupportActions, WhatsAppSupportButton } from '../../support/components/ContactSupport';
+import { selectUploadSummary } from '../draft/orderDraftSlice';
+import { openDraft, retryFailed, sendOrder } from '../draft/orderDraftThunks';
+import { ReceiptPicker } from '../components/ReceiptPicker';
+import { OrderRequestComposer } from '../components/OrderRequestComposer';
 
-const newOrderSchema = z.object({
-  receipt: z.custom((value) => value instanceof File, 'ارفع صورة وصل الدفع'),
-  links: z
-    .array(z.object({ value: productLinkSchema }))
-    .min(1, 'حط لينك واحد على الأقل')
-    .max(ORDER_LIMITS.maxLinks, `أقصى عدد ${ORDER_LIMITS.maxLinks} لينك`),
-  note: z.string().max(ORDER_LIMITS.maxNoteLength, `الملاحظات أقصى حد ${ORDER_LIMITS.maxNoteLength} حرف`),
-});
+const reveal = (element) => element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-/** API field names → form field names (links.2 → links.2.value). */
-const toFormField = (field) => field.replace(/^links\.(\d+)$/, 'links.$1.value');
+/** The send button, always within reach on phones — it also says what the files are doing in the background. */
+function SubmitBar() {
+  const sending = useSelector((state) => state.orderDraft.sending);
+  const { total, uploaded, uploading } = useSelector(selectUploadSummary, shallowEqual);
+  const label =
+    sending === 'waiting' ? `بنخلّص رفع الملفات… (${uploaded} من ${total})` : sending === 'sending' ? 'بنسجل طلبك…' : 'إرسال الطلب للتأكيد';
+
+  return (
+    <div className="sticky bottom-20 z-20 sm:static">
+      <div className="rounded-3xl border border-line/80 bg-white/90 p-3 shadow-lift backdrop-blur sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
+        {uploading > 0 && sending === 'idle' && (
+          <p className="mb-2 flex items-center justify-center gap-1.5 text-xs font-semibold text-ink-soft" role="status">
+            <CloudUpload className="size-4 animate-pulse text-blush-600" aria-hidden />
+            بنرفع ملفاتك في الخلفية ({uploaded} من {total}) — كمّل عادي
+          </p>
+        )}
+        <Button type="submit" size="lg" fullWidth loading={sending !== 'idle'} icon={Send}>
+          {label}
+        </Button>
+      </div>
+      <p className="mt-3 hidden items-center justify-center gap-1.5 text-xs text-ink-muted sm:flex">
+        <LockKeyhole className="size-3.5" /> الوصل والصور والفويس بيشوفهم فريقنا بس، ومحدش غيرك يقدر يشوف طلبك.
+      </p>
+    </div>
+  );
+}
 
 export default function NewOrderPage() {
   useDocumentTitle('تأكيد طلب جديد');
+  const dispatch = useDispatch();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { uploads, support } = useAppConfig();
-  const [createOrder] = useCreateOrderMutation();
-  const [submitError, setSubmitError] = useState(null);
-  const errorRef = useRef(null);
-  const { uploadId, progress } = useUploadProgress();
-
-  const {
-    control,
-    register,
-    handleSubmit,
-    setValue,
-    setError,
-    clearErrors,
-    formState: { errors, isSubmitting },
-  } = useForm({
-    resolver: zodResolver(newOrderSchema),
-    defaultValues: { receipt: null, links: [{ value: '' }], note: '' },
+  const owner = useSelector((state) => state.orderDraft.owner);
+  const sending = useSelector((state) => state.orderDraft.sending);
+  const sendError = useSelector((state) => state.orderDraft.sendError);
+  const busy = useSelector((state) => {
+    const draft = state.orderDraft;
+    return draft.sending !== 'idle' || [draft.receipt, ...draft.images, draft.voice].some((item) => item?.status === 'uploading');
   });
-  const note = useWatch({ control, name: 'note' });
+  const [viewer, setViewer] = useState(null); // { images, index }
+  const receiptRef = useRef(null);
+  const requestRef = useRef(null);
+  const textareaRef = useRef(null);
+  const errorRef = useRef(null);
+
+  // this account's draft (the one in memory, or the one saved on this device) — before the first paint, so nothing jumps
+  useLayoutEffect(() => {
+    if (user?.id) dispatch(openDraft(user.id));
+  }, [dispatch, user?.id]);
+
+  // back online: the files that failed because of the network go again by themselves
+  useEffect(() => {
+    const onOnline = () => dispatch(retryFailed());
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [dispatch]);
+
+  // closing the tab while a file is on its way would lose it
+  useEffect(() => {
+    if (!busy) return undefined;
+    const warn = (event) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [busy]);
 
   // bring the explanation into view when sending fails
   useEffect(() => {
-    if (submitError) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [submitError]);
+    if (sendError) reveal(errorRef.current);
+  }, [sendError]);
 
-  const onSubmit = handleSubmit(async ({ receipt, links, note: text }) => {
-    setSubmitError(null);
-
-    let image;
-    try {
-      image = await prepareImage(receipt);
-    } catch (err) {
-      setError('receipt', { type: 'file', message: err.message });
+  const submit = async (event) => {
+    event?.preventDefault();
+    const result = await dispatch(sendOrder());
+    if (result.order) {
+      toast.success('تم إرسال طلبك! جاري التحقق من عملية الدفع');
+      navigate(`/orders/${result.order.id}`, { replace: true });
       return;
     }
-
-    const formData = new FormData();
-    formData.append('receipt', image);
-    formData.append('links', JSON.stringify(links.map((link) => link.value)));
-    if (text.trim()) formData.append('note', text.trim());
-
-    try {
-      const order = await createOrder({ formData, uploadId }).unwrap();
-      toast.success('تم إرسال طلبك! جاري التحقق من عملية الدفع');
-      navigate(`/orders/${order.id}`, { replace: true });
-    } catch (err) {
-      if (!applyServerErrors(err, setError, undefined, toFormField)) setSubmitError(err);
+    // show what stops it, where it applies
+    if (result.problems?.receipt) reveal(receiptRef.current);
+    else if (result.problems) {
+      reveal(requestRef.current);
+      if (result.problems.details) textareaRef.current?.focus({ preventScroll: true });
     }
-  });
+  };
+
+  if (!user || owner !== user.id) return null; // for the one moment before this account's draft is open
+
+  const sendingNow = sending === 'sending';
 
   return (
     <>
@@ -100,7 +111,7 @@ export default function NewOrderPage() {
         backTo="/orders"
         backLabel="طلباتي"
         title="تأكيد طلب جديد"
-        description="ارفع صورة وصل الدفع وحط لينكات منتجاتك من SHEIN، وإحنا هنراجع ونأكد طلبك."
+        description="ارفع وصل الدفع، وابعتلنا لينك الباج أو المنتجات واكتب تحته اللي عايزه — وإحنا هنراجع ونأكد طلبك."
       />
 
       {!uploads.available && (
@@ -115,94 +126,45 @@ export default function NewOrderPage() {
         </Alert>
       )}
 
-      <form onSubmit={onSubmit} noValidate className="space-y-5">
-        <Card>
+      <form onSubmit={submit} noValidate className="space-y-5">
+        <Card ref={receiptRef}>
           <CardHeader step={1} title="صورة وصل الدفع" description="صورة واضحة لعملية التحويل (إنستاباي، فودافون كاش، …)." />
           <CardBody>
-            <Controller
-              control={control}
-              name="receipt"
-              render={({ field, fieldState }) => (
-                <Field error={fieldState.error?.message}>
-                  <ImageDropzone
-                    value={field.value}
-                    onChange={(file) => {
-                      field.onChange(file);
-                      if (file) clearErrors('receipt');
-                    }}
-                    onError={(message) => setError('receipt', { type: 'file', message })}
-                    invalid={Boolean(fieldState.error)}
-                    disabled={isSubmitting}
-                    uploading={isSubmitting}
-                    progress={progress}
-                    uploadLabel="جاري رفع الوصل"
-                    processingLabel="بنحفظ الوصل…"
-                    title="اسحب صورة الوصل هنا أو اضغط للاختيار"
-                  />
-                </Field>
-              )}
-            />
+            <ReceiptPicker disabled={sendingNow} onView={(image) => setViewer({ images: [image], index: 0 })} />
           </CardBody>
         </Card>
 
-        <Card>
-          <CardHeader step={2} title="لينكات المنتجات" description="حط لينك الباج (Bag) من SHEIN، أو لينك كل منتج لوحده." />
-          <CardBody className="space-y-4">
-            <LinksField control={control} register={register} setValue={setValue} errors={errors.links} />
-            <div className="flex gap-3 rounded-2xl bg-gold-50 px-4 py-3 text-sm leading-relaxed text-gold-900 ring-1 ring-gold-200/60">
-              <Lightbulb className="mt-0.5 size-[18px] shrink-0 text-gold-600" />
-              <p>
-                من تطبيق SHEIN اضغط <b>مشاركة</b> وانسخ اللينك، وبعدين الصقه هنا. لو نسخت رسالة فيها كذا لينك، هنفصلهم لك تلقائياً.
-              </p>
-            </div>
-          </CardBody>
-        </Card>
-
-        <Card>
-          <CardHeader step={3} title="ملاحظات" description="اختياري — المقاسات، الألوان، أو أي تفاصيل تحب نعرفها." />
+        <Card ref={requestRef}>
+          <CardHeader
+            step={2}
+            title="أضف لينك الباج أو لينكات المنتجات"
+            description="ولو الباج فيها أكتر من منتج، اوصف لنا تحت اللينك اللي إنت عايزه — وتقدر تبعت صور أو فويس كمان."
+          />
           <CardBody>
-            <Field error={errors.note?.message} action={<CharCount value={note} max={ORDER_LIMITS.maxNoteLength} />}>
-              <TextArea
-                rows={4}
-                maxLength={ORDER_LIMITS.maxNoteLength + 50}
-                placeholder="مثال: الفستان مقاس M والجزمة مقاس 38"
-                invalid={Boolean(errors.note)}
-                aria-label="ملاحظات"
-                {...register('note')}
-              />
-            </Field>
+            <OrderRequestComposer disabled={sendingNow} textareaRef={textareaRef} onViewImages={(images, index) => setViewer({ images, index })} />
           </CardBody>
         </Card>
 
-        {submitError && (
+        {sendError && (
           <div ref={errorRef}>
             <ErrorAlert
-              error={submitError}
+              error={sendError}
               title="الطلب متبعتش"
-              onRetry={onSubmit}
+              onRetry={submit}
               renderSupport={(details) => <ErrorSupportActions details={details} />}
             />
           </div>
         )}
 
-        <div className="sticky bottom-20 z-20 sm:static">
-          <div className="rounded-3xl border border-line/80 bg-white/90 p-3 shadow-lift backdrop-blur sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
-            <Button type="submit" size="lg" fullWidth loading={isSubmitting} icon={Send}>
-              {!isSubmitting
-                ? 'إرسال الطلب للتأكيد'
-                : progress?.phase === 'uploading'
-                  ? `جاري رفع الوصل… ${progress.percent}%`
-                  : progress?.phase === 'processing'
-                    ? 'بنحفظ الوصل ونسجل طلبك…'
-                    : 'بنجهز الوصل…'}
-            </Button>
-            {isSubmitting && progress && <UploadProgressBar progress={progress} label="جاري رفع الوصل" processingLabel="بنسجل طلبك…" className="mt-3" />}
-          </div>
-          <p className="mt-3 hidden items-center justify-center gap-1.5 text-xs text-ink-muted sm:flex">
-            <LockKeyhole className="size-3.5" /> الصور واللينكات بتتراجع من فريقنا بس، ومحدش غيرك يقدر يشوف طلبك.
-          </p>
-        </div>
+        <SubmitBar />
       </form>
+
+      <ImageViewer
+        images={viewer?.images ?? []}
+        index={viewer?.index ?? null}
+        onIndexChange={(index) => setViewer((current) => ({ ...current, index }))}
+        onClose={() => setViewer(null)}
+      />
     </>
   );
 }

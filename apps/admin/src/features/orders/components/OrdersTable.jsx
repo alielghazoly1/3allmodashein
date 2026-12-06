@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router';
-import { AlarmClock, ChevronLeft, Images, Link2, UserRound } from 'lucide-react';
+import { AlarmClock, Camera, ChevronLeft, ImageIcon, Link2, Mic, UserRound } from 'lucide-react';
 import { PERMISSIONS as P, formatDateTime, formatMoney, formatPhone, formatRelative, formatWaited } from '@3allmoda/shared';
 import { Ltr, OrderProgress, Skeleton, StatusBadge, cn, useNow } from '@3allmoda/ui';
 import { usePermissions } from '../../auth/useAuth';
@@ -81,7 +81,7 @@ export function OrdersTable({
             {!hideCustomer && <th className="px-4 py-3 text-start font-semibold">العميل</th>}
             <th className="px-4 py-3 text-start font-semibold">الحالة</th>
             {!compact && <th className="px-4 py-3 text-start font-semibold">الفريق</th>}
-            {!compact && <th className="px-4 py-3 text-start font-semibold">اللينكات</th>}
+            {!compact && <th className="px-4 py-3 text-start font-semibold">المحتوى</th>}
             {showAmount && <th className="px-4 py-3 text-start font-semibold">المبلغ الواصل</th>}
             <th className="px-4 py-3 text-start font-semibold">تاريخ الطلب</th>
             <th className="w-10" />
@@ -122,14 +122,32 @@ export function OrdersTable({
               )}
               {!compact && (
                 <td className="px-4 py-3.5 text-ink-soft tabular-nums">
-                  <span className="inline-flex items-center gap-1">
-                    <Link2 className="size-3.5" /> {order.linksCount}
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {order.linksCount > 0 && (
+                      <span className="inline-flex items-center gap-1" title="لينكات SHEIN">
+                        <Link2 className="size-3.5" aria-hidden /> {order.linksCount}
+                        <span className="sr-only">لينك</span>
+                      </span>
+                    )}
+                    {order.imagesCount > 0 && (
+                      <span className="inline-flex items-center gap-1" title="صور من العميل">
+                        <ImageIcon className="size-3.5" aria-hidden /> {order.imagesCount}
+                        <span className="sr-only">صور من العميل</span>
+                      </span>
+                    )}
+                    {order.hasVoice && (
+                      <span className="inline-flex items-center gap-1 text-blush-700" title="فيه فويس من العميل">
+                        <Mic className="size-3.5" aria-hidden /> <span className="text-xs font-semibold">فويس</span>
+                      </span>
+                    )}
+                    {order.photosCount > 0 && (
+                      <span className="inline-flex items-center gap-1" title="صور الفرز">
+                        <Camera className="size-3.5" aria-hidden /> {order.photosCount}
+                        <span className="sr-only">صور فرز</span>
+                      </span>
+                    )}
+                    {!order.linksCount && !order.imagesCount && !order.hasVoice && !order.photosCount && <span className="text-ink-muted">—</span>}
                   </span>
-                  {order.photosCount > 0 && (
-                    <span className="ms-3 inline-flex items-center gap-1">
-                      <Images className="size-3.5" /> {order.photosCount}
-                    </span>
-                  )}
                 </td>
               )}
               {showAmount && <td className="px-4 py-3.5 font-semibold tabular-nums">{order.receivedAmount != null ? formatMoney(order.receivedAmount) : '—'}</td>}

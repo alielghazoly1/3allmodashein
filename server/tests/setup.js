@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import '../src/models/Customer.js';
 import '../src/models/Admin.js';
 import '../src/models/Order.js';
+import '../src/models/OrderUpload.js';
 import '../src/models/SupportTicket.js';
 import '../src/models/Settings.js';
 import '../src/models/Activity.js';

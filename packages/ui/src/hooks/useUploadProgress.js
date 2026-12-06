@@ -16,3 +16,12 @@ export function useUploadProgress() {
   );
   return { uploadId, progress };
 }
+
+/** Progress of an upload started elsewhere under a known id (e.g. a file of a draft kept in the store) — null when idle. */
+export function useUploadProgressOf(uploadId) {
+  return useSyncExternalStore(
+    uploadProgress.subscribe,
+    () => (uploadId ? uploadProgress.get(uploadId) : null),
+    () => null,
+  );
+}

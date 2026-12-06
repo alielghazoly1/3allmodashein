@@ -43,6 +43,7 @@ export const ROW_FIELDS = {
   status: 1,
   customer: 1,
   links: 1,
+  'request.attachments.kind': 1,
   'photos.publicId': 1,
   'payment.receivedAmount': 1,
   createdAt: 1,

@@ -40,9 +40,30 @@ export const ORDER_LIMITS = Object.freeze({
   maxSplitProducts: 100,
   maxSplitQty: 99,
   maxSplitNoteLength: 120,
+  /** Notes of the orders sent before the page had one free text box (they are still shown). */
   maxNoteLength: 500,
+  /** What the customer writes with the order: the bag / product links, and under them what they want. */
+  maxDetailsLength: 5000,
+  /** Photos the customer adds to the order (screenshots of the bag, of a product, a size chart…). */
+  maxRequestImages: 25,
+  /** The voice note sent with an order (support messages keep UPLOAD_LIMITS.maxVoiceSeconds). */
+  maxVoiceSeconds: 240,
   /** Anti-spam only — customers can have many orders under review at the same time. */
   maxPendingPerCustomer: 20,
+});
+
+/**
+ * The files of an order being prepared are uploaded one by one while the customer fills the page
+ * (POST /orders/uploads), and become the order's when it is sent. Until then they are "pending".
+ */
+export const ORDER_UPLOADS = Object.freeze({
+  purposes: Object.freeze(['receipt', 'image', 'voice']),
+  /** Never sent with an order within this time → deleted. */
+  keepHours: 24,
+  /** The page forgets a saved draft a little before its files are deleted. */
+  draftKeepHours: 20,
+  /** Uploaded and not sent yet, per customer — a full order is 27 files (25 photos, the receipt, a voice note). */
+  maxPending: 60,
 });
 
 export const SUPPORT_LIMITS = Object.freeze({

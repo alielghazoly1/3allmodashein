@@ -13,14 +13,22 @@ export function generateOrderCode() {
   return code;
 }
 
-export async function createOrder({ customerId, links, note, receipt }) {
+/**
+ * A new order, waiting for its payment to be checked.
+ *   request — what the customer wrote + their photos / voice note (the page since the free text box)
+ *   note    — orders sent from a page opened before it (links typed one by one + notes)
+ *   draftId — made by the customer's page: the same draft can never become two orders (unique per customer)
+ */
+export async function createOrder({ customerId, links, note, request, receipt, draftId }) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
       return await Order.create({
         code: generateOrderCode(),
         customer: customerId,
         links,
+        ...(request && { request }),
         note,
+        ...(draftId && { draftId }),
         receipt,
         status: S.PENDING,
         timeline: [{ status: S.PENDING }],

@@ -159,7 +159,8 @@ export function MessageThread({ messages = [], viewer, customerLabel = 'العم
 
 /* ───────────────────────── message box ───────────────────────── */
 
-function LiveLevels({ levels }) {
+/** The microphone's level while recording (the latest 40 samples). */
+export function LiveLevels({ levels }) {
   const bars = Array.from({ length: 40 }, (_, i) => levels[levels.length - 40 + i] ?? 0);
   return (
     <div className="flex h-7 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden" aria-hidden>

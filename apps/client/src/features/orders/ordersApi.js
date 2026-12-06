@@ -19,9 +19,22 @@ export const ordersApi = api.injectEndpoints({
       providesTags: (_result, _error, id) => [{ type: 'Order', id }],
     }),
 
-    // uploadId → live upload progress (useUploadProgress)
+    /**
+     * One file of the order being prepared (receipt, photo or voice note), sent the moment it is picked.
+     * arg: { formData: { purpose, file, waveform? }, uploadId } — uploadId → live progress (useUploadProgressOf)
+     */
+    uploadOrderFile: build.mutation({
+      query: ({ formData, uploadId }) => ({ url: '/orders/uploads', method: 'POST', body: formData, uploadId }),
+      transformResponse: (response) => response.upload,
+    }),
+    /** A file taken off the page before sending. */
+    discardOrderFile: build.mutation({
+      query: (id) => ({ url: `/orders/uploads/${id}`, method: 'DELETE' }),
+    }),
+
+    /** arg: { draftId, receipt, details, images, voice } — the files by the ids their upload returned. */
     createOrder: build.mutation({
-      query: ({ formData, uploadId }) => ({ url: '/orders', method: 'POST', body: formData, uploadId }),
+      query: (body) => ({ url: '/orders', method: 'POST', body }),
       transformResponse: (response) => response.order,
       invalidatesTags: [LIST],
       // put the new order straight into the cache → the details page opens instantly

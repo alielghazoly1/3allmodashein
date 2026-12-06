@@ -44,6 +44,45 @@ export function FilePreviewImage({ file, className }) {
 }
 
 /**
+ * Drag & drop + click to pick images, around any content (the content draws itself from `isDragActive`).
+ *   <ImageDropTarget onFiles={(files) => …} onReject={(message) => …} multiple>
+ *     {({ isDragActive, open }) => …}
+ *   </ImageDropTarget>
+ *   noClick — only drops (and `open()` from a button inside) pick files
+ *   inputProps — on the hidden file input (e.g. its name)
+ */
+export function ImageDropTarget({
+  onFiles,
+  onReject,
+  multiple = false,
+  maxFiles = 0,
+  disabled = false,
+  noClick = false,
+  inputProps,
+  className,
+  children,
+  ...rest
+}) {
+  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
+    accept: IMAGE_ACCEPT,
+    maxSize: UPLOAD_LIMITS.maxPickBytes, // big phone photos are compressed before upload
+    multiple,
+    maxFiles,
+    disabled,
+    noClick,
+    noKeyboard: noClick,
+    onDropAccepted: (files) => onFiles(files),
+    onDropRejected: ([rejection]) => onReject?.(dropzoneErrorMessage(rejection)),
+  });
+  return (
+    <div {...getRootProps({ className, ...rest })}>
+      <input {...getInputProps(inputProps)} />
+      {children({ isDragActive, open })}
+    </div>
+  );
+}
+
+/**
  * Single image upload with drag & drop, click, and camera on phones.
  *   <ImageDropzone value={file} onChange={setFile} onError={showError} />
  *   uploading + progress → the preview shows the live upload (percentage, then "saving…")

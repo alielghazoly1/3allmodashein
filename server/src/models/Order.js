@@ -59,18 +59,63 @@ const linkSplitSchema = new mongoose.Schema(
   { _id: false },
 );
 
+/** A photo or the voice note the customer sent with the order (private Cloudinary asset, like the receipt). */
+const attachmentSchema = new mongoose.Schema(
+  {
+    kind: { type: String, enum: ['image', 'audio'], required: true },
+    publicId: { type: String, required: true },
+    version: Number,
+    format: String,
+    width: Number,
+    height: Number,
+    bytes: Number,
+    /** Voice note: seconds, and the shape drawn while it was recorded (bars 0–100). */
+    duration: Number,
+    waveform: { type: [Number], default: undefined },
+  },
+  { _id: false },
+);
+
+/**
+ * What the customer asked for, as they wrote it: one text (the bag / product links and, under them, what they want),
+ * photos and a voice note. Orders sent before this existed have `links` + `note` only.
+ */
+const requestSchema = new mongoose.Schema(
+  {
+    text: { type: String, maxlength: ORDER_LIMITS.maxDetailsLength },
+    attachments: {
+      type: [attachmentSchema],
+      default: [],
+      validate: {
+        validator: (items) =>
+          items.filter((item) => item.kind === 'image').length <= ORDER_LIMITS.maxRequestImages && items.filter((item) => item.kind === 'audio').length <= 1,
+        message: 'Too many attachments',
+      },
+    },
+  },
+  { _id: false },
+);
+
 const orderSchema = new mongoose.Schema(
   {
     code: { type: String, required: true, unique: true },
     customer: { type: ObjectId, ref: 'Customer', required: true },
+    /**
+     * The SHEIN links of the order — found in what the customer wrote (request.text), or typed one by one on the page
+     * before it. What the team opens, splits into products and buys. May be empty: photos or a voice note instead.
+     */
     links: {
       type: [String],
       validate: {
-        validator: (links) => links.length >= 1 && links.length <= ORDER_LIMITS.maxLinks,
+        validator: (links) => links.length <= ORDER_LIMITS.maxLinks,
         message: 'Invalid number of links',
       },
     },
+    request: { type: requestSchema, default: undefined },
+    /** Notes of an order sent before the free text box (new orders write everything in request.text). */
     note: { type: String, maxlength: ORDER_LIMITS.maxNoteLength },
+    /** Made by the customer's page for this order: sending it again returns this order instead of a second one. */
+    draftId: { type: String, maxlength: 64 },
     receipt: { type: imageSchema, required: true },
     /** Older receipts, kept when the customer re-uploads after a rejection. */
     previousReceipts: { type: [imageSchema], default: [] },
@@ -92,6 +137,8 @@ const orderSchema = new mongoose.Schema(
 );
 
 orderSchema.index({ customer: 1, createdAt: -1, _id: -1 }); // "my orders", paged by (createdAt, _id)
+// the same draft sent twice (double tap, retry after a lost answer) can never make two orders
+orderSchema.index({ customer: 1, draftId: 1 }, { unique: true, partialFilterExpression: { draftId: { $type: 'string' } } });
 // `_id` closes every list index: lists are paged by (createdAt, _id) — see cursorPage
 orderSchema.index({ status: 1, createdAt: -1, _id: -1 });
 orderSchema.index({ createdAt: -1, _id: -1 });

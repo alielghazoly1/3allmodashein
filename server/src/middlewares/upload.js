@@ -1,6 +1,6 @@
 import multer from 'multer';
 import { fileTypeFromBuffer } from 'file-type';
-import { SUPPORT_LIMITS, UPLOAD_LIMITS } from '@3allmoda/shared';
+import { ORDER_LIMITS, SUPPORT_LIMITS, UPLOAD_LIMITS } from '@3allmoda/shared';
 import { ApiError } from '../core/ApiError.js';
 
 const ALLOWED_TYPES = new Set(UPLOAD_LIMITS.allowedImageMimeTypes);
@@ -73,15 +73,35 @@ export function imagesUpload(field, maxFiles) {
   ];
 }
 
-async function assertRealAudio(file) {
+async function assertRealAudio(file, maxSeconds = UPLOAD_LIMITS.maxVoiceSeconds) {
   if (!file.buffer?.length) throw ApiError.badRequest('الفويس فاضي — سجّل تاني', undefined, 'EMPTY_FILE');
   if (file.size > UPLOAD_LIMITS.maxAudioBytes) {
-    throw new ApiError(413, `الفويس طويل جداً — أقصى مدة ${UPLOAD_LIMITS.maxVoiceSeconds / 60} دقايق`, undefined, 'FILE_TOO_LARGE');
+    throw new ApiError(413, `الفويس طويل جداً — أقصى مدة ${maxSeconds / 60} دقايق`, undefined, 'FILE_TOO_LARGE');
   }
   // the real type from the file's bytes (not the name/header the browser sent): webm, ogg/opus, mp4/m4a, mp3, wav
   const type = await fileTypeFromBuffer(file.buffer);
   const mime = type?.mime.split(';')[0].trim(); // "audio/ogg; codecs=opus" → "audio/ogg"
   if (!mime || !AUDIO_TYPES.has(mime)) throw ApiError.badRequest('الملف ده مش تسجيل صوتي سليم', undefined, 'UNSUPPORTED_FILE');
+}
+
+/**
+ * One file of an order being prepared (`file`), checked for what it is for (`purpose`): the receipt and the photos
+ * must be real images, the voice note real audio. The file → req.file.
+ */
+export function orderFileUpload() {
+  return [
+    createMulter(1).single('file'),
+    async (req, _res, next) => {
+      const voice = req.body?.purpose === 'voice';
+      if (!req.file) {
+        const message = voice ? 'الفويس موصلش — سجّله تاني' : 'الصورة موصلتش — اختارها تاني';
+        throw ApiError.badRequest(message, [{ field: 'file', message }], 'FILE_REQUIRED');
+      }
+      if (voice) await assertRealAudio(req.file, ORDER_LIMITS.maxVoiceSeconds);
+      else await assertRealImages([req.file]);
+      next();
+    },
+  ];
 }
 
 /**

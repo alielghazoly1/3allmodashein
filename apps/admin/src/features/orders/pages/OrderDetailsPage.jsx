@@ -26,6 +26,7 @@ import { OrderActions } from '../components/OrderActions';
 import { CustomerCard } from '../components/CustomerCard';
 import { PaymentCard } from '../components/PaymentCard';
 import { LinksCard } from '../components/LinksCard';
+import { RequestCard } from '../components/RequestCard';
 import { useGetTicketsQuery } from '../../support/supportApi';
 import { TicketsList } from '../../support/components/TicketsList';
 
@@ -117,7 +118,10 @@ export default function OrderDetailsPage() {
             </CardBody>
           </Card>
 
-          <LinksCard order={order} />
+          {order.request && <RequestCard order={order} onViewImages={viewImages} />}
+
+          {/* orders sent with photos or a voice note only have no links */}
+          {(order.links.length > 0 || !order.request) && <LinksCard order={order} />}
 
           {order.photos.length > 0 && (
             <Card>
@@ -145,7 +149,7 @@ export default function OrderDetailsPage() {
             </CardBody>
           </Card>
 
-          {order.note && (
+          {!order.request && order.note && (
             <Card>
               <CardHeader icon={NotebookPen} title="ملاحظات العميل" />
               <CardBody>

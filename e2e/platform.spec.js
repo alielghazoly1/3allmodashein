@@ -50,15 +50,12 @@ async function registerCustomer(browser, { name, phone, errors }) {
   return page;
 }
 
+/** Step 1 the receipt (it uploads at once), step 2 the shared text with its links — then send. */
 async function submitOrder(page) {
   await page.goto(`${CLIENT}/orders/new`);
-  await page.locator('input[type=file]').setInputFiles(fixture('receipt.png'));
-  await page.locator('input[aria-label="لينك رقم 1"]').evaluate((input, text) => {
-    const data = new DataTransfer();
-    data.setData('text/plain', text);
-    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, SHEIN_SHARE);
-  await expect(page.locator('input[aria-label="لينك رقم 2"]')).toHaveValue('https://onelink.shein.com/14/abc123');
+  await page.locator('input[name=receipt]').setInputFiles(fixture('receipt.png'));
+  await page.locator('#order-details').fill(SHEIN_SHARE);
+  await expect(page.getByText('لقينا لينكين من SHEIN')).toBeVisible();
   await page.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
 }
 
@@ -228,13 +225,19 @@ test('a customer confirms an order and follows it until delivery', async ({ brow
   await customer.goto(`${CLIENT}/orders/new`);
   await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
   await expect(customer.getByText('ارفع صورة وصل الدفع').first()).toBeVisible();
-  await customer.locator('input[aria-label="لينك رقم 1"]').fill('https://evil.com/phish');
+  await expect(customer.getByText(/حط لينك الباج أو المنتجات من SHEIN/)).toBeVisible();
+  // another site's link is never ordered from — and never clickable
+  await customer.locator('#order-details').fill('عايزة الفستان ده https://evil.com/phish');
+  await expect(customer.getByText(/في لينك مش من SHEIN — مش هنطلب منه/)).toContainText('evil.com');
   await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
-  await expect(customer.getByText('اللينك لازم يكون من موقع أو تطبيق SHEIN')).toBeVisible();
+  await expect(customer.getByText(/حط لينك الباج أو المنتجات من SHEIN/)).toBeVisible();
 
   await submitOrder(customer);
   await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/);
   await expect(customer.getByText('جاري التحقق من عملية الدفع').first()).toBeVisible();
+  // what they wrote, as they wrote it — their SHEIN links clickable
+  await expect(customer.getByRole('heading', { name: 'طلبك' })).toBeVisible();
+  await expect(customer.getByRole('link', { name: 'https://onelink.shein.com/14/abc123' })).toHaveAttribute('rel', /noopener/);
   const code = (await customer.locator('bdi').filter({ hasText: '3M-' }).first().textContent()).trim();
 
   // Accountant confirms the money (amount typed the Arabic way)
@@ -354,6 +357,66 @@ test('the payment reviewer splits a bag link into its products — the customer 
   expect(errors).toEqual([]);
 });
 
+test('a customer explains the order with photos and a voice note — a reload loses nothing — and the team sees and hears them', async ({ browser }) => {
+  const errors = [];
+  const customer = await registerCustomer(browser, { name: 'ياسمين خالد', phone: '01099999999', errors });
+  const WANTED = 'عايزة الطقم اللي في الصور مقاس M — والتفاصيل في الفويس';
+
+  await customer.goto(`${CLIENT}/orders/new`);
+  await customer.locator('input[name=receipt]').setInputFiles(fixture('receipt.png'));
+  await customer.locator('#order-details').fill(WANTED);
+  await customer.locator('input[name=images]').setInputFiles([fixture('product-1.png'), fixture('product-2.png')]);
+
+  // a voice note: record (Chrome's fake microphone), and «تم» adds it to the order
+  await customer.getByRole('button', { name: 'فويس' }).click();
+  await expect(customer.getByRole('group', { name: 'تسجيل فويس' })).toBeVisible();
+  await customer.waitForTimeout(1800);
+  await customer.getByRole('button', { name: 'تم' }).click();
+  await expect(customer.getByRole('group', { name: 'الفويس' })).toBeVisible();
+  await expect(customer.getByRole('button', { name: 'سجّل تاني' })).toBeVisible();
+
+  // every file uploads in the background — and the draft is kept through a reload
+  await expect(customer.getByText(/بنرفع ملفاتك في الخلفية/)).toHaveCount(0);
+  await customer.waitForTimeout(600); // saved on the device a moment after the last change
+  await customer.reload();
+  await expect(customer.locator('#order-details')).toHaveValue(WANTED);
+  await expect(customer.getByText('اترفعت')).toBeVisible();
+  await expect(customer.getByRole('button', { name: 'عرض الصورة 2' })).toBeVisible();
+  await expect(customer.getByRole('group', { name: 'الفويس' })).toBeVisible();
+
+  await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
+  await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/);
+  await expect(customer.getByRole('heading', { name: 'طلبك' })).toBeVisible();
+  await expect(customer.getByText(WANTED)).toBeVisible();
+  await expect(customer.getByRole('list', { name: 'الصور المرفقة' }).getByRole('listitem')).toHaveCount(2);
+  await expect(customer.getByRole('button', { name: 'تشغيل الرسالة الصوتية' })).toHaveCount(1);
+  const code = (await customer.locator('bdi').filter({ hasText: '3M-' }).first().textContent()).trim();
+
+  // the next order starts empty
+  await customer.goto(`${CLIENT}/orders/new`);
+  await expect(customer.locator('#order-details')).toHaveValue('');
+  await expect(customer.getByRole('button', { name: 'ارفع صورة وصل الدفع' })).toBeVisible();
+
+  // The warehouse team (no access to money) sees the request, opens a photo and hears the voice note
+  const sorter = await adminLogin(browser, 'sorter', errors);
+  await sorter.goto(`${ADMIN}/orders`);
+  await expect(sorter.getByRole('row').filter({ hasText: code }).getByText('فويس')).toBeVisible();
+  await openOrderFromSearch(sorter, code);
+  await expect(sorter.getByRole('heading', { name: 'طلب العميل' })).toBeVisible();
+  await expect(sorter.getByText(WANTED)).toBeVisible();
+  await expect(sorter.getByText('مفيش لينكات SHEIN في الطلب ده', { exact: false })).toBeVisible();
+  await expect(sorter.locator('#order-links')).toHaveCount(0);
+  await sorter.getByRole('button', { name: 'عرض الصورة 2' }).first().click();
+  await expect(sorter.getByRole('dialog')).toBeVisible();
+  await sorter.keyboard.press('Escape');
+  await expect(sorter.getByRole('dialog')).toHaveCount(0);
+  await sorter.getByRole('button', { name: 'تشغيل الرسالة الصوتية' }).click();
+  await expect.poll(() => sorter.locator('audio').evaluate((audio) => audio.played.length)).toBeGreaterThan(0);
+  await expect(sorter.getByText('تعذر التشغيل')).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});
+
 test('customers message support and any team member answers from the dashboard', async ({ browser }) => {
   const errors = [];
   const customer = await registerCustomer(browser, { name: 'سارة حسن', phone: '01112345678', errors });
@@ -439,18 +502,21 @@ test('every failure is explained clearly, with a way to reach support', async ({
 
   // 1) A PDF instead of a photo → explained before uploading
   await customer.goto(`${CLIENT}/orders/new`);
-  await customer.locator('input[type=file]').setInputFiles(fixture('receipt.pdf'));
+  await customer.locator('input[name=receipt]').setInputFiles(fixture('receipt.pdf'));
   await expect(customer.getByText('ده ملف PDF — خد سكرين شوت للوصل وارفعه كصورة')).toBeVisible();
 
-  // 2) Image service down → precise message + reference number + retry + support
+  // 2) Image service down while the receipt uploads → precise message + reference number + retry + support
   await request.post('http://localhost:5056/__fail-next');
-  await submitOrder(customer);
-  const alert = customer.getByRole('alert').filter({ hasText: 'الطلب متبعتش' });
+  await customer.locator('input[name=receipt]').setInputFiles(fixture('receipt.png'));
+  const alert = customer.getByRole('alert').filter({ hasText: 'الوصل مترفعش' });
   await expect(alert).toContainText('رفع الصور واقف مؤقتاً');
   await expect(alert).toContainText('رقم المرجع');
   await expect(alert.getByRole('link', { name: 'كلّم الدعم' })).toBeVisible();
   await expect(alert.getByRole('link', { name: /واتساب/ })).toBeVisible();
   await alert.getByRole('button', { name: 'جرب تاني' }).click(); // service is back → goes through
+  await expect(customer.getByText('اترفعت')).toBeVisible();
+  await customer.locator('#order-details').fill(SHEIN_SHARE);
+  await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
   await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/);
 
   // 3) Wrong password → exact reason (and the WhatsApp help for visitors)
@@ -501,11 +567,10 @@ test('every page fits phones, tablets and laptops with real-world data', async (
   const customer = await registerCustomer(browser, { name: 'منى عبد الرحمن السيد محمد', phone: '01033333333', errors });
 
   await customer.goto(`${CLIENT}/orders/new`);
-  await customer.locator('input[type=file]').setInputFiles(fixture('receipt-phone-screenshot.png'));
-  await customer.locator('input[aria-label="لينك رقم 1"]').fill(REAL_LINKS[0]);
-  await customer.getByRole('button', { name: 'إضافة لينك تاني' }).click();
-  await customer.locator('input[aria-label="لينك رقم 2"]').fill(REAL_LINKS[1]);
-  await customer.fill('textarea[aria-label="ملاحظات"]', LONG_NOTE);
+  await customer.locator('input[name=receipt]').setInputFiles(fixture('receipt-phone-screenshot.png'));
+  await customer.locator('#order-details').fill(`${REAL_LINKS[0]}\nالتيشيرت الأبيض مقاس L\n\n${REAL_LINKS[1]}\n${LONG_NOTE}`);
+  await customer.locator('input[name=images]').setInputFiles([fixture('product-1.png'), fixture('product-2.png')]);
+  await expect(customer.getByRole('button', { name: 'عرض الصورة 2' })).toBeVisible();
   await expectFitsEveryScreen(customer, 'new order form');
 
   await customer.setViewportSize({ width: 390, height: 844 });
@@ -560,14 +625,17 @@ test('uploads show live progress, and photos load with a placeholder', async ({ 
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 80, downloadThroughput: -1, uploadThroughput: 10 * 1024 });
 
   await customer.goto(`${CLIENT}/orders/new`);
-  await customer.locator('input[type=file]').setInputFiles(fixture('receipt-phone-screenshot.png'));
-  await customer.locator('input[aria-label="لينك رقم 1"]').fill(REAL_LINKS[0]);
-  await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
+  await customer.locator('input[name=receipt]').setInputFiles(fixture('receipt-phone-screenshot.png'));
 
-  // the receipt itself shows the progress, and so does the button
-  await expect(customer.getByRole('status').filter({ hasText: 'جاري رفع الوصل' }).first()).toBeVisible();
+  // the receipt uploads at once, in the background, and shows its progress
+  await expect(customer.getByRole('status').filter({ hasText: /بتترفع…\s*\d+%/ }).first()).toBeVisible();
   await expect(customer.getByRole('progressbar').first()).toBeVisible();
-  await expect(customer.getByRole('button', { name: /جاري رفع الوصل… \d+%/ })).toBeVisible();
+  await expect(customer.getByText(/بنرفع ملفاتك في الخلفية/)).toBeVisible();
+
+  // sending waits for it, and says so
+  await customer.locator('#order-details').fill(REAL_LINKS[0]);
+  await customer.getByRole('button', { name: /إرسال الطلب للتأكيد/ }).click();
+  await expect(customer.getByRole('button', { name: /بنخلّص رفع الملفات… \(0 من 1\)/ })).toBeVisible();
 
   await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/, { timeout: 60_000 });
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });

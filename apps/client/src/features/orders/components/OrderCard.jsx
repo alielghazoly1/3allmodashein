@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { ChevronLeft, Images, Link2 } from 'lucide-react';
+import { ChevronLeft, ImageIcon, Images, Link2, Mic } from 'lucide-react';
 import { STATUS_META, formatDate } from '@3allmoda/shared';
 import { Ltr, OrderProgress, StatusBadge, StatusIcon } from '@3allmoda/ui';
 
@@ -26,9 +26,21 @@ export function OrderCard({ order }) {
           <div className="mt-3.5 flex items-center justify-between gap-3 text-xs text-ink-muted">
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span>{formatDate(order.createdAt)}</span>
-              <span className="inline-flex items-center gap-1">
-                <Link2 className="size-3.5" /> {order.linksCount} لينك
-              </span>
+              {order.linksCount > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <Link2 className="size-3.5" /> {order.linksCount} لينك
+                </span>
+              )}
+              {order.imagesCount > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <ImageIcon className="size-3.5" /> {order.imagesCount} صور مرفقة
+                </span>
+              )}
+              {order.hasVoice && (
+                <span className="inline-flex items-center gap-1">
+                  <Mic className="size-3.5" /> فويس
+                </span>
+              )}
               {order.photosCount > 0 && (
                 <span className="inline-flex items-center gap-1 text-blush-700">
                   <Images className="size-3.5" /> {order.photosCount} صور

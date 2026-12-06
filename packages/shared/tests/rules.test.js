@@ -9,11 +9,18 @@ import {
   splitLinkSchema,
   ticketReplySchema,
   ORDER_FLOW,
+  ORDER_LIMITS,
   ROLE_LIST,
   availableTransitions,
   createOrderSchema,
+  legacyCreateOrderSchema,
+  orderUploadSchema,
+  orderRequestProblem,
+  ORDER_NEEDS_PRODUCTS,
   createTicketSchema,
   extractLinks,
+  findOrderLinks,
+  splitTextByLinks,
   normalizeEgyptianPhone,
   normalizeOrderCode,
   normalizeProductLink,
@@ -104,6 +111,38 @@ describe('SHEIN links', () => {
       'https://onelink.shein.com/x?y=1',
     ]);
   });
+
+  it('finds the links of what a customer wrote — even glued to Arabic, in brackets, at the end of a sentence or typed without https', () => {
+    const text = [
+      'https://onelink.shein.com/14/abc123.',
+      'عايز الأسود (https://m.shein.com/ar/cart/share/landing?group=55) و https://onelink.shein.com/14/abc123',
+      'https://ar.shein.com/Dress-p-12345678.htmlمقاس M',
+      'وده كمان ar.shein.com/Bag-p-87654321.html',
+      'مش لينكات: shein.com و myshein.com/x و https:// بس',
+      'https://evil.com/phish و https://ar.shein.com.evil.com/x',
+    ].join('\n');
+    expect(findOrderLinks(text)).toEqual({
+      shein: [
+        'https://onelink.shein.com/14/abc123',
+        'https://m.shein.com/ar/cart/share/landing?group=55',
+        'https://ar.shein.com/Dress-p-12345678.html',
+        'https://ar.shein.com/Bag-p-87654321.html',
+      ],
+      other: ['https://evil.com/phish', 'https://ar.shein.com.evil.com/x'],
+    });
+    expect(findOrderLinks('')).toEqual({ shein: [], other: [] });
+  });
+
+  it('cuts a text around its links: only SHEIN links get somewhere to open', () => {
+    expect(splitTextByLinks('الباج https://onelink.shein.com/14/abc عايز M و https://evil.com/x.')).toEqual([
+      { text: 'الباج ' },
+      { text: 'https://onelink.shein.com/14/abc', href: 'https://onelink.shein.com/14/abc' },
+      { text: ' عايز M و ' },
+      { text: 'https://evil.com/x', href: null },
+      { text: '.' },
+    ]);
+    expect(splitTextByLinks('مفيش لينكات')).toEqual([{ text: 'مفيش لينكات' }]);
+  });
 });
 
 describe('text and numbers typed by people', () => {
@@ -147,11 +186,36 @@ describe('validation schemas', () => {
     expect(registerSchema.safeParse({ name: 'منى', phone: { $gt: '' }, password: 'mona2026' }).success).toBe(false);
   });
 
-  it('orders: links arrive as JSON, are cleaned and de-duplicated', () => {
-    const parsed = createOrderSchema.parse({ links: JSON.stringify(['ar.shein.com/a', 'https://ar.shein.com/a']), note: '<i>hi</i>' });
+  it('orders from a page opened before the update: links arrive as JSON, are cleaned and de-duplicated', () => {
+    const parsed = legacyCreateOrderSchema.parse({ links: JSON.stringify(['ar.shein.com/a', 'https://ar.shein.com/a']), note: '<i>hi</i>' });
     expect(parsed).toEqual({ links: ['https://ar.shein.com/a'], note: 'hi' });
-    expect(createOrderSchema.safeParse({ links: '[]' }).success).toBe(false);
-    expect(createOrderSchema.safeParse({ links: 'not json' }).success).toBe(false);
+    expect(legacyCreateOrderSchema.safeParse({ links: '[]' }).success).toBe(false);
+    expect(legacyCreateOrderSchema.safeParse({ links: 'not json' }).success).toBe(false);
+  });
+
+  it('an order names its uploaded files, and says what to buy: a SHEIN link, a photo or a voice note', () => {
+    const id = 'a'.repeat(24);
+    const base = { draftId: 'draft-12345678', receipt: id };
+    expect(createOrderSchema.parse({ ...base, details: ' https://onelink.shein.com/14/abc\n  الأسود مقاس M ' })).toEqual({
+      ...base,
+      details: 'https://onelink.shein.com/14/abc\nالأسود مقاس M',
+      images: [],
+    });
+    expect(createOrderSchema.parse({ ...base, images: [id, id] }).images).toEqual([id]); // a photo alone is enough
+    expect(createOrderSchema.safeParse({ ...base, voice: id }).success).toBe(true); // so is a voice note
+
+    const issues = (data) => createOrderSchema.safeParse(data).error?.issues.map((issue) => [issue.path.join('.'), issue.message]);
+    expect(issues({ ...base, details: 'عايز الفستان الأسود' })).toEqual([['details', ORDER_NEEDS_PRODUCTS]]);
+    expect(issues({ ...base, details: 'https://evil.com/phish' })).toEqual([['details', ORDER_NEEDS_PRODUCTS]]); // not a SHEIN link
+    expect(issues({ draftId: 'draft-12345678', details: 'https://ar.shein.com/a' })).toEqual([['receipt', 'ارفع صورة وصل الدفع']]);
+    expect(issues({ ...base, images: Array(ORDER_LIMITS.maxRequestImages + 1).fill(id) })[0][0]).toBe('images');
+    expect(issues({ ...base, receipt: 'x', details: 'https://ar.shein.com/a' })).toEqual([['receipt', 'ارفع صورة وصل الدفع']]);
+    expect(createOrderSchema.safeParse({ ...base, details: 'https://ar.shein.com/a', links: '[]' }).success).toBe(false); // unknown field
+
+    const manyLinks = Array.from({ length: 31 }, (_, i) => `https://ar.shein.com/x-p-${1000 + i}.html`).join('\n');
+    expect(orderRequestProblem({ details: manyLinks })).toMatch(/أقصى عدد 30 لينك/);
+    expect(orderUploadSchema.parse({ purpose: 'voice', waveform: '[4,80,12]' })).toEqual({ purpose: 'voice', waveform: [4, 80, 12] });
+    expect(orderUploadSchema.safeParse({ purpose: 'video' }).success).toBe(false);
   });
 
   it('payment amounts accept Arabic digits and must be positive', () => {

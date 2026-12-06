@@ -40,9 +40,83 @@ export function normalizeProductLink(value) {
 
 export const isValidProductLink = (value) => normalizeProductLink(value) !== null;
 
-/** Pulls every URL out of a pasted text (e.g. the share message copied from the SHEIN app). */
+/* ───────────── links inside a text the customer wrote ───────────── */
+
+// What a web address is made of (RFC 3986): it ends at a space, a quote, an emoji or Arabic written right after it.
+const URL_CHARS = "A-Za-z0-9\\-._~:/?#[\\]@!$&()*+,;=%";
+/**
+ * A full address (https://…), or a SHEIN one typed without https (ar.shein.com/…, never a bare "shein.com").
+ * No look-behind (older iPhones can't run it): the character before a bare address is captured instead.
+ */
+const LINK_IN_TEXT = new RegExp(
+  `(https?://[${URL_CHARS}]+)|(^|[^A-Za-z0-9.@/_-])((?:[a-z0-9-]+\\.)*shein\\.(?:com|(?:co\\.|com\\.)?[a-z]{2})/[${URL_CHARS}]*)`,
+  'gi',
+);
+
+const count = (text, char) => text.split(char).length - 1;
+
+/** "…/abc." at the end of a sentence, "(…/abc)" around it: that punctuation is not part of the link. */
+function trimLink(raw) {
+  let link = raw;
+  for (;;) {
+    const last = link.at(-1);
+    if (/[.,;:!?*']/.test(last)) link = link.slice(0, -1);
+    else if (last === ')' && count(link, '(') < count(link, ')')) link = link.slice(0, -1);
+    else if (last === ']' && count(link, '[') < count(link, ']')) link = link.slice(0, -1);
+    else return link;
+  }
+}
+
+/** Where the links are in a text: [{ start, end, raw }] (raw = the link exactly as written). */
+function scanLinks(text) {
+  const found = [];
+  for (const match of String(text ?? '').matchAll(LINK_IN_TEXT)) {
+    const prefix = match[1] ? '' : match[2];
+    const raw = trimLink(match[1] ?? match[3]);
+    if (!/[/.][^/.]/.test(raw.replace(/^https?:\/\//i, ''))) continue; // "https://" alone, or nothing after the host
+    const start = match.index + prefix.length;
+    found.push({ start, end: start + raw.length, raw });
+  }
+  return found;
+}
+
+/** Pulls every link out of a text (e.g. the share message copied from the SHEIN app), as written. */
 export function extractLinks(text) {
-  return String(text ?? '').match(/https?:\/\/[^\s<>"'`]+/gi) ?? [];
+  return scanLinks(text).map((link) => link.raw);
+}
+
+/**
+ * The links of what a customer wrote with an order:
+ *   shein — the SHEIN links, cleaned (https) and each once: what the team opens, splits and buys
+ *   other — any other address, as written (never opened from the dashboard)
+ */
+export function findOrderLinks(text) {
+  const shein = new Set();
+  const other = new Set();
+  for (const { raw } of scanLinks(text)) {
+    const link = normalizeProductLink(raw);
+    if (link) shein.add(link);
+    else other.add(raw);
+  }
+  return { shein: [...shein], other: [...other] };
+}
+
+/**
+ * A text cut around its links, to show it with the SHEIN links clickable:
+ *   [{ text: 'شوفي ده ' }, { text: 'https://ar.shein.com/…', href: 'https://ar.shein.com/…' }, { text: 'https://evil.com', href: null }]
+ * href is null for anything that is not a SHEIN link: it stays plain text, nobody is sent there by a click.
+ */
+export function splitTextByLinks(text) {
+  const value = String(text ?? '');
+  const parts = [];
+  let cursor = 0;
+  for (const { start, end, raw } of scanLinks(value)) {
+    if (start > cursor) parts.push({ text: value.slice(cursor, start) });
+    parts.push({ text: raw, href: normalizeProductLink(raw) });
+    cursor = end;
+  }
+  if (cursor < value.length) parts.push({ text: value.slice(cursor) });
+  return parts;
 }
 
 /** ar.shein.com/... → "ar.shein.com" (for compact display). */

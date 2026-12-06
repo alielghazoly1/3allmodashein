@@ -55,6 +55,17 @@ export const customerUploadLimiter = limiter('upload', {
   message: 'رفعت ملفات كتير في وقت قصير — استنى شوية وجرب تاني',
 });
 
+/**
+ * Files of the order being prepared, per signed-in customer: a big order is about 10 files (receipt, photos, a voice
+ * note), plus the ones swapped or sent again on a weak network. The files never sent are capped too (ORDER_UPLOADS).
+ */
+export const orderFileLimiter = limiter('order-file', {
+  minutes: 60,
+  limit: 150,
+  keyGenerator: (req) => `customer:${req.customer._id}`,
+  message: 'رفعت ملفات كتير في وقت قصير — استنى شوية وجرب تاني',
+});
+
 /** Support messages, per signed-in customer. */
 export const supportLimiter = limiter('support', {
   minutes: 15,
