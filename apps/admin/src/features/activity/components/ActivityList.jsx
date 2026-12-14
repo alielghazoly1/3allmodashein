@@ -68,7 +68,7 @@ function describe({ action, details }) {
   if (action === A.SHORTAGE_ADDED) lines.push(`${details.what}${details.qty > 1 ? ` (×${details.qty})` : ''}`);
   if ([A.SHORTAGE_RESOLVED, A.SHORTAGE_REOPENED, A.SHORTAGE_REMOVED].includes(action) && details.what) lines.push(details.what);
   if (action === A.SHORTAGE_RESOLVED && details.resolution) lines.push(`اتحل: ${details.resolution}`);
-  if (action === A.PHOTO_LINKED) lines.push(details.linked ? 'اتربطت بلينك المنتج' : 'اتشال اللينك من الصورة');
+  if (action === A.PHOTO_LINKED) lines.push(details.linked ? `صورة العميل بقت ${details.product ? `المنتج رقم ${details.product}` : 'منتج'} في التقسيم` : 'اتشال اللينك من صورة العميل');
   if (action === A.BATCH_DELETED) lines.push(`GSH ${details.gsh} — ${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'رجع' : 'رجعوا'} لـ «تم التحقق من الدفع»`);
   if (action === A.TICKET_REPLIED) {
     if (details.voice) lines.push('رد برسالة صوتية 🎤');

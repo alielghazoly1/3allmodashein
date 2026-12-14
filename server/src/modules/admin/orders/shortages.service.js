@@ -3,10 +3,9 @@ import { ACTIVITY, SHORTAGE_LIMITS, SHORTAGE_STATUSES, canReportShortage } from 
 import { Order } from '../../../models/Order.js';
 import { ApiError } from '../../../core/ApiError.js';
 import { logActivity } from '../../../services/activity.js';
-import { imageRef } from '../../../services/requestImages.js';
 
 /**
- * «النواقص» (packages/shared/src/shortages.js) and the customer's photos tied to product links — team only.
+ * «النواقص» (packages/shared/src/shortages.js) — team only.
  * Every change is one atomic update (two members at once never undo each other), and is logged with who did it.
  */
 
@@ -80,23 +79,4 @@ export async function removeShortage({ orderId, shortageId, admin }) {
   );
   if (!updated.modifiedCount) throw ApiError.conflict('حد تاني غيّر النقص ده من شوية — حدّث الصفحة', undefined, 'SHORTAGE_CHANGED');
   await logActivity(admin, ACTIVITY.SHORTAGE_REMOVED, { order, customer: order.customer, details: { what: shortage.what } });
-}
-
-/* ───────────── the customer's photos ↔ product links ───────────── */
-
-/** A photo the customer sent, tied to the SHEIN link of the product it shows — or untied (`link` null). */
-export async function linkRequestImage({ orderId, ref, admin, link }) {
-  const order = await orderFor(orderId, 'request.attachments.kind request.attachments.publicId request.attachments.link');
-  const attachments = order.request?.attachments ?? [];
-  const index = attachments.findIndex((item) => item.kind === 'image' && imageRef(item) === ref);
-  if (index === -1) throw ApiError.notFound('الصورة دي مبقتش في الطلب — حدّث الصفحة', undefined, 'IMAGE_GONE');
-  if ((attachments[index].link ?? null) === link) return;
-
-  const path = `request.attachments.${index}`;
-  const updated = await Order.updateOne(
-    { _id: order._id, [`${path}.publicId`]: attachments[index].publicId },
-    link ? { $set: { [`${path}.link`]: link, [`${path}.linkedBy`]: admin._id, [`${path}.linkedAt`]: new Date() } } : { $unset: { [`${path}.link`]: 1, [`${path}.linkedBy`]: 1, [`${path}.linkedAt`]: 1 } },
-  );
-  if (!updated.modifiedCount) throw ApiError.conflict('العميل غيّر صور الطلب من شوية — حدّث الصفحة', undefined, 'IMAGE_GONE');
-  await logActivity(admin, ACTIVITY.PHOTO_LINKED, { order, customer: order.customer, details: { linked: Boolean(link) } });
 }

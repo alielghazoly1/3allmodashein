@@ -98,7 +98,7 @@ export function AddShortageDialog({ order, open, onClose }) {
                 onSelect={() => setValue('product', item.id, { shouldValidate: true })}
                 number={index + 1}
                 title={productLabel(item)}
-                image={item.images[0]}
+                image={item.images[0] ?? item.photo}
                 hint={item.qty > 1 ? `الكمية ×${item.qty}` : item.note || null}
               />
             ))}

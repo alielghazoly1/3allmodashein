@@ -86,6 +86,22 @@ export function extractLinks(text) {
 }
 
 /**
+ * The SHEIN link in what was pasted: a link alone, or the message around it (the SHEIN app shares
+ * «لقيت المنتج ده على SHEIN … https://onelink.shein.com/…», a customer adds a few words) — cleaned, or null.
+ */
+export function firstSheinLink(text) {
+  const direct = normalizeProductLink(text);
+  if (direct) return direct;
+  // a share message is words + a link: HTML / code characters around a link are never cleaned into one
+  if (/[<>"`\\{}]/.test(String(text ?? ''))) return null;
+  for (const raw of extractLinks(text)) {
+    const link = normalizeProductLink(raw);
+    if (link) return link;
+  }
+  return null;
+}
+
+/**
  * The links of what a customer wrote with an order:
  *   shein — the SHEIN links, cleaned (https) and each once: what the team opens, splits and buys
  *   other — any other address, as written (never opened from the dashboard)
@@ -165,4 +181,17 @@ export function describeSheinLink(value) {
 
   const kind = goodsId ? 'product' : /cart|bag/i.test(`${url.pathname}${url.search}`) ? 'bag' : 'link';
   return { kind, goodsId, title, host: url.hostname };
+}
+
+/**
+ * Two links of the same SHEIN product — by its goods id when both have one (links copied from the app or a bag carry
+ * different query strings), else the same normalized link.
+ */
+export function sameSheinProduct(a, b) {
+  const linkA = firstSheinLink(a);
+  const linkB = firstSheinLink(b);
+  if (!linkA || !linkB) return false;
+  const idA = describeSheinLink(linkA).goodsId;
+  const idB = describeSheinLink(linkB).goodsId;
+  return idA && idB ? idA === idB : linkA === linkB;
 }

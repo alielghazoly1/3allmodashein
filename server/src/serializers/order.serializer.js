@@ -25,17 +25,31 @@ const toImage = (image) =>
  * What the customer asked for, as they wrote it: { text, images, voice } — null for orders sent before the free text
  * box (those have `links` + `note`). Seen by the customer and by every team member who can open the order.
  */
-const toRequest = (request, { team = false } = {}) => {
+const toRequest = (request, { products } = {}) => {
   if (!request) return null;
   const attachments = request.attachments ?? [];
   const voice = attachments.find((item) => item.kind === 'audio');
   return {
     text: request.text ?? '',
-    images: attachments
-      .filter((item) => item.kind === 'image')
-      // the team also sees which product link each photo was tied to (ref: how the dashboard names the photo)
-      .map((item) => (team ? { ...toImage(item), ref: imageRef(item), link: item.link ?? null, linkedBy: item.linkedBy?.name ?? null } : toImage(item))),
+    images: attachments.filter((item) => item.kind === 'image').map((item) => (products ? toTeamPhoto(item, products) : toImage(item))),
     voice: voice ? { url: audioUrl(voice), duration: voice.duration ?? null, waveform: voice.waveform ?? [] } : null,
+  };
+};
+
+/**
+ * A photo the customer sent, as the team sees it: `ref` (how the dashboard names it), and the product of the split
+ * made from it — its number and SHEIN link (a photo tied the older way has its link only).
+ */
+const toTeamPhoto = (item, products) => {
+  const ref = imageRef(item);
+  const index = products.findIndex((product) => product.photo === ref);
+  const product = index === -1 ? null : products[index];
+  return {
+    ...toImage(item),
+    ref,
+    product: product ? { id: idOf(product), number: index + 1 } : null,
+    link: (product ? product.link : item.link) ?? null,
+    linkedBy: (product ? product.by?.name : item.linkedBy?.name) ?? null,
   };
 };
 
@@ -153,12 +167,14 @@ export const toAdminOrderRow = (order, admin) => ({
   updatedAt: order.updatedAt,
 });
 
-const toProduct = (product) => ({
+const toProduct = (product, photos) => ({
   id: idOf(product),
   link: product.link ?? '',
   note: product.note ?? '',
   qty: product.qty ?? 1,
   images: (product.images ?? []).map((image) => ({ id: idOf(image), ...toImage(image) })),
+  /** The customer's photo it was made from (null: none, or the customer took it off their request). */
+  photo: product.photo && photos.has(product.photo) ? { ref: product.photo, ...toImage(photos.get(product.photo)) } : null,
   by: product.by?.name ?? null,
   at: product.at ?? null,
 });
@@ -179,6 +195,7 @@ const legacyProducts = (order) =>
         note: product.note ?? '',
         qty: product.qty ?? 1,
         images: [],
+        photo: null,
         by: split.by?.name ?? null,
         at: split.at ?? null,
       })),
@@ -188,8 +205,9 @@ const legacyProducts = (order) =>
 const toProducts = (order) => {
   const saved = order.products ?? [];
   const legacy = !saved.length && (order.linkSplits ?? []).length > 0;
+  const photos = new Map((order.request?.attachments ?? []).filter((item) => item.kind === 'image').map((item) => [imageRef(item), item]));
   return {
-    products: legacy ? legacyProducts(order) : saved.map(toProduct),
+    products: legacy ? legacyProducts(order) : saved.map((product) => toProduct(product, photos)),
     productsLegacy: legacy,
     productsRev: order.productsRev ?? 0,
     productsBy: order.productsBy?.name ?? null,
@@ -229,7 +247,7 @@ export const toAdminOrder = (order, admin) => {
       : null,
     links: [...order.links],
     ...toProducts(order),
-    request: toRequest(order.request, { team: true }),
+    request: toRequest(order.request, { products: order.products ?? [] }),
     note: order.note ?? '',
     shortages: (order.shortages ?? []).map(toShortage),
     openShortages: order.openShortages ?? 0,

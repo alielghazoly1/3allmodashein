@@ -43,6 +43,11 @@ const productSchema = new mongoose.Schema({
     default: [],
     validate: { validator: (images) => images.length <= ORDER_LIMITS.maxProductImages, message: 'Too many photos' },
   },
+  /**
+   * The customer's photo this product was made from (its ref — services/requestImages.js): the team put the
+   * product's link on it. Never copied nor deleted with the product: it stays the customer's.
+   */
+  photo: { type: String, maxlength: 32 },
   /** Who added the product, and when. */
   by: { type: ObjectId, ref: 'Admin' },
   at: { type: Date, default: Date.now },
@@ -112,7 +117,7 @@ const attachmentSchema = new mongoose.Schema(
     /** Voice note: seconds, and the shape drawn while it was recorded (bars 0–100). */
     duration: Number,
     waveform: { type: [Number], default: undefined },
-    /** A photo tied by the team to the SHEIN link of the product it shows (team only), who did it and when. */
+    /** Older way of tying a photo to a product link (still read): now the product made from the photo holds it. */
     link: { type: String, maxlength: 2048 },
     linkedBy: { type: ObjectId, ref: 'Admin' },
     linkedAt: Date,

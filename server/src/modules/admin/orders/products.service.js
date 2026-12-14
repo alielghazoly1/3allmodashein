@@ -1,14 +1,21 @@
-import { ACTIVITY, ORDER_STATUS } from '@3allmoda/shared';
+import { ACTIVITY, ORDER_LIMITS, ORDER_STATUS, sameSheinProduct } from '@3allmoda/shared';
 import { Order } from '../../../models/Order.js';
 import { ApiError } from '../../../core/ApiError.js';
 import { deleteImages } from '../../../services/storage.js';
 import { logActivity } from '../../../services/activity.js';
+import { imageRef } from '../../../services/requestImages.js';
 import { claimStaffUploads, consumeStaffUploads, releaseStaffUploads } from '../uploads/staffUploads.service.js';
 
 const CHANGED = 'حد تاني عدّل منتجات الطلب ده من شوية — حدّث الصفحة وشوف آخر نسخة قبل ما تعدّل';
 
 /** The version the editor started from: orders saved before the product list have no `productsRev` (= 0). */
 const atRev = (rev) => (rev === 0 ? { productsRev: { $in: [0, null] } } : { productsRev: rev });
+
+const DELIVERED = 'الطلب اتوصل للعميل — مينفعش تعدّل منتجاته';
+const PHOTO_GONE = 'صورة العميل دي مبقتش في الطلب — حدّث الصفحة';
+
+/** The refs of the photos the customer sent (what a product's `photo` can name). */
+const photoRefs = (order) => (order.request?.attachments ?? []).filter((item) => item.kind === 'image').map(imageRef);
 
 /**
  * The order's products as the team prepared them (team only): a SHEIN link, photos and/or a note each.
@@ -18,10 +25,14 @@ const atRev = (rev) => (rev === 0 ? { productsRev: { $in: [0, null] } } : { prod
  * The first save also replaces the bag links split before the product list existed.
  */
 export async function saveProducts({ orderId, admin, rev, products }) {
-  const order = await Order.findById(orderId).select('status customer products productsRev').lean();
+  const order = await Order.findById(orderId).select('status customer products productsRev request.attachments.kind request.attachments.publicId').lean();
   if (!order) throw ApiError.notFound('الطلب ده مش موجود');
-  if (order.status === ORDER_STATUS.DELIVERED) throw ApiError.conflict('الطلب اتوصل للعميل — مينفعش تعدّل منتجاته');
+  if (order.status === ORDER_STATUS.DELIVERED) throw ApiError.conflict(DELIVERED);
   if ((order.productsRev ?? 0) !== rev) throw ApiError.conflict(CHANGED, undefined, 'PRODUCTS_CHANGED');
+
+  const refs = new Set(photoRefs(order));
+  const gone = products.map((product, index) => ({ product, index })).filter(({ product }) => product.photo && !refs.has(product.photo));
+  if (gone.length) throw new ApiError(422, PHOTO_GONE, gone.map(({ index }) => ({ field: `products.${index}.photo`, message: PHOTO_GONE })), 'VALIDATION_ERROR');
 
   const savedProducts = new Map();
   const savedImages = new Map();
@@ -49,6 +60,7 @@ export async function saveProducts({ orderId, admin, rev, products }) {
       ...(product.note && { note: product.note }),
       qty: product.qty,
       images: product.images.map((id) => savedImages.get(id) ?? { ...claimed.get(id), uploadedBy: admin._id, uploadedAt: now }),
+      ...(product.photo && { photo: product.photo }),
       by: before?.by ?? admin._id,
       at: before?.at ?? now,
     };
@@ -80,4 +92,69 @@ export async function saveProducts({ orderId, admin, rev, products }) {
       photos: list.reduce((sum, product) => sum + product.images.length, 0),
     },
   });
+}
+
+/**
+ * A photo the customer sent becomes a product of the split, with the SHEIN link of the product it shows (the team
+ * opens the customer's bag and puts each product's link on its photo):
+ *   the photo already has its product → its link changes
+ *   a product of the list is the same SHEIN product (goods id) and has no photo → the photo joins it (no double)
+ *   else → a new product: the link + the photo
+ * `link: null` → the photo leaves its product (taken off the list when the photo and the link were all it had).
+ * One atomic save from the list's version, like the editor's (someone saving in between → refresh).
+ */
+export async function linkPhoto({ orderId, ref, admin, link }) {
+  const order = await Order.findById(orderId)
+    .select('status customer products productsRev linkSplits request.attachments.kind request.attachments.publicId request.attachments.link')
+    .lean();
+  if (!order) throw ApiError.notFound('الطلب ده مش موجود');
+  if (order.status === ORDER_STATUS.DELIVERED) throw ApiError.conflict(DELIVERED);
+  const attachments = order.request?.attachments ?? [];
+  const index = attachments.findIndex((item) => item.kind === 'image' && imageRef(item) === ref);
+  if (index === -1) throw ApiError.notFound(PHOTO_GONE, undefined, 'IMAGE_GONE');
+  const products = order.products ?? [];
+  if (!products.length && (order.linkSplits ?? []).length) {
+    throw ApiError.conflict('الطلب ده متقسم بالطريقة القديمة — افتح «تقسيم المنتجات» واحفظه مرة الأول', undefined, 'PRODUCTS_LEGACY');
+  }
+
+  const now = new Date();
+  const current = products.findIndex((product) => product.photo === ref);
+  let list = products;
+  let number = null;
+  if (link) {
+    const joined = current === -1 ? products.findIndex((product) => !product.photo && sameSheinProduct(product.link, link)) : -1;
+    if (current !== -1) {
+      if (products[current].link === link) return;
+      list = products.map((product, i) => (i === current ? { ...product, link } : product));
+      number = current + 1;
+    } else if (joined !== -1) {
+      list = products.map((product, i) => (i === joined ? { ...product, photo: ref } : product));
+      number = joined + 1;
+    } else {
+      if (products.length >= ORDER_LIMITS.maxProducts) throw ApiError.conflict(`أقصى عدد ${ORDER_LIMITS.maxProducts} منتج في الطلب`);
+      list = [...products, { link, photo: ref, qty: 1, images: [], by: admin._id, at: now }];
+      number = list.length;
+    }
+  } else {
+    if (current === -1 && !attachments[index].link) return;
+    if (current !== -1) {
+      const product = products[current];
+      const keep = product.note || product.images?.length;
+      list = keep ? products.map((item, i) => (i === current ? { ...item, photo: undefined } : item)) : products.filter((_, i) => i !== current);
+    }
+  }
+
+  const path = `request.attachments.${index}`;
+  const updated = await Order.findOneAndUpdate(
+    { _id: order._id, ...atRev(order.productsRev ?? 0), status: { $ne: ORDER_STATUS.DELIVERED }, [`${path}.publicId`]: attachments[index].publicId },
+    {
+      $set: { products: list, productsBy: admin._id, productsAt: now },
+      $inc: { productsRev: 1 },
+      // the older way of tying a photo to a link: the product holds it now
+      $unset: { [`${path}.link`]: 1, [`${path}.linkedBy`]: 1, [`${path}.linkedAt`]: 1 },
+    },
+    { returnDocument: 'after', runValidators: true, projection: { _id: 1 } },
+  );
+  if (!updated) throw ApiError.conflict(CHANGED, undefined, 'PRODUCTS_CHANGED');
+  await logActivity(admin, ACTIVITY.PHOTO_LINKED, { order, customer: order.customer, details: { linked: Boolean(link), ...(number && { product: number }) } });
 }

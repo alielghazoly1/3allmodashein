@@ -33,3 +33,25 @@ describe("a customer's photo tied to a product link", () => {
     expect(requestImageLinkSchema.safeParse({ link: 'https://example.com' }).success).toBe(false);
   });
 });
+
+describe('sameSheinProduct', () => {
+  it('the same product whatever the query string or the store; different products never', async () => {
+    const { sameSheinProduct } = await import('../src/index.js');
+    expect(sameSheinProduct('https://ar.shein.com/Dress-p-12345678.html', 'https://ar.shein.com/Dress-p-12345678.html?src_identifier=bag')).toBe(true);
+    expect(sameSheinProduct('https://ar.shein.com/Dress-p-12345678.html', 'https://ar.shein.com/Dress-p-87654321.html')).toBe(false);
+    expect(sameSheinProduct('', 'https://ar.shein.com/Dress-p-12345678.html')).toBe(false);
+  });
+});
+
+describe('a SHEIN link with words around it', () => {
+  it("is taken out of the app's share message; a text without one is refused", async () => {
+    const { firstSheinLink, productLinkSchema } = await import('../src/index.js');
+    const shared = 'لقيت المنتج ده على SHEIN 😍 https://onelink.shein.com/12/4abcd5efgh6i شوفيه';
+    expect(firstSheinLink(shared)).toBe('https://onelink.shein.com/12/4abcd5efgh6i');
+    expect(productLinkSchema.parse('عايزة ده مقاس M ar.shein.com/Dress-p-12345678.html')).toBe('https://ar.shein.com/Dress-p-12345678.html');
+    expect(productLinkSchema.safeParse('فستان أحمر https://example.com/x').success).toBe(false);
+    expect(productLinkSchema.safeParse('فستان أحمر').success).toBe(false);
+    expect(productLinkSchema.safeParse('https://ar.shein.com/"><script>alert(1)</script>').success).toBe(false);
+    expect(firstSheinLink('شوفي <b>ده</b> https://ar.shein.com/Dress-p-12345678.html')).toBeNull();
+  });
+});

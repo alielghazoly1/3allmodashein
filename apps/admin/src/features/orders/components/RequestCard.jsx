@@ -20,8 +20,14 @@ function PhotoLink({ image, number, canLink, onLink }) {
           aria-label={`فتح منتج الصورة ${number}`}
         >
           <ExternalLink className="size-3 shrink-0" aria-hidden />
-          <span className="truncate" dir="ltr">
-            #{info.goodsId ?? 'SHEIN'}
+          <span className="truncate">
+            {image.product ? `منتج ${image.product.number}` : 'SHEIN'}
+            {info.goodsId && (
+              <span dir="ltr" className="font-semibold opacity-75">
+                {' '}
+                #{info.goodsId}
+              </span>
+            )}
           </span>
         </a>
         {canLink && (
@@ -46,7 +52,7 @@ function PhotoLink({ image, number, canLink, onLink }) {
       className="flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-line py-1 text-[11px] font-bold text-ink-muted transition hover:border-blush-300 hover:bg-blush-50 hover:text-blush-700"
       aria-label={`ربط الصورة ${number} بلينك منتج`}
     >
-      <Link2 className="size-3" aria-hidden /> اربط بلينك
+      <Link2 className="size-3" aria-hidden /> إضافة لينك
     </button>
   );
 }
@@ -67,7 +73,7 @@ function RequestPhotos({ order, onViewImages }) {
         <span className="font-semibold text-ink-soft">صور العميل ({images.length})</span>
         {linked > 0 && (
           <span className={cn('font-bold', linked === images.length ? 'text-emerald-700' : 'text-ink-soft')}>
-            · {linked === images.length ? 'كلها مربوطة بلينكات' : `${linked} من ${images.length} مربوطة بلينكات`}
+            · {linked === images.length ? 'كلها بقت منتجات في التقسيم' : `${linked} من ${images.length} بقت منتجات في التقسيم`}
           </span>
         )}
       </p>

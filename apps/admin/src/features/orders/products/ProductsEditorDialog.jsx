@@ -1,7 +1,7 @@
 import { useReducer, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ChevronDown, ClipboardPaste, ExternalLink, ImagePlus, Images, MessageSquareText, PackageOpen, PackagePlus, RotateCcw, Save, Trash2, TriangleAlert, X } from 'lucide-react';
-import { LINKS, ORDER_LIMITS, PHOTOS, PIECES, PRODUCTS, describeSheinLink, extractLinks, formatCount, normalizeProductLink } from '@3allmoda/shared';
+import { LINKS, ORDER_LIMITS, PHOTOS, PIECES, PRODUCTS, describeSheinLink, extractLinks, firstSheinLink, formatCount, normalizeProductLink } from '@3allmoda/shared';
 import {
   Button,
   ImageViewer,
@@ -20,6 +20,7 @@ import {
 import { useUpdateProductsMutation } from '../ordersApi';
 import { allImages, editorProblems, editorReducer, initialEditor, piecesOf, serverProblems, toPayload } from './productsEditor';
 import { useProductPhotos } from './useProductPhotos';
+import { CustomerPhotos } from './CustomerPhotos';
 import { QtyStepper } from '../../../components/QtyStepper';
 
 const IMAGE_ACCEPT = 'image/*,.heic,.heif';
@@ -84,11 +85,13 @@ function PhotoTile({ image, preview, index, productNumber, onOpen, onRetry, onRe
 }
 
 /** One product: a link, photos and a note — each optional, never all empty. Photos drop or paste right on it. */
-function ProductCard({ product, number, problem, photos, onChange, onRemove, onOpenImages, onNotice, onMoreLinks }) {
+function ProductCard({ product, number, problem, photos, customerPhoto, onChange, onRemove, onOpenImages, onNotice, onMoreLinks }) {
   const input = useRef(null);
   const drop = useFileDrop({ onFiles: (files) => onNotice(photos.add(product.key, files)) });
-  const info = product.link ? describeSheinLink(normalizeProductLink(product.link) ?? product.link) : null;
-  const linkIsShein = !product.link || normalizeProductLink(product.link) !== null;
+  // the link alone, even when it was pasted with words around it (the SHEIN app's share message)
+  const clean = product.link.trim() ? firstSheinLink(product.link) : null;
+  const info = clean ? describeSheinLink(clean) : null;
+  const linkIsShein = !product.link.trim() || clean !== null;
   const roomForPhotos = product.images.length < ORDER_LIMITS.maxProductImages;
   const viewable = product.images.filter((image) => image.thumbUrl || photos.previewOf(image.key));
 
@@ -113,10 +116,13 @@ function ProductCard({ product, number, problem, photos, onChange, onRemove, onO
               onPaste={(event) => {
                 const text = event.clipboardData?.getData('text') ?? '';
                 const { links } = linksIn(text);
-                if (links.length < 2) return; // one link: pasted here as usual
-                event.preventDefault();
+                if (!links.length || (links.length === 1 && links[0] === text.trim())) return; // one clean link: pasted as usual
+                event.preventDefault(); // the link(s) out of the words around them
                 onChange('link', links[0]);
-                onMoreLinks(links.slice(1));
+                if (links.length > 1) onMoreLinks(links.slice(1));
+              }}
+              onBlur={() => {
+                if (clean && clean !== product.link) onChange('link', clean);
               }}
               placeholder="لينك المنتج من SHEIN (اختياري)"
               aria-label={`لينك المنتج ${number}`}
@@ -138,6 +144,28 @@ function ProductCard({ product, number, problem, photos, onChange, onRemove, onO
           )}
 
           <ul className="flex flex-wrap gap-2.5 pt-1" aria-label={`صور المنتج ${number}`}>
+            {customerPhoto && (
+              <li className="relative size-16 shrink-0 sm:size-20">
+                <button
+                  type="button"
+                  onClick={() => onOpenImages([customerPhoto, ...viewable], 0)}
+                  className="group block size-full overflow-hidden rounded-xl bg-cream-200 ring-2 ring-emerald-400"
+                  aria-label={`عرض صورة العميل للمنتج ${number}`}
+                >
+                  <RemoteImage src={customerPhoto.thumbUrl} className="size-full" imgClassName="transition duration-300 group-hover:scale-105" />
+                  <span className="absolute inset-x-1 bottom-1 rounded-md bg-emerald-600/90 text-center text-[10px] font-bold text-white">صورة العميل</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChange('photo', null)}
+                  className="absolute -end-1.5 -top-1.5 z-20 grid size-6 place-items-center rounded-full bg-ink text-white shadow ring-2 ring-white transition hover:bg-rose-600"
+                  aria-label={`فك صورة العميل من المنتج ${number}`}
+                  title="فك صورة العميل من المنتج"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </li>
+            )}
             {product.images.map((image, index) => (
               <PhotoTile
                 key={image.key}
@@ -194,7 +222,7 @@ function ProductCard({ product, number, problem, photos, onChange, onRemove, onO
         <div className="flex shrink-0 flex-col gap-1">
           {info && linkIsShein && (
             <a
-              href={normalizeProductLink(product.link)}
+              href={clean}
               target="_blank"
               rel="noopener noreferrer nofollow"
               className="grid size-8 place-items-center rounded-lg text-ink-muted transition hover:bg-blush-50 hover:text-ink"
@@ -228,7 +256,9 @@ function ProductCard({ product, number, problem, photos, onChange, onRemove, onO
  * The customer's own request, on top of the editor: what the team splits into products (the customer's bag link is
  * the reference — never one of the products).
  */
-function CustomerRequest({ order, onOpenImages }) {
+function CustomerRequest({ order, products, dispatch, onOpenImages, onNotice }) {
+  const images = order.request?.images ?? [];
+  const photos = images.filter((image) => image.ref);
   return (
     <details open className="group rounded-2xl border border-line bg-cream-50/70">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-3 text-sm font-bold text-ink [&::-webkit-details-marker]:hidden">
@@ -239,7 +269,21 @@ function CustomerRequest({ order, onOpenImages }) {
       </summary>
       <div className="border-t border-line/70 px-3.5 py-3">
         {order.request ? (
-          <OrderRequestView request={order.request} onOpenImage={(index) => onOpenImages(order.request.images, index)} />
+          <div className="space-y-3">
+            <OrderRequestView request={{ ...order.request, images: [] }} />
+            {photos.length > 0 && (
+              <CustomerPhotos
+                photos={photos}
+                products={products}
+                onOpen={(index) => onOpenImages(photos, index)}
+                onLink={(ref, link) => {
+                  dispatch({ type: 'photoLinked', ref, link });
+                  onNotice(`✓ صورة العميل ${photos.findIndex((photo) => photo.ref === ref) + 1} بقت منتج في القايمة تحت — احفظ المنتجات لما تخلص`);
+                }}
+                onUnlink={(ref) => dispatch({ type: 'photoUnlinked', ref })}
+              />
+            )}
+          </div>
         ) : (
           <div className="space-y-2">
             <LinkList links={order.links} />
@@ -273,6 +317,7 @@ export function ProductsEditorDialog({ order, onClose }) {
   const newPhotos = useRef(null);
 
   const images = allImages(state);
+  const customerPhotos = new Map((order.request?.images ?? []).filter((image) => image.ref).map((image) => [image.ref, image]));
   const uploading = images.filter(({ image }) => image.status === 'uploading').length;
   const pieces = piecesOf(state);
 
@@ -387,7 +432,13 @@ export function ProductsEditorDialog({ order, onClose }) {
       }
     >
       <div onPaste={onPaste} className="space-y-4">
-        <CustomerRequest order={order} onOpenImages={(images, index) => setViewer({ images, index })} />
+        <CustomerRequest
+          order={order}
+          products={state.products}
+          dispatch={dispatch}
+          onOpenImages={(list, index) => setViewer({ images: list, index })}
+          onNotice={showNotice}
+        />
 
         {/* add: links (one or a whole message), photos (one product each), or drop photos here */}
         <div
@@ -493,6 +544,7 @@ export function ProductsEditorDialog({ order, onClose }) {
                 number={index + 1}
                 problem={problems.byKey[product.key]}
                 photos={photos}
+                customerPhoto={product.photo ? customerPhotos.get(product.photo) : null}
                 onChange={(field, value) => dispatch({ type: 'productChanged', key: product.key, field, value })}
                 onRemove={() => {
                   photos.removeAll(product.images);

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowRight, Camera, History, MessagesSquare, NotebookPen, PackageX, Route, SearchX, Split, Truck, UserRound } from 'lucide-react';
-import { ORDER_STATUS as S, PERMISSIONS as P, PHOTOS, PRODUCTS, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
+import { ORDER_STATUS as S, PERMISSIONS as P, PHOTOS, PRODUCTS, formatCount, formatDateTime, formatMoney, formatRelative } from '@3allmoda/shared';
 import {
   Button,
   Card,
@@ -16,6 +16,7 @@ import {
   RemoteImage,
   Skeleton,
   StatusBadge,
+  cn,
   useDocumentTitle,
 } from '@3allmoda/ui';
 import { useGetOrderQuery } from '../ordersApi';
@@ -80,10 +81,38 @@ function ShipmentCard({ order, onView }) {
 }
 
 /**
+ * «صورة الدفع» on top of the page (whoever sees money): the receipt as a small square — a tap opens it — and how much
+ * came, once the payment is checked.
+ */
+function ReceiptChip({ order, onView }) {
+  if (!order.receipt) return null;
+  const amount = order.payment?.receivedAmount;
+  const rejected = order.status === S.REJECTED;
+  return (
+    <button
+      type="button"
+      onClick={onView}
+      className="group flex shrink-0 items-center gap-2.5 rounded-2xl bg-white p-1.5 pe-3 text-start shadow-sm ring-1 ring-line transition hover:ring-blush-300"
+      aria-label="فتح صورة الدفع"
+    >
+      <span className="block size-12 shrink-0 overflow-hidden rounded-xl bg-cream-200 ring-1 ring-line sm:size-14">
+        <RemoteImage src={order.receipt.thumbUrl} className="size-full" imgClassName="transition duration-300 group-hover:scale-110" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-bold text-ink">صورة الدفع</span>
+        <span className={cn('block text-xs font-bold', amount != null ? 'text-emerald-700' : rejected ? 'text-rose-700' : 'text-amber-700')}>
+          {amount != null ? `وصل ${formatMoney(amount)}` : rejected ? 'الدفع اترفض' : 'لسه متراجعتش'}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/**
  * The top of the page: the order's code with its stage, the customer's name right under it, and — before anything
  * else, above the payment check — «تقسيم المنتجات» (the order split into what to buy).
  */
-function OrderHeading({ order, onSplit, canSplit }) {
+function OrderHeading({ order, onSplit, canSplit, onViewReceipt }) {
   const { can } = usePermissions();
   const count = order.products.length;
   return (
@@ -92,36 +121,39 @@ function OrderHeading({ order, onSplit, canSplit }) {
         <ArrowRight className="size-4" aria-hidden />
         الطلبات
       </Link>
-      <div className="min-w-0 space-y-1.5">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-          <h1 className="text-xl font-extrabold tracking-tight text-ink sm:text-2xl lg:text-[28px]">
-            طلب <Ltr className="tracking-wide">{order.code}</Ltr>
-          </h1>
-          <CopyButton value={order.code} label="نسخ رقم الطلب" className="-ms-1.5" />
-          <StatusBadge status={order.status} />
-          {order.batch && <GshChip batch={order.batch} className="px-2.5 py-1 text-xs" />}
-          {order.openShortages > 0 && (
-            <a
-              href="#order-shortages"
-              className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-xs font-extrabold text-white transition hover:bg-rose-700"
-            >
-              <PackageX className="size-3.5" aria-hidden /> فيه نواقص ({order.openShortages})
-            </a>
-          )}
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+            <h1 className="text-xl font-extrabold tracking-tight text-ink sm:text-2xl lg:text-[28px]">
+              طلب <Ltr className="tracking-wide">{order.code}</Ltr>
+            </h1>
+            <CopyButton value={order.code} label="نسخ رقم الطلب" className="-ms-1.5" />
+            <StatusBadge status={order.status} />
+            {order.batch && <GshChip batch={order.batch} className="px-2.5 py-1 text-xs" />}
+            {order.openShortages > 0 && (
+              <a
+                href="#order-shortages"
+                className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-xs font-extrabold text-white transition hover:bg-rose-700"
+              >
+                <PackageX className="size-3.5" aria-hidden /> فيه نواقص ({order.openShortages})
+              </a>
+            )}
+          </div>
+          <p className="flex items-center gap-2 text-sm">
+            <UserRound className="size-4 shrink-0 text-ink-muted" aria-hidden />
+            {can(P.CUSTOMERS_READ) ? (
+              <Link to={`/customers/${order.customer.id}`} className="min-w-0 truncate font-bold text-ink hover:text-blush-700">
+                {order.customer.name}
+              </Link>
+            ) : (
+              <span className="min-w-0 truncate font-bold text-ink">{order.customer.name}</span>
+            )}
+          </p>
+          <p className="text-xs text-ink-muted">
+            اتطلب {formatDateTime(order.createdAt)} · آخر تحديث {formatRelative(order.updatedAt)}
+          </p>
         </div>
-        <p className="flex items-center gap-2 text-sm">
-          <UserRound className="size-4 shrink-0 text-ink-muted" aria-hidden />
-          {can(P.CUSTOMERS_READ) ? (
-            <Link to={`/customers/${order.customer.id}`} className="min-w-0 truncate font-bold text-ink hover:text-blush-700">
-              {order.customer.name}
-            </Link>
-          ) : (
-            <span className="min-w-0 truncate font-bold text-ink">{order.customer.name}</span>
-          )}
-        </p>
-        <p className="text-xs text-ink-muted">
-          اتطلب {formatDateTime(order.createdAt)} · آخر تحديث {formatRelative(order.updatedAt)}
-        </p>
+        {can(P.FINANCE_READ) && <ReceiptChip order={order} onView={onViewReceipt} />}
       </div>
       {canSplit && (
         <Button size="lg" variant={count ? 'secondary' : 'dark'} icon={Split} onClick={onSplit} className="w-full sm:w-auto">
@@ -178,84 +210,107 @@ export default function OrderDetailsPage() {
 
   return (
     <>
-      <OrderHeading order={order} canSplit={canSplit} onSplit={() => setSplitting(true)} />
+      <OrderHeading
+        order={order}
+        canSplit={canSplit}
+        onSplit={() => setSplitting(true)}
+        onViewReceipt={() => order.receipt && viewImages([order.receipt])}
+      />
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <div className="order-2 space-y-5 lg:order-1">
-          <ProductsCard order={order} onViewImages={viewImages} onEdit={() => setSplitting(true)} />
-
-          {order.request && <RequestCard order={order} onViewImages={viewImages} />}
-
-          {order.photos.length > 0 && (
-            <Card>
-              <CardHeader icon={Camera} title="صور الفرز" description={`${formatCount(order.photos.length, PHOTOS)} — ظاهرة للعميل`} />
-              <CardBody className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                {order.photos.map((photo, index) => (
-                  <button
-                    key={photo.thumbUrl}
-                    type="button"
-                    onClick={() => viewImages(order.photos, index)}
-                    className="group aspect-square overflow-hidden rounded-2xl bg-cream-200 ring-1 ring-line"
-                    aria-label={`عرض الصورة ${index + 1}`}
-                  >
-                    <RemoteImage src={photo.thumbUrl} className="size-full" imgClassName="transition duration-300 group-hover:scale-105" />
-                  </button>
-                ))}
-              </CardBody>
-            </Card>
+        {/*
+          Phones: one column in the order of the work — confirming the payment, the shortages, what the customer asked
+          for, the products, then the rest (each column melts into the grid: `contents`, each card's place is `order-*`).
+          Wide screens: the two columns, the right one stays in view.
+        */}
+        <div className="contents lg:order-1 lg:block lg:space-y-5">
+          {order.request && (
+            <div className="order-3 empty:hidden">
+              <RequestCard order={order} onViewImages={viewImages} />
+            </div>
           )}
+          <div className="order-4 empty:hidden">
+            <ProductsCard order={order} onViewImages={viewImages} onEdit={() => setSplitting(true)} />
+          </div>
 
-          {/* the journey: folded for the warehouse team (they open it when they need it) */}
-          <CollapsibleCard
-            id="order-journey"
-            icon={Route}
-            title="مراحل الطلب"
-            summary="كل خطوة وإمتى اتعملت ومين عملها — زي ما العميل شايفها (ومعاها خطوات الفريق)."
-            open={journeyOpen}
-            onToggle={() => setJourneyOpen((open) => !open)}
-          >
-            <CardBody>
-              <OrderTimeline
-                status={order.status}
-                timeline={order.timeline}
-                photos={order.photos}
-                onPhotoClick={(index) => viewImages(order.photos, index)}
-                waybill={order.waybill}
-                onWaybillClick={() => order.waybill && viewImages([order.waybill])}
-                showActors
-              />
-            </CardBody>
-          </CollapsibleCard>
+          <div className="order-6 space-y-5 empty:hidden">
+            {order.photos.length > 0 && (
+              <Card>
+                <CardHeader icon={Camera} title="صور الفرز" description={`${formatCount(order.photos.length, PHOTOS)} — ظاهرة للعميل`} />
+                <CardBody className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {order.photos.map((photo, index) => (
+                    <button
+                      key={photo.thumbUrl}
+                      type="button"
+                      onClick={() => viewImages(order.photos, index)}
+                      className="group aspect-square overflow-hidden rounded-2xl bg-cream-200 ring-1 ring-line"
+                      aria-label={`عرض الصورة ${index + 1}`}
+                    >
+                      <RemoteImage src={photo.thumbUrl} className="size-full" imgClassName="transition duration-300 group-hover:scale-105" />
+                    </button>
+                  ))}
+                </CardBody>
+              </Card>
+            )}
 
-          {/* orders sent with photos or a voice note only have no links */}
-          {order.links.length > 0 && <LinksCard order={order} />}
-
-          {!focus && (
-            <Card>
-              <CardHeader icon={History} title="سجل العمليات على الطلب" description="كل إجراء اتعمل على الطلب ومين عمله وإمتى." />
+            {/* the journey: folded for the warehouse team (they open it when they need it) */}
+            <CollapsibleCard
+              id="order-journey"
+              icon={Route}
+              title="مراحل الطلب"
+              summary="كل خطوة وإمتى اتعملت ومين عملها — زي ما العميل شايفها (ومعاها خطوات الفريق)."
+              open={journeyOpen}
+              onToggle={() => setJourneyOpen((open) => !open)}
+            >
               <CardBody>
-                <ActivityList items={order.activity} hide={['order', 'customer']} emptyText="لسه محدش من الفريق عمل أي إجراء على الطلب ده." />
+                <OrderTimeline
+                  status={order.status}
+                  timeline={order.timeline}
+                  photos={order.photos}
+                  onPhotoClick={(index) => viewImages(order.photos, index)}
+                  waybill={order.waybill}
+                  onWaybillClick={() => order.waybill && viewImages([order.waybill])}
+                  showActors
+                />
               </CardBody>
-            </Card>
-          )}
+            </CollapsibleCard>
 
-          {!order.request && order.note && (
-            <Card>
-              <CardHeader icon={NotebookPen} title="ملاحظات العميل" />
-              <CardBody>
-                <p className="leading-relaxed whitespace-pre-line wrap-anywhere text-ink-soft">{order.note}</p>
-              </CardBody>
-            </Card>
-          )}
+            {/* orders sent with photos or a voice note only have no links */}
+            {order.links.length > 0 && <LinksCard order={order} />}
+
+            {!focus && (
+              <Card>
+                <CardHeader icon={History} title="سجل العمليات على الطلب" description="كل إجراء اتعمل على الطلب ومين عمله وإمتى." />
+                <CardBody>
+                  <ActivityList items={order.activity} hide={['order', 'customer']} emptyText="لسه محدش من الفريق عمل أي إجراء على الطلب ده." />
+                </CardBody>
+              </Card>
+            )}
+
+            {!order.request && order.note && (
+              <Card>
+                <CardHeader icon={NotebookPen} title="ملاحظات العميل" />
+                <CardBody>
+                  <p className="leading-relaxed whitespace-pre-line wrap-anywhere text-ink-soft">{order.note}</p>
+                </CardBody>
+              </Card>
+            )}
+          </div>
         </div>
 
-        <div className="order-1 space-y-5 lg:sticky lg:top-6 lg:order-2">
-          <OrderActions order={order} onViewReceipt={() => order.receipt && viewImages([order.receipt])} />
-          <ShortagesCard order={order} />
-          <ShipmentCard order={order} onView={(image) => viewImages([image])} />
-          {!focus && <CustomerCard order={order} />}
-          {!focus && can(P.SUPPORT_MANAGE) && <OrderTickets orderId={order.id} />}
-          {can(P.FINANCE_READ) && <PaymentCard order={order} onViewImages={viewImages} />}
+        <div className="contents lg:sticky lg:top-6 lg:order-2 lg:block lg:space-y-5">
+          <div className="order-1 empty:hidden">
+            <OrderActions order={order} onViewReceipt={() => order.receipt && viewImages([order.receipt])} />
+          </div>
+          <div className="order-2 empty:hidden">
+            <ShortagesCard order={order} />
+          </div>
+          <div className="order-5 space-y-5 empty:hidden">
+            <ShipmentCard order={order} onView={(image) => viewImages([image])} />
+            {!focus && <CustomerCard order={order} />}
+            {!focus && can(P.SUPPORT_MANAGE) && <OrderTickets orderId={order.id} />}
+            {can(P.FINANCE_READ) && <PaymentCard order={order} onViewImages={viewImages} />}
+          </div>
         </div>
       </div>
 

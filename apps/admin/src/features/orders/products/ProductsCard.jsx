@@ -8,15 +8,17 @@ const pieceCount = (products) => products.reduce((sum, product) => sum + (produc
 /** One product as a small card: its photo first (tap → all its photos), what it is, how many, the note. */
 function ProductTile({ product, number, onViewImages }) {
   const info = product.link ? describeSheinLink(product.link) : null;
-  const [cover, ...more] = product.images;
-  const title = info ? (info.title ?? info.host) : product.images.length ? 'منتج بالصورة' : 'منتج بالوصف';
+  // the customer's photo it was made from first, then the team's own photos
+  const gallery = product.photo ? [product.photo, ...product.images] : product.images;
+  const [cover, ...more] = gallery;
+  const title = info ? (info.title ?? info.host) : gallery.length ? 'منتج بالصورة' : 'منتج بالوصف';
 
   return (
     <li className="flex min-w-0 gap-3 rounded-2xl border border-line/80 bg-white p-2.5">
       {cover ? (
         <button
           type="button"
-          onClick={() => onViewImages(product.images, 0)}
+          onClick={() => onViewImages(gallery, 0)}
           className="group relative size-[72px] shrink-0 overflow-hidden rounded-xl bg-cream-200 ring-1 ring-line"
           aria-label={`عرض صور المنتج ${number}`}
         >
@@ -63,11 +65,12 @@ function ProductTile({ product, number, onViewImages }) {
               #{info.goodsId}
             </span>
           )}
-          {product.images.length > 0 && (
+          {gallery.length > 0 && (
             <span className="inline-flex items-center gap-0.5">
-              <ImageIcon className="size-3" aria-hidden /> {product.images.length}
+              <ImageIcon className="size-3" aria-hidden /> {gallery.length}
             </span>
           )}
+          {product.photo && <span className="font-semibold text-emerald-700">· من صور العميل</span>}
           {product.by && <span className="min-w-0 truncate">· {product.by}</span>}
           {info && (
             <span className="ms-auto flex shrink-0 items-center">

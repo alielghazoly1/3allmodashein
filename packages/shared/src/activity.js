@@ -66,7 +66,7 @@ export const ACTIVITY_META = Object.freeze({
   [ACTIVITY.SHORTAGE_RESOLVED]: { label: 'حل نقص في الطلب', tone: 'emerald', group: 'orders' },
   [ACTIVITY.SHORTAGE_REOPENED]: { label: 'فتح نقص تاني', tone: 'amber', group: 'orders' },
   [ACTIVITY.SHORTAGE_REMOVED]: { label: 'مسح نقص اتسجل بالغلط', tone: 'gray', group: 'orders' },
-  [ACTIVITY.PHOTO_LINKED]: { label: 'ربط صورة العميل بلينك منتج', tone: 'violet', group: 'orders' },
+  [ACTIVITY.PHOTO_LINKED]: { label: 'لينك منتج على صورة العميل', tone: 'violet', group: 'orders' },
   [ACTIVITY.BATCH_CREATED]: { label: 'عمل GSH جديد', tone: 'fuchsia', group: 'batches' },
   [ACTIVITY.BATCH_UPDATED]: { label: 'تعديل بيانات GSH', tone: 'amber', group: 'batches' },
   [ACTIVITY.BATCH_ORDERS_ADDED]: { label: 'إضافة طلبات لـ GSH', tone: 'fuchsia', group: 'batches' },

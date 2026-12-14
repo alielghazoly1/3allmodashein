@@ -16,7 +16,7 @@ function linkChoices(order) {
   order.products.forEach((product, index) => {
     if (!product.link || seen.has(product.link)) return;
     seen.add(product.link);
-    choices.push({ link: product.link, number: index + 1, title: productLabel(product), image: product.images[0] ?? null });
+    choices.push({ link: product.link, number: index + 1, title: productLabel(product), image: product.images[0] ?? product.photo ?? null });
   });
   for (const link of order.links) {
     const info = describeSheinLink(link);
@@ -47,7 +47,7 @@ export function PhotoLinkDialog({ order, image, number, onClose }) {
     }
     try {
       await linkRequestImage({ id: order.id, imageRef: image.ref, link: parsed.data.link }).unwrap();
-      toast.success(parsed.data.link ? `الصورة ${number} اتربطت باللينك` : `اتشال اللينك من الصورة ${number}`);
+      toast.success(parsed.data.link ? `الصورة ${number} بقت منتج في «منتجات الطلب»` : `اتشال اللينك من الصورة ${number}`);
       onClose();
     } catch (err) {
       if (err?.status === 422) setError(getErrorMessage(err));
@@ -61,7 +61,7 @@ export function PhotoLinkDialog({ order, image, number, onClose }) {
       onClose={onClose}
       icon={Link2}
       title={`ربط الصورة ${number} بلينك المنتج`}
-      description="اختار المنتج اللي في الصورة، أو الصق لينكه من الباج — للفريق بس."
+      description="الصق لينك المنتج اللي في الصورة من الباج، والصورة هتبقى منتج في «منتجات الطلب» — أو اختاره لو موجود. للفريق بس."
       footer={
         <>
           {image.link && (

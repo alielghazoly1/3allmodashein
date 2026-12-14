@@ -111,30 +111,59 @@ describe('«النواقص» — what is missing from an order (team only)', () 
   });
 });
 
-describe("the customer's photos tied to product links", () => {
-  it('whoever splits the order ties each photo to the link of the product it shows', async () => {
+describe("the customer's photos become products of the split", () => {
+  it('a link on a photo makes it a product (or joins the product with that link), and taking it off undoes it', async () => {
     const { customer, order, accountant, sorter } = await paidOrder();
     const [first, second] = order.request.images;
-    expect(first).toMatchObject({ ref: expect.stringMatching(/^[\w-]{16}$/), link: null, linkedBy: null });
+    expect(first).toMatchObject({ ref: expect.stringMatching(/^[\w-]{16}$/), product: null, link: null });
     expect(first.ref).not.toBe(second.ref);
     const url = (image) => `/api/admin/orders/${order.id}/request-images/${image.ref}`;
+    const NEW_LINK = 'https://ar.shein.com/Blouse-p-11112222.html';
 
-    expect((await sorter.patch(url(first)).send({ link: PRODUCT_LINK })).status).toBe(403);
+    expect((await sorter.patch(url(first)).send({ link: NEW_LINK })).status).toBe(403);
     expect((await accountant.patch(url(first)).send({ link: 'https://example.com/x' })).status).toBe(422);
-    expect((await accountant.patch(`/api/admin/orders/${order.id}/request-images/AAAAAAAAAAAAAAAA`).send({ link: PRODUCT_LINK })).status).toBe(404);
+    expect((await accountant.patch(`/api/admin/orders/${order.id}/request-images/AAAAAAAAAAAAAAAA`).send({ link: NEW_LINK })).status).toBe(404);
 
-    const linked = await accountant.patch(url(first)).send({ link: `  ${PRODUCT_LINK}  ` });
-    expect(linked.status).toBe(200);
-    expect(linked.body.order.request.images[0]).toMatchObject({ link: PRODUCT_LINK, linkedBy: 'Mariam' });
-    expect(linked.body.order.request.images[1].link).toBeNull();
-    expect(linked.body.activity[0]).toMatchObject({ action: 'order.photo_linked', details: { linked: true } });
+    // a new link → a third product, made of the photo
+    // pasted with the words of the SHEIN app's share message around it
+    const added = await accountant.patch(url(first)).send({ link: `لقيت المنتج ده على SHEIN 😍 ${NEW_LINK} شوفيه` });
+    expect(added.status).toBe(200);
+    const products = added.body.order.products;
+    expect(products).toHaveLength(3);
+    expect(products[2]).toMatchObject({ link: NEW_LINK, photo: { ref: first.ref, thumbUrl: first.thumbUrl }, by: 'Mariam' });
+    expect(added.body.order.request.images[0]).toMatchObject({ product: { id: products[2].id, number: 3 }, link: NEW_LINK, linkedBy: 'Mariam' });
+    expect(added.body.activity[0]).toMatchObject({ action: 'order.photo_linked', details: { linked: true, product: 3 } });
+
+    // a link the list already has → the photo joins that product (no double)
+    const joined = await accountant.patch(url(second)).send({ link: `${PRODUCT_LINK}?src_identifier=bag&main_attr=1` });
+    expect(joined.body.order.products).toHaveLength(3);
+    expect(joined.body.order.products[0]).toMatchObject({ link: PRODUCT_LINK, note: 'مقاس M', photo: { ref: second.ref } });
+
+    // changing the link of a photo changes its product
+    const changed = await accountant.patch(url(first)).send({ link: 'https://ar.shein.com/Skirt-p-33334444.html' });
+    expect(changed.body.order.products[2].link).toContain('p-33334444');
+
+    // the editor keeps the photo on save; a photo the order doesn't have is refused
+    const saved = changed.body.order;
+    const payload = saved.products.map((product) => ({ id: product.id, link: product.link, note: product.note, qty: product.qty, images: [], ...(product.photo && { photo: product.photo.ref }) }));
+    const kept = await accountant.put(`/api/admin/orders/${order.id}/products`).send({ rev: saved.productsRev, products: payload });
+    expect(kept.status).toBe(200);
+    expect(kept.body.order.products[2].photo.ref).toBe(first.ref);
+    const twice = await accountant.put(`/api/admin/orders/${order.id}/products`).send({ rev: kept.body.order.productsRev, products: [...payload.slice(0, 2), { ...payload[2], photo: second.ref }] });
+    expect(twice.status).toBe(422);
+    const stranger = await accountant.put(`/api/admin/orders/${order.id}/products`).send({ rev: kept.body.order.productsRev, products: [{ photo: 'BBBBBBBBBBBBBBBB' }] });
+    expect(stranger.status).toBe(422);
+
+    // taking the link off: a product that was only the photo leaves the list; one with a note keeps it, without the photo
+    const untied = await accountant.patch(url(first)).send({ link: null });
+    expect(untied.body.order.products).toHaveLength(2);
+    expect(untied.body.order.request.images[0]).toMatchObject({ product: null, link: null });
+    const left = await accountant.patch(url(second)).send({ link: '' });
+    expect(left.body.order.products[0]).toMatchObject({ link: PRODUCT_LINK, note: 'مقاس M', photo: null });
 
     // the customer sees their photos as they sent them
     const mine = (await customer.get(`/api/orders/${order.id}`)).body.order.request.images[0];
     expect(mine.link).toBeUndefined();
     expect(mine.ref).toBeUndefined();
-
-    const untied = await accountant.patch(url(first)).send({ link: null });
-    expect(untied.body.order.request.images[0]).toMatchObject({ link: null, linkedBy: null });
   });
 });

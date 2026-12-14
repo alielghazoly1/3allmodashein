@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { ACTIVITY, BATCH_STAGE, ORDER_STATUS, ORDER_STATUS_LIST, STATUS_ACTIVITY, objectIdSchema, previousStatus } from '@3allmoda/shared';
+import { ACTIVITY, BATCH_STAGE, ORDER_STATUS, ORDER_STATUS_LIST, REQUEST_PHOTO_REF, STATUS_ACTIVITY, objectIdSchema, previousStatus } from '@3allmoda/shared';
 import { Order } from '../../../models/Order.js';
 import { Activity } from '../../../models/Activity.js';
 import { ApiError } from '../../../core/ApiError.js';
@@ -11,8 +11,8 @@ import { countByStatus } from '../../../services/counts.js';
 import { logActivities, logActivity, recentActivity, toActivityFor } from '../../../services/activity.js';
 import { toAdminOrder, toAdminOrderRow } from '../../../serializers/order.serializer.js';
 import { assertTransition, transitionMany, transitionOrder } from '../../orders/order.service.js';
-import { saveProducts } from './products.service.js';
-import { addShortage, linkRequestImage, removeShortage, resolveShortage } from './shortages.service.js';
+import { linkPhoto, saveProducts } from './products.service.js';
+import { addShortage, removeShortage, resolveShortage } from './shortages.service.js';
 
 const S = ORDER_STATUS;
 
@@ -341,7 +341,7 @@ export async function bulkUpdateStatus(req, res) {
 /* ───────────── «النواقص» and the customer's photos (team only) ───────────── */
 
 export const shortageParams = z.object({ id: objectIdSchema, shortageId: objectIdSchema });
-export const imageParams = z.object({ id: objectIdSchema, ref: z.string().regex(/^[\w-]{16}$/, 'صورة غير صالحة') });
+export const imageParams = z.object({ id: objectIdSchema, ref: z.string().regex(REQUEST_PHOTO_REF, 'صورة غير صالحة') });
 
 /** POST /admin/orders/:id/shortages { product?, what, qty } */
 export async function createShortage(req, res) {
@@ -363,9 +363,9 @@ export async function deleteShortage(req, res) {
   await sendOrder(res, id, req.admin);
 }
 
-/** PATCH /admin/orders/:id/request-images/:ref { link | null } */
+/** PATCH /admin/orders/:id/request-images/:ref { link | null } — the photo becomes a product of the split (or leaves it). */
 export async function linkImage(req, res) {
   const { id, ref } = req.validated.params;
-  await linkRequestImage({ orderId: id, ref, admin: req.admin, link: req.validated.body.link });
+  await linkPhoto({ orderId: id, ref, admin: req.admin, link: req.validated.body.link });
   await sendOrder(res, id, req.admin);
 }

@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import { isValidEgyptianPhone, normalizeEgyptianPhone, toLatinDigits } from './phone.js';
-import { findOrderLinks, isValidProductLink, normalizeProductLink, MAX_LINK_LENGTH } from './links.js';
+import { findOrderLinks, firstSheinLink, MAX_LINK_LENGTH } from './links.js';
 import { sanitizeText } from './text.js';
 import { ORDER_LIMITS, ORDER_UPLOADS, PASSWORD_RULES, STAFF_UPLOADS, SUPPORT_LIMITS } from './constants.js';
 import { ADDRESS_LIMITS, EG_GOVERNORATES } from './address.js';
@@ -196,13 +196,17 @@ export const changePasswordSchema = z
 
 /* ───────────────────────── orders ───────────────────────── */
 
+/** A SHEIN link — alone, or with words around it (the app's share message): the link is taken out of it. */
 export const productLinkSchema = z
   .string({ error: 'حط لينك المنتج' })
   .trim()
   .min(1, 'حط لينك المنتج أو الباج')
-  .max(MAX_LINK_LENGTH, 'اللينك طويل جداً')
-  .refine(isValidProductLink, 'اللينك لازم يكون من موقع أو تطبيق SHEIN')
-  .transform(normalizeProductLink);
+  .max(MAX_LINK_LENGTH * 2, 'اللينك طويل جداً')
+  .transform((value, ctx) => {
+    const link = firstSheinLink(value);
+    if (!link) ctx.addIssue({ code: 'custom', message: 'مفيش لينك من موقع أو تطبيق SHEIN في الكلام ده' });
+    return link ?? z.NEVER;
+  });
 
 export const productLinksSchema = z
   .array(productLinkSchema, { error: 'حط لينك واحد على الأقل' })
@@ -254,6 +258,9 @@ const qtySchema = (max) =>
 
 /* ── the order's products, prepared by the team (team only): a link, photos and/or a note each ── */
 
+/** How the team names a photo the customer sent with an order (never its storage id). */
+export const REQUEST_PHOTO_REF = /^[\w-]{16}$/;
+
 export const PRODUCT_EMPTY = 'المنتج فاضي — حط لينك أو صورة أو ملاحظة، أو امسحه';
 
 export const orderProductSchema = z
@@ -269,12 +276,14 @@ export const orderProductSchema = z
       .max(ORDER_LIMITS.maxProductImages, `أقصى عدد ${ORDER_LIMITS.maxProductImages} صور للمنتج الواحد`)
       .default([])
       .transform(unique),
+    /** The customer's photo the product was made from (it shows what to buy). */
+    photo: z.string().regex(REQUEST_PHOTO_REF, 'صورة غير صالحة').optional(),
   })
-  .refine((product) => Boolean(product.link || product.note || product.images.length), { error: PRODUCT_EMPTY, path: ['link'] });
+  .refine((product) => Boolean(product.link || product.note || product.images.length || product.photo), { error: PRODUCT_EMPTY, path: ['link'] });
 
 /**
- * PATCH /admin/orders/:id/request-images/:ref — a photo the customer sent, tied to the SHEIN link of the product it
- * shows (from the bag, once it is split) — or untied (link: null). Team only.
+ * PATCH /admin/orders/:id/request-images/:ref — a photo the customer sent becomes a product of the split, with the
+ * SHEIN link of the product it shows (from the bag) — or leaves it (link: null). Team only.
  */
 export const requestImageLinkSchema = z.strictObject({
   link: z.preprocess((value) => (value === '' ? null : value), productLinkSchema.nullable()),
@@ -292,10 +301,13 @@ export const orderProductsSchema = z.strictObject({
     .superRefine((products, ctx) => {
       const ids = new Set();
       const images = new Set();
+      const photos = new Set();
       let total = 0;
       products.forEach((product, index) => {
         if (product.id && ids.has(product.id)) ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'منتج متكرر — حدّث الصفحة وجرب تاني' });
         if (product.id) ids.add(product.id);
+        if (product.photo && photos.has(product.photo)) ctx.addIssue({ code: 'custom', path: [index, 'photo'], message: 'صورة العميل دي متربطة بمنتج تاني' });
+        if (product.photo) photos.add(product.photo);
         product.images.forEach((id, i) => {
           if (images.has(id)) ctx.addIssue({ code: 'custom', path: [index, 'images', i], message: 'الصورة دي موجودة في منتج تاني' });
           images.add(id);

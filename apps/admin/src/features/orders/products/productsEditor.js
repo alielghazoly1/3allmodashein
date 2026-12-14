@@ -1,9 +1,10 @@
 import { nanoid } from '@reduxjs/toolkit';
-import { ORDER_LIMITS, orderProductsSchema } from '@3allmoda/shared';
+import { ORDER_LIMITS, orderProductsSchema, sameSheinProduct } from '@3allmoda/shared';
 
 /**
  * The state of the products editor (one order's list, as the team prepares it):
- *   products: [{ key, id, link, note, qty, images: [image] }]   id: the saved product (null for a new one)
+ *   products: [{ key, id, link, note, qty, images: [image], photo }]   id: the saved product (null for a new one)
+ *     photo — the ref of the customer's photo the product was made from (a link put on that photo), or null
  *   image: { key, id, status: 'saved' | 'uploading' | 'uploaded' | 'failed', url, thumbUrl, error, retryable }
  *     saved — the order already has it · uploaded — stored a moment ago, the order takes it when the list is saved
  *   dirty — something changed since the editor opened
@@ -12,7 +13,29 @@ import { ORDER_LIMITS, orderProductsSchema } from '@3allmoda/shared';
 
 export const newKey = () => nanoid(10);
 
-const blankProduct = ({ link = '', note = '', qty = 1, images = [] } = {}) => ({ key: newKey(), id: null, link, note, qty, images });
+const blankProduct = ({ link = '', note = '', qty = 1, images = [], photo = null } = {}) => ({ key: newKey(), id: null, link, note, qty, images, photo });
+
+/**
+ * A link put on one of the customer's photos (the same rules as the API, PATCH …/request-images/:ref):
+ *   the photo already has its product → its link changes
+ *   a product has this link and no photo → the photo joins it · else → a new product: the link + the photo
+ */
+function linkPhoto(state, { ref, link }) {
+  const current = state.products.find((product) => product.photo === ref);
+  if (current) return state.products.map((product) => (product === current ? { ...product, link } : product));
+  const joined = state.products.find((product) => !product.photo && sameSheinProduct(product.link, link));
+  if (joined) return state.products.map((product) => (product === joined ? { ...product, photo: ref } : product));
+  if (state.products.length >= ORDER_LIMITS.maxProducts) return state.products;
+  return [...state.products, blankProduct({ link, photo: ref })];
+}
+
+/** The photo leaves its product: taken off the list when the photo and the link were all it had. */
+function unlinkPhoto(state, { ref }) {
+  return state.products.flatMap((product) => {
+    if (product.photo !== ref) return [product];
+    return product.note.trim() || product.images.length ? [{ ...product, photo: null }] : [];
+  });
+}
 
 /** The editor, opened on the order's list (the customer's own request is shown beside it, never copied into it). */
 export function initialEditor(order) {
@@ -23,6 +46,7 @@ export function initialEditor(order) {
     note: product.note ?? '',
     qty: product.qty ?? 1,
     images: (product.images ?? []).map((image) => ({ key: newKey(), id: image.id, status: 'saved', url: image.url, thumbUrl: image.thumbUrl })),
+    photo: product.photo?.ref ?? null,
   }));
   return { rev: order.productsRev ?? 0, products: saved, dirty: Boolean(order.productsLegacy) };
 }
@@ -39,6 +63,10 @@ export function editorReducer(state, action) {
       const added = action.products.slice(0, Math.max(0, room)).map((product) => ({ ...blankProduct(product), ...(product.key && { key: product.key }) }));
       return { ...state, products: [...state.products, ...added], dirty: true };
     }
+    case 'photoLinked':
+      return { ...state, products: linkPhoto(state, action), dirty: true };
+    case 'photoUnlinked':
+      return { ...state, products: unlinkPhoto(state, action), dirty: true };
     case 'productRemoved':
       return { ...state, products: state.products.filter((product) => product.key !== action.key), dirty: true };
     case 'productChanged':
@@ -74,6 +102,7 @@ export const toPayload = (state) => ({
     note: product.note,
     qty: product.qty,
     images: product.images.filter((image) => image.id).map((image) => image.id),
+    ...(product.photo && { photo: product.photo }),
   })),
 });
 
