@@ -3,31 +3,36 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { PencilLine, Save } from 'lucide-react';
 import { updatePaymentSchema } from '@3allmoda/shared';
-import { Button, Field, Modal, applyServerErrors, notifyError } from '@3allmoda/ui';
-import { MoneyInput } from '../../../components/MoneyInput';
+import { Button, Modal, applyServerErrors, notifyError } from '@3allmoda/ui';
 import { useUpdatePaymentMutation } from '../ordersApi';
+import { PaymentFields } from '../payment/PaymentFields';
 
+const FIELDS = ['receivedAmount', 'orderPriceSar', 'sarRate'];
 const asText = (value) => (value == null ? '' : String(value));
 
+/** Correcting an order's amounts: the same three numbers as the confirmation, the balance worked out again live. */
 export function EditPaymentDialog({ order, open, onClose }) {
   const [updatePayment] = useUpdatePaymentMutation();
+  const payment = order.payment ?? {};
   const {
     register,
+    control,
+    setValue,
     handleSubmit,
     setError,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm({
     resolver: zodResolver(updatePaymentSchema),
-    values: { receivedAmount: asText(order.payment?.receivedAmount), orderPriceSar: asText(order.payment?.orderPriceSar) },
+    values: { receivedAmount: asText(payment.receivedAmount), orderPriceSar: asText(payment.orderPriceSar), sarRate: asText(payment.sarRate) },
   });
 
   const onSubmit = handleSubmit(async (values) => {
     try {
       await updatePayment({ id: order.id, ...values }).unwrap();
-      toast.success('تم حفظ المبالغ');
+      toast.success('اتحفظت المبالغ — والباقي اتحسب تاني');
       onClose();
     } catch (err) {
-      if (!applyServerErrors(err, setError, ['receivedAmount', 'orderPriceSar'])) notifyError(err);
+      if (!applyServerErrors(err, setError, FIELDS)) notifyError(err);
     }
   });
 
@@ -43,19 +48,14 @@ export function EditPaymentDialog({ order, open, onClose }) {
           <Button variant="secondary" onClick={onClose}>
             إلغاء
           </Button>
-          <Button type="submit" form="edit-payment-form" icon={Save} loading={isSubmitting}>
+          <Button type="submit" form="edit-payment-form" icon={Save} loading={isSubmitting} disabled={!isDirty}>
             حفظ
           </Button>
         </>
       }
     >
-      <form id="edit-payment-form" onSubmit={onSubmit} noValidate className="space-y-4">
-        <Field label="المبلغ الواصل" htmlFor="editReceived" error={errors.receivedAmount?.message}>
-          <MoneyInput id="editReceived" invalid={Boolean(errors.receivedAmount)} {...register('receivedAmount')} />
-        </Field>
-        <Field label="سعر الأوردر بالريال السعودي" htmlFor="editPriceSar" error={errors.orderPriceSar?.message}>
-          <MoneyInput id="editPriceSar" currency="SAR" invalid={Boolean(errors.orderPriceSar)} {...register('orderPriceSar')} />
-        </Field>
+      <form id="edit-payment-form" onSubmit={onSubmit} noValidate>
+        <PaymentFields register={register} control={control} setValue={setValue} errors={errors} idPrefix="edit-payment" />
       </form>
     </Modal>
   );

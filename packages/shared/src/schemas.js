@@ -89,9 +89,6 @@ const amountSchema = (label) =>
     .min(0, `${label} لازم يكون صفر أو أكتر`)
     .max(MAX_AMOUNT, `${label} كبير جداً`);
 
-const requiredPositiveAmount = (label) =>
-  z.preprocess(toNumber, amountSchema(label).gt(0, `${label} لازم يكون أكبر من صفر`)).transform(round2);
-
 const optionalAmount = (label) => z.preprocess(toNumber, amountSchema(label).optional()).transform(round2);
 
 const parseJson = (value) => {
@@ -439,17 +436,7 @@ export const updateCustomerSchema = z.strictObject({
  * The payment reviewer confirms the money arrived: the amount received (EGP), and the order's price on SHEIN in
  * Saudi riyals (optional — it can be written later).
  */
-export const verifyPaymentSchema = z.strictObject({
-  receivedAmount: requiredPositiveAmount('المبلغ الواصل'),
-  orderPriceSar: optionalAmount('سعر الأوردر'),
-});
-
-export const updatePaymentSchema = z
-  .strictObject({
-    receivedAmount: optionalAmount('المبلغ الواصل').refine((v) => v === undefined || v > 0, 'المبلغ الواصل لازم يكون أكبر من صفر'),
-    orderPriceSar: optionalAmount('سعر الأوردر'),
-  })
-  .refine(hasAnyValue, { error: 'اكتب المبلغ الواصل أو سعر الأوردر' });
+/* verifyPaymentSchema / updatePaymentSchema: payment.js (with the riyal rate and the balance). */
 
 export const rejectPaymentSchema = z.strictObject({
   reason: z

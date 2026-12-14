@@ -251,8 +251,12 @@ describe('validation schemas', () => {
   });
 
   it('payment amounts accept Arabic digits and must be positive', () => {
-    // the amount received (EGP) and the order's price on SHEIN in riyals — no cost, no note
-    expect(verifyPaymentSchema.parse({ receivedAmount: '٢٬٥٠٠', orderPriceSar: '350.555' })).toEqual({ receivedAmount: 2500, orderPriceSar: 350.56 });
+    // the amount received (EGP), the order's price on SHEIN in riyals and its rate — no cost, no note
+    expect(verifyPaymentSchema.parse({ receivedAmount: '٢٬٥٠٠', orderPriceSar: '350.555', sarRate: '١٣٫٥' })).toEqual({
+      receivedAmount: 2500,
+      orderPriceSar: 350.56,
+      sarRate: 13.5,
+    });
     expect(verifyPaymentSchema.safeParse({ receivedAmount: 100, orderCost: 50 }).success).toBe(false);
     expect(verifyPaymentSchema.safeParse({ receivedAmount: 100, note: 'رسالة' }).success).toBe(false);
     expect(verifyPaymentSchema.safeParse({ receivedAmount: '0' }).success).toBe(false);

@@ -1,4 +1,4 @@
-import { ORDER_STATUS, PERMISSIONS, canCustomerEditAddress, canCustomerEditRequest, customerStatus } from '@3allmoda/shared';
+import { ORDER_STATUS, PERMISSIONS, canCustomerEditAddress, canCustomerEditRequest, customerStatus, orderBalance } from '@3allmoda/shared';
 import { audioUrl, imageUrl } from '../services/storage.js';
 import { imageRef } from '../services/requestImages.js';
 
@@ -88,6 +88,16 @@ export const toCustomerOrderSummary = (order) => ({
   updatedAt: order.updatedAt,
 });
 
+/**
+ * What the customer still pays when the order is delivered — once the payment is confirmed and its price and rate
+ * are written: their deposit, the order's total and the rest (never the riyal price nor the rate).
+ */
+const customerBalance = (order) => {
+  if ([ORDER_STATUS.PENDING, ORDER_STATUS.REJECTED].includes(order.status)) return null;
+  const balance = orderBalance(order.payment);
+  return balance && { paid: balance.paid, total: balance.total, remaining: balance.remaining };
+};
+
 export const toCustomerOrder = (order) => ({
   id: idOf(order),
   code: order.code,
@@ -99,6 +109,7 @@ export const toCustomerOrder = (order) => ({
   note: order.note ?? '',
   address: toAddress(order.address),
   receipt: toImage(order.receipt),
+  balance: customerBalance(order),
   photos: (order.photos ?? []).map(toImage),
   waybill: SHIPPED.has(order.status) ? toImage(order.shipment?.waybill) : null,
   rejectionReason: order.status === ORDER_STATUS.REJECTED ? (order.payment?.rejectionReason ?? '') : null,
@@ -113,8 +124,11 @@ export const toCustomerOrder = (order) => ({
 
 const toPayment = (payment = {}) => ({
   receivedAmount: payment.receivedAmount ?? null,
-  /** The order's price on SHEIN, in Saudi riyals. */
+  /** The order's price on SHEIN, in Saudi riyals, and the pounds of one riyal for this order. */
   orderPriceSar: payment.orderPriceSar ?? null,
+  sarRate: payment.sarRate ?? null,
+  /** total, deposit share, what is left to pay on delivery (null until the price and the rate are written). */
+  balance: orderBalance(payment),
   verifiedAt: payment.verifiedAt ?? null,
   verifiedBy: payment.verifiedBy?.name ?? null,
 });

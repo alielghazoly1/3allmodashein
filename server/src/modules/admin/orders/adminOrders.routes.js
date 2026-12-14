@@ -29,6 +29,8 @@ router.use(requirePermission(P.ORDERS_READ));
 
 router.get('/', validate({ query: orders.ordersQuery }), orders.listOrders);
 router.get('/summary', orders.ordersSummary);
+// the riyal rates to offer while confirming a payment
+router.get('/sar-rates', requirePermission(P.PAYMENTS_REVIEW), orders.sarRates);
 
 // Many orders, one step (permission depends on the step — checked by the order state machine).
 router.post('/bulk/status', validate({ body: bulkStatusSchema }), orders.bulkUpdateStatus);

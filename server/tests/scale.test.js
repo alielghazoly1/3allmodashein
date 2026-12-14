@@ -145,7 +145,7 @@ describe('team member page — what each person did', () => {
 
     await accountant.post(`/api/admin/orders/${orders[0].id}/verify-payment`).send({ receivedAmount: 500 });
     await accountant.post(`/api/admin/orders/${orders[1].id}/verify-payment`).send({ receivedAmount: 700 });
-    await accountant.patch(`/api/admin/orders/${orders[1].id}/payment`).send({ orderPriceSar: 600 });
+    await accountant.patch(`/api/admin/orders/${orders[1].id}/payment`).send({ orderPriceSar: 600, sarRate: 13 });
     await accountant.post(`/api/admin/orders/${orders[2].id}/reject`).send({ reason: 'الوصل مش واضح' });
 
     // an action from last week must not count as "today"

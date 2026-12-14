@@ -40,9 +40,13 @@ export const ordersApi = api.injectEndpoints({
       providesTags: (_result, _error, id) => [{ type: 'Order', id }],
     }),
 
-    verifyPayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/verify-payment`, method: 'POST', body })),
+    /** The riyal rates to offer while confirming a payment → { current (the owner's), recent: [rates used last] } */
+    getSarRates: build.query({ query: () => '/orders/sar-rates', providesTags: ['SarRates'] }),
+
+    // the amount received, the price in riyals and its rate (the balance is worked out by the server)
+    verifyPayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/verify-payment`, method: 'POST', body }), ['SarRates']),
     rejectPayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/reject`, method: 'POST', body })),
-    updatePayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/payment`, method: 'PATCH', body })),
+    updatePayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/payment`, method: 'PATCH', body }), ['SarRates']),
     updateStatus: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/status`, method: 'POST', body }), ['Batch']),
     // what to buy: links, photos and notes (team only) — the whole list, from the version the editor opened
     updateProducts: orderAction(build, ({ id, rev, products }) => ({ url: `/orders/${id}/products`, method: 'PUT', body: { rev, products } })),
@@ -80,6 +84,7 @@ export const {
   useGetOrdersListInfiniteQuery,
   useGetOrdersSummaryQuery,
   useGetOrderQuery,
+  useGetSarRatesQuery,
   useVerifyPaymentMutation,
   useRejectPaymentMutation,
   useUpdatePaymentMutation,

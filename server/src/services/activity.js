@@ -3,7 +3,7 @@ import { Activity } from '../models/Activity.js';
 import { logger } from '../config/logger.js';
 
 /** Money facts in `details` — hidden from team members without finance access (e.g. sorting). */
-const FINANCE_KEYS = ['receivedAmount', 'orderCost', 'orderPriceSar'];
+const FINANCE_KEYS = ['receivedAmount', 'orderCost', 'orderPriceSar', 'sarRate'];
 
 /**
  * Records that a team member did something. Never breaks the request it belongs to:

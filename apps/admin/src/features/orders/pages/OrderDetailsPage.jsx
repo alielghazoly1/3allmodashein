@@ -87,6 +87,7 @@ function ShipmentCard({ order, onView }) {
 function ReceiptChip({ order, onView }) {
   if (!order.receipt) return null;
   const amount = order.payment?.receivedAmount;
+  const remaining = order.payment?.balance?.remaining;
   const rejected = order.status === S.REJECTED;
   return (
     <button
@@ -103,6 +104,7 @@ function ReceiptChip({ order, onView }) {
         <span className={cn('block text-xs font-bold', amount != null ? 'text-emerald-700' : rejected ? 'text-rose-700' : 'text-amber-700')}>
           {amount != null ? `وصل ${formatMoney(amount)}` : rejected ? 'الدفع اترفض' : 'لسه متراجعتش'}
         </span>
+        {remaining > 0 && <span className="block text-[11px] font-semibold text-ink-muted">باقي {formatMoney(remaining)} عند الاستلام</span>}
       </span>
     </button>
   );

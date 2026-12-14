@@ -17,8 +17,8 @@ describe('activity log — every action carries the name of who did it', () => {
     const shipper = await adminClient(['shipping'], 'hassan', 'Hassan Shipping');
     const buyer = await adminClient(['purchasing'], 'abdelrahman', 'Abdelrahman Buyer');
 
-    await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1500, orderPriceSar: 1200 });
-    await accountant.patch(`/api/admin/orders/${order.id}/payment`).send({ orderPriceSar: 1250 });
+    await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1500, orderPriceSar: 1200, sarRate: 13 });
+    await accountant.patch(`/api/admin/orders/${order.id}/payment`).send({ orderPriceSar: 1250, sarRate: 13 });
     const gsh = await orderInGsh(buyer, [order.id]);
     await gshToSaudi(owner, gsh.body.batch.id);
     await sorter.post(`/api/admin/orders/${order.id}/status`).send({ status: 'in_warehouse' });
@@ -44,7 +44,7 @@ describe('activity log — every action carries the name of who did it', () => {
 
     // Money stays hidden from roles without finance access — even inside the log
     const forSorter = (await sorter.get(`/api/admin/orders/${order.id}`)).body.activity;
-    expect(JSON.stringify(forSorter)).not.toMatch(/receivedAmount|orderPriceSar|1500|1250/);
+    expect(JSON.stringify(forSorter)).not.toMatch(/receivedAmount|orderPriceSar|sarRate|1500|1250/);
     const forOwner = (await owner.get(`/api/admin/orders/${order.id}`)).body.activity;
     expect(forOwner.find((a) => a.action === 'order.payment_updated').details).toEqual({ orderPriceSar: { from: 1200, to: 1250 } });
 

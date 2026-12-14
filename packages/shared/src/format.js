@@ -21,6 +21,7 @@ const shortDateFormat = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month:
 const moneyFormat = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'EGP', maximumFractionDigits: 2 });
 const sarFormat = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'SAR', maximumFractionDigits: 2 });
 const numberFormat = new Intl.NumberFormat(LOCALE);
+const rateFormat = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 2 });
 const compactMoneyFormat = new Intl.NumberFormat(LOCALE, {
   style: 'currency',
   currency: 'EGP',
@@ -40,6 +41,9 @@ export const formatMoney = (value) => (value == null || Number.isNaN(Number(valu
 export const formatNumber = (value) => numberFormat.format(Number(value) || 0);
 /** An order's price on SHEIN, in Saudi riyals: 1250 → "‏1,250.00 ر.س.‏" */
 export const formatSar = (value) => (value == null || Number.isNaN(Number(value)) ? '—' : sarFormat.format(value));
+
+/** One Saudi riyal in pounds: 13.5 → "١٣٫٥ ج.م" */
+export const formatRate = (value) => (value == null || Number.isNaN(Number(value)) ? '—' : `${rateFormat.format(value)} ج.م`);
 
 /** Full amount below 100K, compact above (1.2 مليون ج.م.) — for stat tiles. */
 export const formatMoneyCompact = (value) =>

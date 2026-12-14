@@ -10,6 +10,7 @@ import { orderSearchFilter } from '../../../services/search.js';
 import { countByStatus } from '../../../services/counts.js';
 import { logActivities, logActivity, recentActivity, toActivityFor } from '../../../services/activity.js';
 import { toAdminOrder, toAdminOrderRow } from '../../../serializers/order.serializer.js';
+import { getSettings } from '../../../services/settings.js';
 import { assertTransition, transitionMany, transitionOrder } from '../../orders/order.service.js';
 import { linkPhoto, saveProducts } from './products.service.js';
 import { addShortage, removeShortage, resolveShortage } from './shortages.service.js';
@@ -87,7 +88,7 @@ const DETAIL_POPULATE = [
 ];
 
 async function findOrder(id) {
-  const order = await Order.findById(id).select('status receipt customer payment.receivedAmount payment.orderPriceSar').lean();
+  const order = await Order.findById(id).select('status receipt customer payment.receivedAmount payment.orderPriceSar payment.sarRate').lean();
   if (!order) throw ApiError.notFound('الطلب ده مش موجود');
   return order;
 }
@@ -127,19 +128,20 @@ export async function getOrder(req, res) {
 }
 
 export async function verifyPayment(req, res) {
-  const { receivedAmount, orderPriceSar } = req.validated.body;
+  const { receivedAmount, orderPriceSar, sarRate } = req.validated.body;
   const order = await findOrder(req.validated.params.id);
+  const extra = { ...(orderPriceSar !== undefined && { orderPriceSar }), ...(sarRate !== undefined && { sarRate }) };
 
   await transitionOrder(order, S.PAYMENT_VERIFIED, {
     admin: req.admin,
     set: {
       'payment.receivedAmount': receivedAmount,
-      ...(orderPriceSar !== undefined && { 'payment.orderPriceSar': orderPriceSar }),
+      ...Object.fromEntries(Object.entries(extra).map(([key, value]) => [`payment.${key}`, value])),
       'payment.verifiedAt': new Date(),
       'payment.verifiedBy': req.admin._id,
     },
   });
-  await logStep(req.admin, order, S.PAYMENT_VERIFIED, { receivedAmount, ...(orderPriceSar !== undefined && { orderPriceSar }) });
+  await logStep(req.admin, order, S.PAYMENT_VERIFIED, { receivedAmount, ...extra });
   await sendOrder(res, order._id, req.admin);
 }
 
@@ -158,27 +160,45 @@ export async function rejectPayment(req, res) {
 
 /** Correct the amounts after verification (e.g. the price in riyals becomes known later). */
 export async function updatePayment(req, res) {
-  const { receivedAmount, orderPriceSar } = req.validated.body;
   const order = await findOrder(req.validated.params.id);
   if (order.status === S.PENDING || order.status === S.REJECTED) {
     throw ApiError.conflict('لازم يتم تأكيد الدفع الأول قبل تعديل المبالغ');
   }
 
+  // only what really changed is saved and logged (from → to)
   const set = {};
   const changes = {};
-  if (receivedAmount !== undefined) {
-    set['payment.receivedAmount'] = receivedAmount;
-    changes.receivedAmount = { from: order.payment?.receivedAmount ?? null, to: receivedAmount };
+  for (const key of ['receivedAmount', 'orderPriceSar', 'sarRate']) {
+    const value = req.validated.body[key];
+    const before = order.payment?.[key] ?? null;
+    if (value === undefined || value === before) continue;
+    set[`payment.${key}`] = value;
+    changes[key] = { from: before, to: value };
   }
-  if (orderPriceSar !== undefined) {
-    set['payment.orderPriceSar'] = orderPriceSar;
-    changes.orderPriceSar = { from: order.payment?.orderPriceSar ?? null, to: orderPriceSar };
+  if (Object.keys(set).length) {
+    await Order.updateOne({ _id: order._id }, { $set: set }, { runValidators: true });
+    await logActivity(req.admin, ACTIVITY.PAYMENT_UPDATED, { order, customer: order.customer, details: changes });
   }
-  await Order.updateOne({ _id: order._id }, { $set: set }, { runValidators: true });
-
-  await logActivity(req.admin, ACTIVITY.PAYMENT_UPDATED, { order, customer: order.customer, details: changes });
   await sendOrder(res, order._id, req.admin);
 }
+
+/**
+ * The riyal rates to offer when a payment is confirmed: the owner's rate («تسعير شي إن») and the last ones the
+ * reviewers used (each once, newest first) — the reviewer still writes the one of this order.
+ */
+export async function sarRates(_req, res) {
+  const [settings, recent] = await Promise.all([
+    getSettings(),
+    Order.find({ 'payment.sarRate': { $exists: true } })
+      .sort({ 'payment.verifiedAt': -1 })
+      .limit(40)
+      .select('payment.sarRate')
+      .lean(),
+  ]);
+  const rates = [...new Set(recent.map((order) => order.payment.sarRate))].slice(0, 4);
+  res.json({ current: settings.sarRate ?? null, recent: rates });
+}
+
 
 /**
  * The order's products as the team prepares them (team only): a link, photos and/or a note each — the whole list

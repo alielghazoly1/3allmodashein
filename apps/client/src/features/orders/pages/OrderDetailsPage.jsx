@@ -21,6 +21,7 @@ import { useGetMyOrderQuery } from '../ordersApi';
 import { StatusHero } from '../components/StatusHero';
 import { EditAddressDialog, EditRequestDialog } from '../components/EditOrderDialogs';
 import { ResubmitReceipt } from '../components/ResubmitReceipt';
+import { BalanceCard } from '../components/BalanceCard';
 import { OrderHelpCard } from '../../support/components/ContactSupport';
 
 function DetailsSkeleton() {
@@ -202,6 +203,8 @@ export default function OrderDetailsPage() {
               </CardBody>
             </Card>
           )}
+
+          <BalanceCard order={order} />
 
           {order.receipt && (
             <Card>

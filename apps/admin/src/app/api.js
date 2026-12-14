@@ -11,6 +11,7 @@ export const api = createApi({
   }),
   tagTypes: [
     'Order',
+    'SarRates',
     'Summary',
     'Customer',
     'CustomerInsights',

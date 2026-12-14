@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { History, PencilLine, Wallet, ZoomIn } from 'lucide-react';
-import { ORDER_STATUS as S, PERMISSIONS as P, formatDateTime, formatMoney, formatSar } from '@3allmoda/shared';
+import { ORDER_STATUS as S, PERMISSIONS as P, formatDateTime, formatMoney, formatRate, formatSar } from '@3allmoda/shared';
 import { Avatar, Button, Card, CardBody, CardHeader, InfoRow, RemoteImage } from '@3allmoda/ui';
 import { usePermissions } from '../../auth/useAuth';
 import { EditPaymentDialog } from './EditPaymentDialog';
+import { BalanceBreakdown } from '../payment/BalanceBreakdown';
 
 /** Receipt + money (visible only with finance access — the API hides it otherwise). */
 export function PaymentCard({ order, onViewImages }) {
@@ -58,19 +59,30 @@ export function PaymentCard({ order, onViewImages }) {
         )}
 
         {verified ? (
-          <div className="divide-y divide-line">
-            <InfoRow label="المبلغ الواصل">{formatMoney(payment.receivedAmount)}</InfoRow>
-            <InfoRow label="سعر الأوردر">
-              {payment.orderPriceSar != null ? formatSar(payment.orderPriceSar) : <span className="font-medium text-amber-700">لسه متسجلش</span>}
-            </InfoRow>
-            <InfoRow label="أكّد الدفع">
-              <span className="inline-flex items-center gap-1.5">
-                {payment.verifiedBy && <Avatar name={payment.verifiedBy} className="size-6 text-[10px] ring-0" />}
-                {payment.verifiedBy ?? '—'}
-              </span>
-              <span className="block text-xs font-normal text-ink-muted">{formatDateTime(payment.verifiedAt)}</span>
-            </InfoRow>
-          </div>
+          <>
+            <div className="divide-y divide-line">
+              <InfoRow label="المبلغ الواصل">{formatMoney(payment.receivedAmount)}</InfoRow>
+              <InfoRow label="سعر الأوردر">
+                {payment.orderPriceSar != null ? formatSar(payment.orderPriceSar) : <span className="font-medium text-amber-700">لسه متسجلش</span>}
+              </InfoRow>
+              <InfoRow label="سعر الريال">
+                {payment.sarRate != null ? formatRate(payment.sarRate) : <span className="font-medium text-amber-700">لسه متسجلش</span>}
+              </InfoRow>
+              <InfoRow label="أكّد الدفع">
+                <span className="inline-flex items-center gap-1.5">
+                  {payment.verifiedBy && <Avatar name={payment.verifiedBy} className="size-6 text-[10px] ring-0" />}
+                  {payment.verifiedBy ?? '—'}
+                </span>
+                <span className="block text-xs font-normal text-ink-muted">{formatDateTime(payment.verifiedAt)}</span>
+              </InfoRow>
+            </div>
+            <BalanceBreakdown
+              balance={payment.balance}
+              priceSar={payment.orderPriceSar}
+              rate={payment.sarRate}
+              hint={canEdit ? 'اكتب سعر الأوردر وسعر الريال من «تعديل» عشان يتحسب الباقي اللي العميل هيدفعه عند الاستلام.' : null}
+            />
+          </>
         ) : (
           <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm wrap-anywhere text-amber-900">
             {order.status === S.REJECTED ? `تم رفض الدفع: ${order.rejectionReason}` : 'لسه الدفع متأكدش.'}

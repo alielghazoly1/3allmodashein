@@ -3,22 +3,29 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { BadgeCheck, Check, ZoomIn } from 'lucide-react';
 import { verifyPaymentSchema } from '@3allmoda/shared';
-import { Button, Field, Modal, RemoteImage, applyServerErrors, notifyError } from '@3allmoda/ui';
-import { MoneyInput } from '../../../components/MoneyInput';
+import { Button, Modal, RemoteImage, applyServerErrors, notifyError } from '@3allmoda/ui';
 import { useVerifyPaymentMutation } from '../ordersApi';
+import { PaymentFields } from '../payment/PaymentFields';
 
-/** The payment reviewer confirms the money arrived: the amount received (EGP), and the order's price on SHEIN (SAR). */
+const FIELDS = ['receivedAmount', 'orderPriceSar', 'sarRate'];
+
+/**
+ * The payment reviewer confirms the money arrived: the amount received (EGP), the order's price on SHEIN (SAR) and
+ * this order's riyal rate — the deposit and what is left to pay on delivery are shown as they type.
+ */
 export function VerifyPaymentDialog({ order, open, onClose, onViewReceipt }) {
   const [verifyPayment] = useVerifyPaymentMutation();
   const {
     register,
+    control,
+    setValue,
     handleSubmit,
     reset,
     setError,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(verifyPaymentSchema),
-    defaultValues: { receivedAmount: '', orderPriceSar: '' },
+    defaultValues: { receivedAmount: '', orderPriceSar: '', sarRate: '' },
   });
 
   const close = () => {
@@ -32,7 +39,7 @@ export function VerifyPaymentDialog({ order, open, onClose, onViewReceipt }) {
       toast.success('تم تأكيد الدفع — العميل هيشوف التحديث فوراً');
       close();
     } catch (err) {
-      if (!applyServerErrors(err, setError, ['receivedAmount', 'orderPriceSar'])) notifyError(err);
+      if (!applyServerErrors(err, setError, FIELDS)) notifyError(err);
     }
   });
 
@@ -69,19 +76,7 @@ export function VerifyPaymentDialog({ order, open, onClose, onViewReceipt }) {
           </button>
         )}
 
-        <Field label="المبلغ اللي وصل فعلاً" htmlFor="receivedAmount" error={errors.receivedAmount?.message} hint="المبلغ اللي اتأكدت إنه نزل في الحساب.">
-          <MoneyInput id="receivedAmount" autoFocus invalid={Boolean(errors.receivedAmount)} {...register('receivedAmount')} />
-        </Field>
-
-        <Field
-          label="سعر الأوردر بالريال السعودي"
-          htmlFor="orderPriceSar"
-          optional
-          error={errors.orderPriceSar?.message}
-          hint="سعر الطلب على شين بالريال — تقدر تكتبه بعدين من كارت الدفع."
-        >
-          <MoneyInput id="orderPriceSar" currency="SAR" invalid={Boolean(errors.orderPriceSar)} {...register('orderPriceSar')} />
-        </Field>
+        <PaymentFields register={register} control={control} setValue={setValue} errors={errors} idPrefix="verify" autoFocus />
       </form>
     </Modal>
   );

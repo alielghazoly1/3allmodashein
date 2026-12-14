@@ -1,25 +1,7 @@
 import { Fragment } from 'react';
 import { Link } from 'react-router';
 import { History } from 'lucide-react';
-import {
-  ACTIVITY,
-  ACTIVITY_META,
-  BATCH_FIELD_LABELS,
-  ORDERS,
-  PHOTOS,
-  PIECES,
-  PRODUCTS,
-  ROLE_META,
-  SETTINGS_LABELS,
-  cairoDayKey,
-  formatCount,
-  formatDateTime,
-  formatDayLabel,
-  formatMoney,
-  formatRelative,
-  formatSar,
-  formatTime,
-} from '@3allmoda/shared';
+import { ACTIVITY, ACTIVITY_META, BATCH_FIELD_LABELS, ORDERS, PHOTOS, PIECES, PRODUCTS, ROLE_META, SETTINGS_LABELS, cairoDayKey, formatCount, formatDateTime, formatDayLabel, formatMoney, formatRate, formatRelative, formatSar, formatTime } from '@3allmoda/shared';
 import { Avatar, Ltr, Skeleton, TONES, cn } from '@3allmoda/ui';
 import { ACTIVITY_ICONS } from '../activityIcons';
 
@@ -30,6 +12,7 @@ const A = ACTIVITY;
 const AMOUNT_LABELS = {
   receivedAmount: ['المبلغ الواصل', formatMoney],
   orderPriceSar: ['سعر الأوردر', formatSar],
+  sarRate: ['سعر الريال', formatRate],
   orderCost: ['تكلفة الطلب', formatMoney],
 };
 const MEMBER_FIELDS = { name: 'الاسم', roles: 'الصلاحيات', password: 'كلمة المرور' };

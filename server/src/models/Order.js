@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST, SHORTAGE_LIMITS } from '@3allmoda/shared';
+import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST, SAR_RATE_LIMITS, SHORTAGE_LIMITS } from '@3allmoda/shared';
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -195,6 +195,11 @@ const orderSchema = new mongoose.Schema(
       receivedAmount: { type: Number, min: 0 },
       /** The order's price on SHEIN, in Saudi riyals. */
       orderPriceSar: { type: Number, min: 0 },
+      /**
+       * One riyal in pounds for this order, written by the payment reviewer: with the price it gives the order's total,
+       * the deposit's share and what is left to pay on delivery (shared/payment.js — only these three are stored).
+       */
+      sarRate: { type: Number, min: SAR_RATE_LIMITS.min, max: SAR_RATE_LIMITS.max },
       /** Written before the price in riyals replaced it (kept for those orders). */
       orderCost: { type: Number, min: 0 },
       verifiedAt: Date,
