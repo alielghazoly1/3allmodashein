@@ -273,6 +273,14 @@ export const orderProductSchema = z
   .refine((product) => Boolean(product.link || product.note || product.images.length), { error: PRODUCT_EMPTY, path: ['link'] });
 
 /**
+ * PATCH /admin/orders/:id/request-images/:ref — a photo the customer sent, tied to the SHEIN link of the product it
+ * shows (from the bag, once it is split) — or untied (link: null). Team only.
+ */
+export const requestImageLinkSchema = z.strictObject({
+  link: z.preprocess((value) => (value === '' ? null : value), productLinkSchema.nullable()),
+});
+
+/**
  * PUT /admin/orders/:id/products — the whole list, as the editor shows it. `rev` is the version the editor started
  * from: if someone saved in between, nothing is overwritten (409 — refresh and edit the latest list).
  */

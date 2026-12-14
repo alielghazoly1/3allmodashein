@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST } from '@3allmoda/shared';
+import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST, SHORTAGE_LIMITS } from '@3allmoda/shared';
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -112,9 +112,30 @@ const attachmentSchema = new mongoose.Schema(
     /** Voice note: seconds, and the shape drawn while it was recorded (bars 0–100). */
     duration: Number,
     waveform: { type: [Number], default: undefined },
+    /** A photo tied by the team to the SHEIN link of the product it shows (team only), who did it and when. */
+    link: { type: String, maxlength: 2048 },
+    linkedBy: { type: ObjectId, ref: 'Admin' },
+    linkedAt: Date,
   },
   { _id: false },
 );
+
+/**
+ * «النواقص»: something missing from the order (team only — see packages/shared/src/shortages.js). `product` is one
+ * of the order's products (its link is kept too, in case the product is taken off the list later); none: something
+ * not in the list. Settled once someone writes how (`resolution`).
+ */
+const shortageSchema = new mongoose.Schema({
+  product: { type: ObjectId },
+  productLink: { type: String, maxlength: 2048 },
+  what: { type: String, required: true, maxlength: SHORTAGE_LIMITS.maxWhatLength },
+  qty: { type: Number, min: 1, max: SHORTAGE_LIMITS.maxQty, default: 1 },
+  by: { type: ObjectId, ref: 'Admin', required: true },
+  at: { type: Date, default: Date.now },
+  resolution: { type: String, maxlength: SHORTAGE_LIMITS.maxResolutionLength },
+  resolvedBy: { type: ObjectId, ref: 'Admin' },
+  resolvedAt: Date,
+});
 
 /**
  * What the customer asked for, as they wrote it: one text (the bag / product links and, under them, what they want),
@@ -207,6 +228,13 @@ const orderSchema = new mongoose.Schema(
     },
     /** Photos taken by the sorting team to reassure the customer. */
     photos: { type: [imageSchema], default: [] },
+    /** «النواقص» (team only), and how many are still open — the orders list filters and marks on it. */
+    shortages: {
+      type: [shortageSchema],
+      default: [],
+      validate: { validator: (list) => list.length <= SHORTAGE_LIMITS.maxPerOrder, message: 'Too many shortages' },
+    },
+    openShortages: { type: Number, default: 0, min: 0 },
     timeline: { type: [timelineEntrySchema], default: [] },
   },
   { timestamps: true },
@@ -223,5 +251,7 @@ orderSchema.index({ 'timeline.by': 1, createdAt: -1, _id: -1 });
 // the orders of a GSH
 orderSchema.index({ batch: 1, createdAt: -1, _id: -1 }, { partialFilterExpression: { batch: { $exists: true } } });
 orderSchema.index({ 'payment.verifiedAt': -1 });
+// «فيها نواقص»: only the orders with an open shortage are in it
+orderSchema.index({ openShortages: 1, createdAt: -1, _id: -1 }, { partialFilterExpression: { openShortages: { $gt: 0 } } });
 
 export const Order = mongoose.model('Order', orderSchema);

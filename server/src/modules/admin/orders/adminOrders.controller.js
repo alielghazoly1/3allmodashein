@@ -12,6 +12,7 @@ import { logActivities, logActivity, recentActivity, toActivityFor } from '../..
 import { toAdminOrder, toAdminOrderRow } from '../../../serializers/order.serializer.js';
 import { assertTransition, transitionMany, transitionOrder } from '../../orders/order.service.js';
 import { saveProducts } from './products.service.js';
+import { addShortage, linkRequestImage, removeShortage, resolveShortage } from './shortages.service.js';
 
 const S = ORDER_STATUS;
 
@@ -24,6 +25,8 @@ export const ordersQuery = cursorQuery.extend({
   handledSince: z.coerce.date().optional().catch(undefined),
   /** The orders of one GSH. */
   batch: objectIdSchema.optional().catch(undefined),
+  /** «فيها نواقص»: only the orders with a shortage still open. */
+  shortage: z.enum(['open']).optional().catch(undefined),
 });
 
 /**
@@ -55,6 +58,7 @@ export const ROW_FIELDS = {
   'shipment.waybill': 1,
   'shipment.reference': 1,
   'shipment.note': 1,
+  openShortages: 1,
   createdAt: 1,
   updatedAt: 1,
   timeline: 1,
@@ -77,6 +81,9 @@ const DETAIL_POPULATE = [
   { path: 'batch', select: 'number stage shippingMethod tracking.number' },
   { path: 'shipment.waybill.uploadedBy', select: 'name' },
   { path: 'shipment.updatedBy', select: 'name' },
+  { path: 'shortages.by', select: 'name' },
+  { path: 'shortages.resolvedBy', select: 'name' },
+  { path: 'request.attachments.linkedBy', select: 'name' },
 ];
 
 async function findOrder(id) {
@@ -96,9 +103,10 @@ const logStep = (admin, order, status, details) =>
 
 /** Newest first, `limit` at a time (infinite scroll — see cursorPage). */
 export async function listOrders(req, res) {
-  const { cursor, limit, status, q, handledBy, handledSince, batch } = req.validated.query;
+  const { cursor, limit, status, q, handledBy, handledSince, batch, shortage } = req.validated.query;
   const filter = {
     ...(status && { status }),
+    ...(shortage === 'open' && { openShortages: { $gt: 0 } }),
     ...(batch && { batch: new mongoose.Types.ObjectId(String(batch)) }),
     ...(await handledByFilter(handledBy, handledSince)),
     ...(q && (await orderSearchFilter(q))),
@@ -108,9 +116,10 @@ export async function listOrders(req, res) {
   res.json(cursorResponse(page.rows.map((order) => toAdminOrderRow(order, req.admin)), page));
 }
 
-/** Number of orders in every status (tabs badges + work queues). */
+/** Number of orders in every status (tabs badges + work queues), and of the orders with a shortage still open. */
 export async function ordersSummary(_req, res) {
-  res.json(await countByStatus(Order, ORDER_STATUS_LIST));
+  const [byStatus, shortages] = await Promise.all([countByStatus(Order, ORDER_STATUS_LIST), Order.countDocuments({ openShortages: { $gt: 0 } })]);
+  res.json({ ...byStatus, shortages });
 }
 
 export async function getOrder(req, res) {
@@ -327,4 +336,36 @@ export async function bulkUpdateStatus(req, res) {
     moved: moved.length,
     skipped: skippedOrders.map((order) => ({ id: String(order._id), code: order.code, status: order.status })),
   });
+}
+
+/* ───────────── «النواقص» and the customer's photos (team only) ───────────── */
+
+export const shortageParams = z.object({ id: objectIdSchema, shortageId: objectIdSchema });
+export const imageParams = z.object({ id: objectIdSchema, ref: z.string().regex(/^[\w-]{16}$/, 'صورة غير صالحة') });
+
+/** POST /admin/orders/:id/shortages { product?, what, qty } */
+export async function createShortage(req, res) {
+  await addShortage({ orderId: req.validated.params.id, admin: req.admin, ...req.validated.body });
+  await sendOrder(res, req.validated.params.id, req.admin);
+}
+
+/** PATCH /admin/orders/:id/shortages/:shortageId { resolved, resolution? } */
+export async function updateShortage(req, res) {
+  const { id, shortageId } = req.validated.params;
+  await resolveShortage({ orderId: id, shortageId, admin: req.admin, ...req.validated.body });
+  await sendOrder(res, id, req.admin);
+}
+
+/** DELETE /admin/orders/:id/shortages/:shortageId — written by mistake. */
+export async function deleteShortage(req, res) {
+  const { id, shortageId } = req.validated.params;
+  await removeShortage({ orderId: id, shortageId, admin: req.admin });
+  await sendOrder(res, id, req.admin);
+}
+
+/** PATCH /admin/orders/:id/request-images/:ref { link | null } */
+export async function linkImage(req, res) {
+  const { id, ref } = req.validated.params;
+  await linkRequestImage({ orderId: id, ref, admin: req.admin, link: req.validated.body.link });
+  await sendOrder(res, id, req.admin);
 }

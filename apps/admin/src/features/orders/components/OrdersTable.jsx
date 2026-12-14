@@ -6,6 +6,7 @@ import { usePermissions } from '../../auth/useAuth';
 import { orderRowDelay } from '../lateness';
 import { StaffSteps } from './StaffSteps';
 import { GshChip } from '../../batches/components/BatchBadges';
+import { ShortageChip } from '../shortages/ShortageChip';
 
 /** The box that picks a row (bulk actions). Its own click never opens the order. */
 function PickBox({ checked, disabled, label, onChange, className }) {
@@ -217,6 +218,7 @@ export function OrdersTable({
                   <StatusBadge status={order.status} size="sm" />
                   <OrderProgress status={order.status} />
                   {order.batch && <GshChip batch={order.batch} />}
+                  <ShortageChip count={order.openShortages} />
                   {flagLate && <LateBadge order={order} />}
                   <LastStep step={order.lastStep} />
                 </div>
@@ -302,6 +304,7 @@ export function OrdersTable({
                   )}
                 </span>
                 <StatusBadge status={order.status} size="sm" />
+                <ShortageChip count={order.openShortages} />
               </div>
               {order.batch && <GshChip batch={order.batch} className="mt-2" />}
               {flagLate && <LateBadge order={order} className="mt-2" />}

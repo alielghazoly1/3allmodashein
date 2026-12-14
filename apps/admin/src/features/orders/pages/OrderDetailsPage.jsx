@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowRight, Camera, History, MessagesSquare, NotebookPen, Route, SearchX, Split, Truck, UserRound } from 'lucide-react';
+import { ArrowRight, Camera, History, MessagesSquare, NotebookPen, PackageX, Route, SearchX, Split, Truck, UserRound } from 'lucide-react';
 import { ORDER_STATUS as S, PERMISSIONS as P, PHOTOS, PRODUCTS, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
 import {
   Button,
@@ -28,6 +28,7 @@ import { LinksCard } from '../components/LinksCard';
 import { RequestCard } from '../components/RequestCard';
 import { ProductsCard } from '../products/ProductsCard';
 import { ProductsEditorDialog } from '../products/ProductsEditorDialog';
+import { ShortagesCard } from '../shortages/ShortagesCard';
 import { useCanSplitProducts } from '../products/useCanSplitProducts';
 import { WaybillSlot } from '../../shipping/components/WaybillSlot';
 import { ShipmentInfo } from '../../shipping/components/ShipmentInfo';
@@ -99,6 +100,14 @@ function OrderHeading({ order, onSplit, canSplit }) {
           <CopyButton value={order.code} label="نسخ رقم الطلب" className="-ms-1.5" />
           <StatusBadge status={order.status} />
           {order.batch && <GshChip batch={order.batch} className="px-2.5 py-1 text-xs" />}
+          {order.openShortages > 0 && (
+            <a
+              href="#order-shortages"
+              className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-xs font-extrabold text-white transition hover:bg-rose-700"
+            >
+              <PackageX className="size-3.5" aria-hidden /> فيه نواقص ({order.openShortages})
+            </a>
+          )}
         </div>
         <p className="flex items-center gap-2 text-sm">
           <UserRound className="size-4 shrink-0 text-ink-muted" aria-hidden />
@@ -242,6 +251,7 @@ export default function OrderDetailsPage() {
 
         <div className="order-1 space-y-5 lg:sticky lg:top-6 lg:order-2">
           <OrderActions order={order} onViewReceipt={() => order.receipt && viewImages([order.receipt])} />
+          <ShortagesCard order={order} />
           <ShipmentCard order={order} onView={(image) => viewImages([image])} />
           {!focus && <CustomerCard order={order} />}
           {!focus && can(P.SUPPORT_MANAGE) && <OrderTickets orderId={order.id} />}

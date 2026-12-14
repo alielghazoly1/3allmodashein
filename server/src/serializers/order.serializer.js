@@ -1,5 +1,6 @@
 import { ORDER_STATUS, PERMISSIONS, canCustomerEditAddress, canCustomerEditRequest, customerStatus } from '@3allmoda/shared';
 import { audioUrl, imageUrl } from '../services/storage.js';
+import { imageRef } from '../services/requestImages.js';
 
 /**
  * Serializers decide exactly which fields leave the server (whitelist).
@@ -24,13 +25,16 @@ const toImage = (image) =>
  * What the customer asked for, as they wrote it: { text, images, voice } — null for orders sent before the free text
  * box (those have `links` + `note`). Seen by the customer and by every team member who can open the order.
  */
-const toRequest = (request) => {
+const toRequest = (request, { team = false } = {}) => {
   if (!request) return null;
   const attachments = request.attachments ?? [];
   const voice = attachments.find((item) => item.kind === 'audio');
   return {
     text: request.text ?? '',
-    images: attachments.filter((item) => item.kind === 'image').map(toImage),
+    images: attachments
+      .filter((item) => item.kind === 'image')
+      // the team also sees which product link each photo was tied to (ref: how the dashboard names the photo)
+      .map((item) => (team ? { ...toImage(item), ref: imageRef(item), link: item.link ?? null, linkedBy: item.linkedBy?.name ?? null } : toImage(item))),
     voice: voice ? { url: audioUrl(voice), duration: voice.duration ?? null, waveform: voice.waveform ?? [] } : null,
   };
 };
@@ -141,6 +145,7 @@ export const toAdminOrderRow = (order, admin) => ({
   photosCount: order.photos?.length ?? 0,
   waybill: toWaybill(order.shipment?.waybill),
   shipment: toShipmentInfo(order.shipment),
+  openShortages: order.openShortages ?? 0,
   receivedAmount: canSeeFinance(admin) ? (order.payment?.receivedAmount ?? null) : undefined,
   lastStep: lastStep(order.timeline),
   steps: staffSteps(order.timeline),
@@ -192,6 +197,21 @@ const toProducts = (order) => {
   };
 };
 
+/** «النواقص» (team only): open ones first is the page's choice — here, in the order they were written. */
+const toShortage = (shortage) => ({
+  id: idOf(shortage),
+  product: shortage.product ? idOf(shortage.product) : null,
+  productLink: shortage.productLink ?? null,
+  what: shortage.what,
+  qty: shortage.qty ?? 1,
+  by: shortage.by?.name ?? null,
+  at: shortage.at ?? null,
+  resolved: Boolean(shortage.resolvedAt),
+  resolution: shortage.resolution ?? null,
+  resolvedBy: shortage.resolvedBy?.name ?? null,
+  resolvedAt: shortage.resolvedAt ?? null,
+});
+
 export const toAdminOrder = (order, admin) => {
   const finance = canSeeFinance(admin);
   return {
@@ -209,8 +229,10 @@ export const toAdminOrder = (order, admin) => {
       : null,
     links: [...order.links],
     ...toProducts(order),
-    request: toRequest(order.request),
+    request: toRequest(order.request, { team: true }),
     note: order.note ?? '',
+    shortages: (order.shortages ?? []).map(toShortage),
+    openShortages: order.openShortages ?? 0,
     /** The customer changed their request / address after sending it (null: never). */
     requestEditedAt: order.requestEditedAt ?? null,
     addressEditedAt: order.addressEditedAt ?? null,

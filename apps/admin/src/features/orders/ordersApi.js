@@ -28,7 +28,7 @@ export const ordersApi = api.injectEndpoints({
       query: (params) => ({ url: '/orders', params }),
       providesTags: (result) => [...(result?.items ?? []).map(({ id }) => ({ type: 'Order', id })), LIST],
     }),
-    /** Infinite scroll. arg: { limit, status, q, handledBy, handledSince, batch } */
+    /** Infinite scroll. arg: { limit, status, q, handledBy, handledSince, batch, shortage } */
     getOrdersList: build.infiniteQuery({ ...cursorPages('/orders'), providesTags: listTags('Order') }),
     getOrdersSummary: build.query({
       query: () => '/orders/summary',
@@ -53,6 +53,12 @@ export const ordersApi = api.injectEndpoints({
     removeWaybill: orderAction(build, (id) => ({ url: `/orders/${id}/waybill`, method: 'DELETE' })),
     // the shipping team's own reference (the courier's number, a note) — team only
     updateShipment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/shipment`, method: 'PATCH', body })),
+    // «النواقص» (team only): written by the sorting team, settled with how — or deleted when written by mistake
+    addShortage: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/shortages`, method: 'POST', body })),
+    updateShortage: orderAction(build, ({ id, shortageId, ...body }) => ({ url: `/orders/${id}/shortages/${shortageId}`, method: 'PATCH', body })),
+    removeShortage: orderAction(build, ({ id, shortageId }) => ({ url: `/orders/${id}/shortages/${shortageId}`, method: 'DELETE' })),
+    // a photo the customer sent, tied to the SHEIN link of the product it shows (link: null unties it)
+    linkRequestImage: orderAction(build, ({ id, imageRef, link }) => ({ url: `/orders/${id}/request-images/${imageRef}`, method: 'PATCH', body: { link } })),
 
     /** Many orders, one step → { moved, skipped: [{ id, code, status }] } */
     bulkUpdateStatus: build.mutation({
@@ -83,6 +89,10 @@ export const {
   useSetWaybillMutation,
   useRemoveWaybillMutation,
   useUpdateShipmentMutation,
+  useAddShortageMutation,
+  useUpdateShortageMutation,
+  useRemoveShortageMutation,
+  useLinkRequestImageMutation,
   useBulkUpdateStatusMutation,
   useUploadStaffFileMutation,
   useDiscardStaffFileMutation,

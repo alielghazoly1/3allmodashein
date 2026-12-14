@@ -6,7 +6,10 @@ import {
   bulkStatusSchema,
   orderProductsSchema,
   rejectPaymentSchema,
+  requestImageLinkSchema,
   shipmentInfoSchema,
+  shortageResolveSchema,
+  shortageSchema,
   sortOrderSchema,
   updatePaymentSchema,
   updateStatusSchema,
@@ -58,6 +61,24 @@ router.put(
   validate({ ...byId, body: orderProductsSchema }),
   orders.updateProducts,
 );
+
+// A customer's photo tied to the SHEIN link of the product it shows (whoever splits the order into products).
+router.patch(
+  '/:id/request-images/:ref',
+  requireAnyPermission(...PRODUCTS_EDIT_PERMISSIONS),
+  validate({ params: orders.imageParams, body: requestImageLinkSchema }),
+  orders.linkImage,
+);
+
+// «النواقص» (team only): the sorting team writes them; it, or whoever reviews payments (a refund), settles them.
+router.post('/:id/shortages', requirePermission(P.WAREHOUSE_MANAGE), validate({ ...byId, body: shortageSchema }), orders.createShortage);
+router.patch(
+  '/:id/shortages/:shortageId',
+  requireAnyPermission(P.WAREHOUSE_MANAGE, P.PAYMENTS_REVIEW),
+  validate({ params: orders.shortageParams, body: shortageResolveSchema }),
+  orders.updateShortage,
+);
+router.delete('/:id/shortages/:shortageId', requirePermission(P.WAREHOUSE_MANAGE), validate({ params: orders.shortageParams }), orders.deleteShortage);
 
 // Permission depends on the target status — checked by the order state machine.
 router.post('/:id/status', validate({ ...byId, body: updateStatusSchema }), orders.updateStatus);
