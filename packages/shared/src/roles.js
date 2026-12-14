@@ -26,8 +26,9 @@ export const PERMISSIONS = Object.freeze({
   TRACKING_MANAGE: 'tracking:manage',
   SAUDI_RECEIVE: 'saudi:receive',
   /**
-   * «تقسيم المنتجات»: split an order into what to buy, price it (the order in riyals and its riyal rate — which
-   * gives what is left to pay on delivery) and confirm the split. One person's job, apart from confirming the money.
+   * «تقسيم المنتجات»: split an order into what to buy and price it (the order in riyals and its riyal rate — which
+   * gives what is left to pay on delivery); both saved, the order can be bought. One person's job, apart from
+   * confirming the money.
    */
   PRODUCTS_SPLIT: 'products:split',
   /** «تسعير شي إن»: read a SHEIN product / bag link from the Saudi store and price it in pounds (shein.js). */
@@ -61,7 +62,7 @@ export const ROLE_META = Object.freeze({
   },
   [ROLES.SPLITTER]: {
     label: 'مسؤول التقسيم',
-    description: 'تقسيم طلب العميل لمنتجات، كتابة سعر الأوردر بالريال وسعر الريال (والباقي بيتحسب)، وتأكيد التقسيم',
+    description: 'تقسيم طلب العميل لمنتجات وكتابة سعر الأوردر بالريال وسعر الريال (والباقي بيتحسب) — وبعدها الطلب يبقى جاهز يتطلب من شين',
     permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.PRODUCTS_SPLIT],
   },
   [ROLES.PURCHASING]: {

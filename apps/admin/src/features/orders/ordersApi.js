@@ -52,9 +52,6 @@ export const ordersApi = api.injectEndpoints({
     updateStatus: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/status`, method: 'POST', body }), ['Batch']),
     // what to buy: links, photos and notes (team only) — the whole list, from the version the editor opened
     updateProducts: orderAction(build, ({ id, rev, products }) => ({ url: `/orders/${id}/products`, method: 'PUT', body: { rev, products } })),
-    // «تأكيد التقسيم»: its own step (the list as seen at `rev`), apart from confirming the money — and taken back
-    confirmSplit: orderAction(build, ({ id, rev }) => ({ url: `/orders/${id}/split/confirm`, method: 'POST', body: { rev } })),
-    unconfirmSplit: orderAction(build, (id) => ({ url: `/orders/${id}/split/confirm`, method: 'DELETE' })),
     // uploadId → live upload progress of the photos (useUploadProgress)
     sortOrder: orderAction(build, ({ id, formData, uploadId }) => ({ url: `/orders/${id}/sort`, method: 'POST', body: formData, uploadId })),
     // the waybill photo (بوليصة الشحن): a new one replaces the old one
@@ -96,8 +93,6 @@ export const {
   useSetPricingMutation,
   useUpdateStatusMutation,
   useUpdateProductsMutation,
-  useConfirmSplitMutation,
-  useUnconfirmSplitMutation,
   useSortOrderMutation,
   useSetWaybillMutation,
   useRemoveWaybillMutation,

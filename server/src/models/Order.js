@@ -204,6 +204,9 @@ const orderSchema = new mongoose.Schema(
       orderCost: { type: Number, min: 0 },
       verifiedAt: Date,
       verifiedBy: { type: ObjectId, ref: 'Admin' },
+      // who last priced the order (its price in riyals / riyal rate) and when — «مسؤول التقسيم»
+      pricedAt: Date,
+      pricedBy: { type: ObjectId, ref: 'Admin' },
       rejectionReason: { type: String, maxlength: 300 },
     },
     /**
@@ -238,15 +241,6 @@ const orderSchema = new mongoose.Schema(
     },
     /** Photos taken by the sorting team to reassure the customer. */
     photos: { type: [imageSchema], default: [] },
-    /**
-     * «تأكيد التقسيم»: the split was checked and is what to buy — its own step, apart from confirming the money (who,
-     * when, and the version of the list confirmed: a later save shows «اتعدّل بعد التأكيد»).
-     */
-    split: {
-      confirmedAt: Date,
-      confirmedBy: { type: ObjectId, ref: 'Admin' },
-      rev: Number,
-    },
     /** «النواقص» (team only), and how many are still open — the orders list filters and marks on it. */
     shortages: {
       type: [shortageSchema],

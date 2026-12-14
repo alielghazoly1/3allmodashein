@@ -1,10 +1,9 @@
 import { BadgeCheck, CircleDashed, CircleX, ShieldCheck, Split, TriangleAlert, Wallet } from 'lucide-react';
-import { ORDER_STATUS as S, formatDateTime, formatMoney, formatRelative } from '@3allmoda/shared';
-import { Button, RemoteImage, cn } from '@3allmoda/ui';
-import { useSplitConfirmation } from '../products/useSplitConfirmation';
+import { ORDER_STATUS as S, PRODUCTS, formatCount, formatDateTime, formatMoney, formatRelative } from '@3allmoda/shared';
+import { RemoteImage, cn } from '@3allmoda/ui';
 
 /** One confirmation: done (who, when) · waiting · a problem. */
-function Step({ icon: Icon, title, state, by, at, note, action }) {
+function Step({ icon: Icon, title, state, by, at, note }) {
   const tone = {
     done: 'text-emerald-700',
     waiting: 'text-ink-muted',
@@ -32,19 +31,24 @@ function Step({ icon: Icon, title, state, by, at, note, action }) {
         </p>
         {by !== undefined && note && <p className="text-[11px] text-ink-muted">{note}</p>}
       </div>
-      {action}
     </li>
   );
 }
 
+/** What is still missing for the order to be bought: its products, its price (in riyals, and its rate) — or both. */
+function missing(order) {
+  if (!order.products.length) return order.pricing ? 'متسعّر — فاضل المنتجات' : 'لسه متقسمش';
+  return 'متقسم — فاضل سعر الأوردر بالريال وسعر الريال';
+}
+
 /**
- * The top of an order, on the left: the payment photo (a tap opens it) and the order's two confirmations — each its
- * own step and person: «استلام المبلغ» by the payment reviewer, «تأكيد التقسيم» by whoever splits. Whoever splits
- * sees the photo too; the amounts only whoever sees money.
+ * The top of an order, on the left: the payment photo (a tap opens it) and the order's two steps before it is bought,
+ * each its own person: «استلام المبلغ» by the payment reviewer, «التقسيم والتسعير» by «مسؤول التقسيم» — no separate
+ * confirmation: once split and priced, the order is ready to be bought. Whoever splits sees the photo too; the
+ * amounts only whoever sees money.
  */
 export function ConfirmationsPanel({ order, onViewReceipt }) {
-  const split = useSplitConfirmation(order);
-  const { paymentCheck, payment } = order;
+  const { paymentCheck, payment, pricing, readyToBuy } = order;
   const rejected = order.status === S.REJECTED;
   const balance = payment?.balance;
   const amounts =
@@ -56,19 +60,19 @@ export function ConfirmationsPanel({ order, onViewReceipt }) {
     ? { state: 'done', by: paymentCheck.by, at: paymentCheck.at, note: amounts }
     : { state: rejected ? 'bad' : 'waiting', note: rejected ? 'الدفع اترفض' : 'لسه متراجعش' };
 
-  const splitStep = order.split
+  // ready: who priced it last, and when · priced once but the list emptied since: a warning · else what is missing
+  const splitStep = readyToBuy
     ? {
-        state: order.split.edited ? 'warn' : 'done',
-        by: order.split.by,
-        at: order.split.at,
-        note: order.split.edited ? 'المنتجات اتعدّلت بعد التأكيد — راجعها وأكّد تاني' : null,
+        state: 'done',
+        note: formatCount(order.products.length, PRODUCTS),
+        // priced before who-priced was kept: no name to show (never «عضو اتشال»)
+        ...(pricing && { by: pricing.by, at: pricing.at }),
       }
-    : {
-        state: 'waiting',
-        note: !order.products.length ? 'لسه متقسمش' : split.canConfirm && !split.priced ? 'متقسم — فاضل السعر وسعر الريال' : 'المنتجات جاهزة — لسه متأكدتش',
-      };
+    : pricing && !order.products.length
+      ? { state: 'warn', note: missing(order) }
+      : { state: 'waiting', note: missing(order) };
 
-  const allDone = paymentCheck && order.split && !order.split.edited;
+  const allDone = Boolean(paymentCheck) && readyToBuy;
 
   return (
     <section
@@ -90,23 +94,12 @@ export function ConfirmationsPanel({ order, onViewReceipt }) {
         )}
         <ul className="min-w-0 flex-1 space-y-2">
           <Step icon={Wallet} title="استلام المبلغ" {...paymentStep} />
-          <Step
-            icon={Split}
-            title="تأكيد التقسيم"
-            {...splitStep}
-            action={
-              split.needed && (
-                <Button size="sm" variant="success" icon={BadgeCheck} loading={split.confirming} onClick={split.confirm} className="shrink-0">
-                  أكّد
-                </Button>
-              )
-            }
-          />
+          <Step icon={Split} title="التقسيم والتسعير" {...splitStep} />
         </ul>
       </div>
       {allDone && (
         <p className="mt-2 flex items-center gap-1.5 rounded-xl bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800">
-          <ShieldCheck className="size-4" aria-hidden /> الطلب متأكد: المبلغ والتقسيم
+          <ShieldCheck className="size-4" aria-hidden /> جاهز يتطلب من شين: المبلغ وصل، واتقسم واتسعّر
         </p>
       )}
     </section>

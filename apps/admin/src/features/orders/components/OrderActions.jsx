@@ -42,8 +42,8 @@ export function OrderActions({ order, onViewReceipt }) {
   const productsMissing = canEditProducts(permissions) && !order.products?.length && [S.PENDING, S.PAYMENT_VERIFIED].includes(order.status);
   const close = () => setDialog(null);
   const idle = idleMessage(order.status);
-  // no GSH before «مسؤول التقسيم» gives the order its OK (and again after the list is edited)
-  const splitReady = Boolean(order.split) && !order.split.edited;
+  // no GSH before «مسؤول التقسيم» split and priced the order
+  const splitReady = order.readyToBuy;
 
   return (
     <Card className="border-blush-200/80">
@@ -54,9 +54,7 @@ export function OrderActions({ order, onViewReceipt }) {
             status === S.ORDERED && !splitReady ? (
               <p key={status} className="flex items-center gap-2.5 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
                 <Split className="size-5 shrink-0 text-amber-600" aria-hidden />
-                {order.split?.edited
-                  ? 'التقسيم اتعدّل بعد التأكيد — مستني مسؤول التقسيم يأكده تاني قبل ما يتطلب في GSH.'
-                  : 'مستني مسؤول التقسيم يقسّم الطلب ويأكده — ومينفعش يتطلب في GSH قبلها.'}
+                مستني مسؤول التقسيم يقسّم الطلب ويكتب سعره بالريال وسعر الريال — ومينفعش يتطلب في GSH قبلها.
               </p>
             ) : status === S.ORDERED ? (
               // bought on SHEIN: in a new GSH (its SHEIN order number), or one made already

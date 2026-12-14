@@ -1,8 +1,8 @@
 /**
- * «تأكيد التقسيم» — «مسؤول التقسيم» gave the order its OK: the split is confirmed as the list is now (a list saved
- * again after the OK needs a new one). Only then can the order be bought on SHEIN (enter a GSH).
- * Takes the stored order ({ split: { confirmedAt, rev }, productsRev }).
+ * May the order be bought on SHEIN (enter a GSH)? Only once «مسؤول التقسيم» split it into its products and priced it
+ * (its price in riyals and its riyal rate) — no separate confirmation: saving them is the OK, and taking them away
+ * (an empty list) closes it again. Takes the stored order (products, payment.orderPriceSar, payment.sarRate).
  */
-export function isSplitConfirmed(order) {
-  return Boolean(order?.split?.confirmedAt) && (order.split.rev ?? 0) === (order.productsRev ?? 0);
+export function isReadyToBuy(order) {
+  return (order?.products?.length ?? 0) > 0 && order.payment?.orderPriceSar != null && order.payment?.sarRate != null;
 }

@@ -5,7 +5,7 @@ import {
   canCustomerEditRequest,
   canSeeReceipt,
   customerStatus,
-  isSplitConfirmed,
+  isReadyToBuy,
   orderBalance,
 } from '@3allmoda/shared';
 import { audioUrl, imageUrl } from '../services/storage.js';
@@ -183,7 +183,7 @@ export const toAdminOrderRow = (order, admin) => ({
   waybill: toWaybill(order.shipment?.waybill),
   shipment: toShipmentInfo(order.shipment),
   openShortages: order.openShortages ?? 0,
-  splitConfirmed: isSplitConfirmed(order), // may it enter a GSH
+  readyToBuy: isReadyToBuy(order), // split and priced: may it enter a GSH
   receivedAmount: canSeeFinance(admin) ? (order.payment?.receivedAmount ?? null) : undefined,
   lastStep: lastStep(order.timeline),
   steps: staffSteps(order.timeline),
@@ -255,14 +255,13 @@ const toShortage = (shortage) => ({
 });
 
 /**
- * The order's two confirmations, each its own step and person: the money arrived (the payment reviewer) and the
- * split is what to buy (whoever splits). `edited`: the list was saved again after it was confirmed.
+ * Who did the order's two steps before it is bought, and when (names only — no amounts): the money arrived (the
+ * payment reviewer) and the order priced (whoever splits). `readyToBuy`: split and priced, it may enter a GSH.
  */
 const toConfirmations = (order) => ({
   paymentCheck: order.payment?.verifiedAt ? { at: order.payment.verifiedAt, by: order.payment.verifiedBy?.name ?? null } : null,
-  split: order.split?.confirmedAt
-    ? { at: order.split.confirmedAt, by: order.split.confirmedBy?.name ?? null, edited: (order.productsRev ?? 0) > (order.split.rev ?? 0) }
-    : null,
+  pricing: order.payment?.pricedAt ? { at: order.payment.pricedAt, by: order.payment.pricedBy?.name ?? null } : null,
+  readyToBuy: isReadyToBuy(order),
 });
 
 export const toAdminOrder = (order, admin) => {

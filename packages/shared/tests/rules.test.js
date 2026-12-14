@@ -3,7 +3,7 @@ import {
   ACTIVITY_GROUPS,
   ACTIVITY_LIST,
   ACTIVITY_META,
-  isSplitConfirmed,
+  isReadyToBuy,
   activitiesOfGroup,
   describeSheinLink,
   settingsSchema,
@@ -685,11 +685,13 @@ describe('late orders and conversations', () => {
   });
 });
 
-describe('isSplitConfirmed — may the order enter a GSH', () => {
-  it('only with the OK of «مسؤول التقسيم», on the list as it is now', () => {
-    expect(isSplitConfirmed({})).toBe(false);
-    expect(isSplitConfirmed({ productsRev: 2, split: { confirmedAt: new Date(), rev: 2 } })).toBe(true);
-    expect(isSplitConfirmed({ productsRev: 3, split: { confirmedAt: new Date(), rev: 2 } })).toBe(false); // edited after
-    expect(isSplitConfirmed({ productsRev: 2, split: { rev: 2 } })).toBe(false);
+describe('isReadyToBuy — may the order enter a GSH', () => {
+  it('once split into products and priced (in riyals, with its rate) — no other confirmation', () => {
+    const products = [{ link: 'x' }];
+    expect(isReadyToBuy({})).toBe(false);
+    expect(isReadyToBuy({ products, payment: { orderPriceSar: 250, sarRate: 13.5 } })).toBe(true);
+    expect(isReadyToBuy({ products: [], payment: { orderPriceSar: 250, sarRate: 13.5 } })).toBe(false); // priced, not split
+    expect(isReadyToBuy({ products, payment: { orderPriceSar: 250 } })).toBe(false); // no rate
+    expect(isReadyToBuy({ products, payment: { receivedAmount: 1500 } })).toBe(false); // only the money confirmed
   });
 });

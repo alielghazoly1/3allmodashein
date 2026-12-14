@@ -12,6 +12,7 @@ export const ACTIVITY = Object.freeze({
   LINK_SPLIT: 'order.link_split',
   LINK_UNSPLIT: 'order.link_unsplit',
   PRODUCTS_UPDATED: 'order.products_updated',
+  // «تأكيد التقسيم» was its own step for a while (removed): kept to read older log entries
   SPLIT_CONFIRMED: 'order.split_confirmed',
   SPLIT_UNCONFIRMED: 'order.split_unconfirmed',
   ORDER_ORDERED: 'order.ordered',

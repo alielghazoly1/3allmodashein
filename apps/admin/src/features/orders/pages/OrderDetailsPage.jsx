@@ -80,7 +80,7 @@ function ShipmentCard({ order, onView }) {
   );
 }
 
-/** Until the bag reaches the warehouse, everyone sees the order's two confirmations (later: whoever handles money / the split). */
+/** Until the bag reaches the warehouse, everyone sees who confirmed the money and who split and priced the order. */
 const EARLY = [S.PENDING, S.REJECTED, S.PAYMENT_VERIFIED, S.ORDERED];
 
 /**

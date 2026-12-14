@@ -72,39 +72,26 @@ describe('the money of an order — two people, two steps', () => {
   });
 });
 
-describe('«تأكيد التقسيم» — its own step, apart from confirming the money', () => {
-  it('«مسؤول التقسيم» splits, prices and confirms; both confirmations show with their names', async () => {
-    const { order, accountant, splitter, buyer, owner } = await team();
-    const url = `/api/admin/orders/${order.id}/split/confirm`;
+describe('who did what before the order is bought — no separate split confirmation', () => {
+  it('the money by the payment reviewer, the split and the price by «مسؤول التقسيم» — their names on the order', async () => {
+    const { order, accountant, splitter, buyer, sorter } = await team();
 
-    expect((await splitter.post(url).send({ rev: 0 })).body.code).toBe('SPLIT_EMPTY');
     await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1500 });
     const split = await splitter.put(`/api/admin/orders/${order.id}/products`).send({ rev: 0, products: [{ link: LINK, qty: 2 }] });
-    const rev = split.body.order.productsRev;
-    expect(split.body.order.paymentCheck).toMatchObject({ by: 'Mariam' });
+    expect(split.body.order).toMatchObject({ paymentCheck: { by: 'Mariam' }, pricing: null, readyToBuy: false });
 
-    // only the splitter (and the owner) — never the payment reviewer nor the GSH buyer
-    expect((await accountant.post(url).send({ rev })).status).toBe(403);
-    expect((await buyer.post(url).send({ rev })).status).toBe(403);
-    // not before the order is priced
-    expect((await splitter.post(url).send({ rev })).body.code).toBe('SPLIT_UNPRICED');
-    await splitter.put(`/api/admin/orders/${order.id}/pricing`).send({ orderPriceSar: 250, sarRate: 13.5 });
-    expect((await splitter.post(url).send({ rev: rev + 1 })).body.code).toBe('PRODUCTS_CHANGED');
+    // the GSH buyer and the payment reviewer don't price
+    for (const other of [buyer, accountant]) {
+      expect((await other.put(`/api/admin/orders/${order.id}/pricing`).send({ orderPriceSar: 250, sarRate: 13.5 })).status).toBe(403);
+    }
+    const priced = await splitter.put(`/api/admin/orders/${order.id}/pricing`).send({ orderPriceSar: 250, sarRate: 13.5 });
+    expect(priced.body.order).toMatchObject({ pricing: { by: 'Salma Splitter' }, readyToBuy: true });
 
-    const confirmed = await splitter.post(url).send({ rev });
-    expect(confirmed.status).toBe(200);
-    expect(confirmed.body.order.split).toMatchObject({ by: 'Salma Splitter', edited: false });
-    expect(confirmed.body.activity[0]).toMatchObject({ action: 'order.split_confirmed', details: { products: 1, pieces: 2 } });
-    expect((await buyer.get('/api/admin/orders?status=payment_verified')).body.items[0].splitConfirmed).toBe(true);
+    // the old confirmation route is gone
+    expect((await splitter.post(`/api/admin/orders/${order.id}/split/confirm`).send({ rev: 1 })).status).toBe(404);
 
-    // saved again after: still confirmed, marked as edited — confirming again clears it
-    const edited = await splitter.put(`/api/admin/orders/${order.id}/products`).send({ rev, products: [{ link: LINK, qty: 3 }] });
-    expect(edited.body.order.split.edited).toBe(true);
-    expect((await owner.post(url).send({ rev: edited.body.order.productsRev })).body.order.split).toMatchObject({ edited: false });
-
-    // taken back
-    const undone = await splitter.delete(url);
-    expect(undone.body.order.split).toBeNull();
-    expect(undone.body.activity[0].action).toBe('order.split_unconfirmed');
+    // the whole team sees who did each step — never the amounts
+    const seen = (await sorter.get(`/api/admin/orders/${order.id}`)).body.order;
+    expect(seen).toMatchObject({ paymentCheck: { by: 'Mariam' }, pricing: { by: 'Salma Splitter' }, readyToBuy: true, payment: null });
   });
 });

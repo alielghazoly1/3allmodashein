@@ -135,8 +135,8 @@ export default function OrdersPage() {
   const canSelect = (order) => {
     const step = BULK[order.status];
     if (!step || !can(step.permission)) return false;
-    // bought on SHEIN only with «مسؤول التقسيم»'s OK (the server refuses the others too)
-    return step.to !== S.ORDERED || (!order.batch && order.splitConfirmed);
+    // bought on SHEIN only once «مسؤول التقسيم» split and priced it (the server refuses the others too)
+    return step.to !== S.ORDERED || (!order.batch && order.readyToBuy);
   };
   const done = () => {
     selection.clear();

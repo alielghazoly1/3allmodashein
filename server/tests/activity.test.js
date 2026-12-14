@@ -35,8 +35,7 @@ describe('activity log — every action carries the name of who did it', () => {
       ['order.sorted', 'Omar Sorter'],
       ['order.arrived', 'Omar Sorter'],
       ['order.ordered', 'Abdelrahman Buyer'],
-      // «مسؤول التقسيم» gives it the OK before it can be bought: the products, the price, the confirmation
-      ['order.split_confirmed', 'Salma Splitter'],
+      // «مسؤول التقسيم» readies it to be bought: the products, then the price
       ['order.priced', 'Salma Splitter'],
       ['order.products_updated', 'Salma Splitter'],
       ['order.payment_updated', 'Mariam Accountant'],
