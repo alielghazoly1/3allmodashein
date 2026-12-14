@@ -85,28 +85,6 @@ export function productSummary({ product, size, qty, rate }) {
     .join('\n');
 }
 
-/**
- * What a bag item is, with the size the team changed: the customer's size is replaced where SHEIN wrote it
- * (["رمادي", "M"] + L → ["رمادي", "L"]), otherwise the new size is added.
- */
-export function optionsOf(item, size) {
-  if (!size) return item.options;
-  if (size.replaces && item.options.includes(size.replaces)) return item.options.map((option) => (option === size.replaces ? size.label : option));
-  return [...item.options, `المقاس ${size.label}`];
-}
-
-/** The summary of a bag: one line per product kept, then the total. */
-export function bagSummary({ lines, rate }) {
-  const kept = lines.filter((line) => line.included && line.sar != null);
-  const totals = totalsOf(kept, rate);
-  const rows = kept.map((line, index) => {
-    const options = optionsOf(line.item, line.size).join(' / ');
-    const total = lineTotal(line.sar, line.qty, rate);
-    return `${index + 1}) ${line.item.name}${options ? ` (${options})` : ''} — ${formatNumber(line.qty)} × ${shownPrice(line.sar, rate)} = ${shownAmount(total)}`;
-  });
-  return [...rows, '', `الإجمالي (${formatCount(totals.pieces, PIECES)}): ${shownAmount(totals)}`].join('\n');
-}
-
 /* ───────────── the customers' order («طلبك»): what the team receives ───────────── */
 
 /** "‏56.00 ر.س.‏ = ‏742.00 ج.م.‏" (the riyals alone without a rate): the team checks riyals in SHEIN, the customer pays pounds. */

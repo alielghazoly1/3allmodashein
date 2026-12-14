@@ -2,7 +2,7 @@ import { SHEIN_STORE } from '@3allmoda/shared';
 import { ApiError } from '../../core/ApiError.js';
 
 /**
- * Cleaning what a SHEIN data provider answers (./omkar.js, ./crawlora.js): nothing is trusted as it comes — lengths
+ * Cleaning what a SHEIN data provider answers (./crawlora.js): nothing is trusted as it comes — lengths
  * are capped, links must be https, numbers must be numbers.
  */
 

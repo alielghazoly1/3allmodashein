@@ -6,11 +6,10 @@ import { sheinLookupLimiter } from '../../../middlewares/rateLimit.js';
 import * as shein from './shein.controller.js';
 
 /**
- * «تسعير شي إن» (services/shein): paste a SHEIN product or bag link from the Saudi store → its products, sizes and
- * riyal prices; the page shows them in pounds at the owner's rate. A reading may take minutes the first time, so it
- * runs in the background and the page asks for it (/jobs/:id). Starting one may cost a call of the monthly plan →
- * each member is limited (sheinLookupLimiter); asking where it is costs nothing. Only the owner changes the rate and
- * the provider's key (saved encrypted, never sent back).
+ * «تسعير شي إن» (services/shein): paste a SHEIN product link from the Saudi store → its colours, sizes and riyal
+ * prices; the page shows them in pounds at the owner's rate. A reading runs in the background and the page asks for it
+ * (/jobs/:id). Starting one may cost a call of the plan → each member is limited (sheinLookupLimiter); asking where
+ * it is costs nothing. Only the owner changes the rate and crawlora's key (saved encrypted, never sent back).
  */
 const router = Router();
 
@@ -21,7 +20,7 @@ router.post('/lookup', sheinLookupLimiter, validate({ body: sheinLookupSchema })
 router.post('/products/:goodsId', sheinLookupLimiter, validate({ params: shein.goodsParams, body: shein.freshBody }), shein.product);
 router.get('/jobs/:id', validate({ params: shein.jobParams }), shein.job);
 router.patch('/rate', requirePermission(P.SETTINGS_MANAGE), validate({ body: sarRateSchema }), shein.setRate);
-router.patch('/keys/:provider', requirePermission(P.SETTINGS_MANAGE), validate({ params: shein.providerParams, body: sheinApiKeySchema }), shein.setKey);
-router.delete('/keys/:provider', requirePermission(P.SETTINGS_MANAGE), validate({ params: shein.providerParams }), shein.removeKey);
+router.patch('/key', requirePermission(P.SETTINGS_MANAGE), validate({ body: sheinApiKeySchema }), shein.setKey);
+router.delete('/key', requirePermission(P.SETTINGS_MANAGE), shein.removeKey);
 
 export default router;

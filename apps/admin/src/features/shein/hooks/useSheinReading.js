@@ -9,7 +9,7 @@ const START_OPTIONS = { refetchOnFocus: false, refetchOnReconnect: false };
 
 const keyOf = (target) => {
   if (target?.goodsId) return `product:${target.goodsId}`;
-  return target?.link ? `${target.productOnly ? 'product-link' : 'link'}:${target.link}` : null;
+  return target?.link ? `link:${target.link}` : null;
 };
 
 /** A failed reading's reason, shaped like a failed request (what ErrorAlert / getErrorDetails read). */
@@ -20,19 +20,19 @@ const asRequestError = (error) => ({
 
 /**
  * A reading of SHEIN, followed to its end — a pasted link, or one product by its id:
- *   const reading = useSheinReading({ link });          // { link, productOnly: true } · { goodsId } · null: nothing
+ *   const reading = useSheinReading({ link });          // { goodsId } · null: nothing
  *   reading.state       'idle' | 'starting' | 'pending' | 'ready' | 'failed'
- *   reading.kind        'product' | 'bag' | 'unknown'
+ *   reading.kind        'product'
  *   reading.startedAt   when SHEIN started being read (the server's clock)
  *   reading.preview     { name, image } of a product shared from the app, while it is read (or null)
- *   reading.result      { kind, product | bag, fetchedAt, cached } — the last answer, kept while SHEIN is read again
+ *   reading.result      { kind, product, fetchedAt, cached } — the last answer, kept while SHEIN is read again
  *   reading.error       why it failed (a request error: <ErrorAlert error> / getErrorDetails)
  *   reading.retry()     after a failure · reading.refresh() reads SHEIN again (one call of the monthly plan)
  * While SHEIN is being read the server is asked every 3 seconds (not while the tab is hidden).
  */
 export function useSheinReading(target) {
   const key = keyOf(target);
-  const request = target?.goodsId ? { goodsId: target.goodsId } : { link: target?.link, ...(target?.productOnly && { productOnly: true }) };
+  const request = target?.goodsId ? { goodsId: target.goodsId } : { link: target?.link };
 
   const start = useStartSheinReadingQuery(key ? request : skipToken, START_OPTIONS);
   const jobId = start.currentData?.job.id ?? skipToken;

@@ -4,9 +4,9 @@ import { providerKey } from './apiKey.js';
 import { count, errorOf, httpsUrl, list, sortByOrder, text, wrongCurrency } from './values.js';
 
 /**
- * The fast SHEIN provider: crawlora.net (https://crawlora.net/docs/shein) — one product by its goods_id, from the
- * Saudi store, in seconds (measured 2026-12-14: 3–26 s, vs ~50 s for omkar.cloud). Products only (no shared bags),
- * names in English only, no size chart in centimetres. Answers the same shape as omkar.js's toProduct.
+ * The SHEIN data provider: crawlora.net (https://crawlora.net/docs/shein) — one product by its goods_id, from the
+ * Saudi store, in seconds (measured 2026-12-14: 3–26 s). Products only (no shared bags), names in English only (the
+ * Arabic name comes from the shared link: ./index.js), no size chart in centimetres.
  * Each answered call costs 10 credits of the plan; a refused one costs nothing.
  */
 const API = 'https://api.crawlora.net/api/v1/shein/products/detail';
@@ -15,6 +15,8 @@ const TIMEOUT_MS = 90_000;
 const MAX_IMAGES = 12;
 
 const upstream = (message = 'شي إن مش بترد دلوقتي — جرب تاني كمان شوية') => errorOf(502, message, 'SHEIN_UNAVAILABLE');
+const notConnected = () =>
+  errorOf(503, 'خدمة قراءة لينكات شي إن لسه مش متوصلة — المالك يحط مفتاح Crawlora من صفحة «تسعير شي إن»', 'SHEIN_NOT_CONFIGURED');
 const notFound = () => errorOf(422, 'مش لاقيين المنتج ده في شي إن السعودية — اتأكد إن اللينك شغال ومن شي إن السعودية', 'SHEIN_NOT_FOUND');
 
 /** The provider's refusal → a message the team understands (its own text only goes to the logs). */
@@ -36,6 +38,7 @@ function providerError(status, body) {
 
 async function call(goodsId) {
   const { key } = await providerKey('crawlora');
+  if (!key) throw notConnected();
   const url = new URL(API);
   url.searchParams.set('goods_id', goodsId);
   url.searchParams.set('country', SHEIN_STORE.country);
@@ -68,7 +71,7 @@ export function riyalsOf(value) {
 /** SHEIN's image server answers on https too (some of its links come as http). */
 const imageUrl = (value) => httpsUrl(typeof value === 'string' && /^http:\/\/[a-z0-9.-]*ltwebstatic\.com\//i.test(value) ? `https${value.slice(4)}` : value);
 
-/** Crawlora's product → our product (the same shape as omkar.js's toProduct). */
+/** Crawlora's product → our product: { goodsId, name, link, images, price, sizes, colors, … } (riyals). */
 export function toProduct(body) {
   const goodsId = text(body?.goods_id, 20);
   if (!/^\d+$/.test(goodsId)) throw notFound();

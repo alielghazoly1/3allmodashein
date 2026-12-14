@@ -71,13 +71,6 @@ const schema = z
       .transform(normalizeEgyptianPhone)
       .optional(),
     SUPPORT_INSTAGRAM: z.url('must be a full https:// link').default(BRAND.instagram),
-
-    /**
-     * «تسعير شي إن» (services/shein): the key of the SHEIN scraper API (omkar.cloud → API Key). Without it the page
-     * says the service is not connected; nothing else depends on it.
-     */
-    SHEIN_API_KEY: z.string().trim().min(8, 'looks too short — copy the whole key from omkar.cloud').optional(),
-    SHEIN_API_URL: z.url('must be a full https:// address').default('https://shein-scraper.omkar.cloud'),
   })
   .transform((value) => {
     // CLOUDINARY_URL (copied from the Cloudinary dashboard) fills the three separate keys.
@@ -138,5 +131,4 @@ export const env = Object.freeze({
   cookieSecure: data.COOKIE_SECURE ?? data.NODE_ENV === 'production',
   cloudinaryEnabled: Boolean(data.CLOUDINARY_CLOUD_NAME && data.CLOUDINARY_API_KEY && data.CLOUDINARY_API_SECRET),
   cloudinaryHint,
-  sheinEnabled: Boolean(data.SHEIN_API_KEY),
 });

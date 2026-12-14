@@ -90,13 +90,6 @@ describe('SHEIN photos for phones', () => {
   });
 });
 
-describe('the customers\' tool', () => {
-  it('asks for one product only', () => {
-    expect(sheinLookupSchema.parse({ link: 'https://onelink.shein.com/64/abc123?shc=x', productOnly: true }).productOnly).toBe(true);
-    expect(sheinLookupSchema.safeParse({ link: 'https://onelink.shein.com/64/abc123', productOnly: 'yes' }).success).toBe(false);
-  });
-});
-
 describe('the riyal rate', () => {
   it('reads Arabic digits and decimal commas', () => {
     expect(sarRateSchema.parse({ sarRate: '١٣٫٢٥' })).toEqual({ sarRate: 13.25 });

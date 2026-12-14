@@ -9,7 +9,6 @@ const TITLES = {
   SHEIN_QUOTA: 'خلص رصيد الشهر',
   SHEIN_NOT_CONFIGURED: 'الخدمة لسه مش متوصلة',
   SHEIN_KEY_INVALID: 'مفتاح الخدمة غلط',
-  SHEIN_PLAN: 'اشتراك الخدمة واقف',
   SHEIN_UNAVAILABLE: 'شي إن مش بترد',
   SHEIN_BUSY: 'استنى ثانية',
   SHEIN_TIMEOUT: 'القراية وقفت في النص',
@@ -17,7 +16,7 @@ const TITLES = {
 };
 
 /** Reading again won't help: the link, the key or the plan must change first. */
-const FINAL = new Set(['SHEIN_WRONG_STORE', 'SHEIN_BAG_LINK', 'SHEIN_NOT_CONFIGURED', 'SHEIN_KEY_INVALID', 'SHEIN_PLAN', 'SHEIN_QUOTA', 'VALIDATION_ERROR', 'FORBIDDEN']);
+const FINAL = new Set(['SHEIN_WRONG_STORE', 'SHEIN_BAG_LINK', 'SHEIN_NOT_CONFIGURED', 'SHEIN_KEY_INVALID', 'SHEIN_QUOTA', 'VALIDATION_ERROR', 'FORBIDDEN']);
 
 /**
  * Why a reading of SHEIN failed, and «جرب تاني» when trying again can help. `title`: for failures SHEIN didn't name.

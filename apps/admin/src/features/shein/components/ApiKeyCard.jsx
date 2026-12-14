@@ -7,29 +7,11 @@ import { formatRelative, sheinApiKeySchema } from '@3allmoda/shared';
 import { Alert, Button, Card, CardBody, CardHeader, ErrorAlert, Field, PasswordInput, applyServerErrors } from '@3allmoda/ui';
 import { useRemoveSheinKeyMutation, useSetSheinKeyMutation } from '../sheinApi';
 
-/** The two SHEIN data providers (server/src/services/shein): what each is for, and where its key is. */
-const PROVIDERS = {
-  crawlora: {
-    title: 'مفتاح Crawlora — القراية السريعة',
-    description: 'بيقرا المنتج في ثواني. لو متحط، المنتجات بتتقري بيه.',
-    keysUrl: 'https://crawlora.net/app',
-    site: 'crawlora.net',
-    placeholder: 'crawlora_…',
-    missing: 'لسه مفيش مفتاح — المنتجات بتتقري بـ omkar (حوالي دقيقة).',
-  },
-  omkar: {
-    title: 'مفتاح omkar — السلات',
-    description: 'بيقرا لينكات السلة، والمنتجات لو مفيش مفتاح Crawlora (حوالي دقيقة).',
-    keysUrl: 'https://www.omkar.cloud/api-key',
-    site: 'omkar.cloud',
-    placeholder: 'ok_…',
-    missing: 'لسه مفيش مفتاح — لينكات السلة مش هتتقري.',
-  },
-};
+/** Where the owner finds the key (crawlora.net → API Keys). */
+const KEYS_URL = 'https://crawlora.net/app';
 
 /** Paste the key: saved encrypted on the server, never shown again (only its last 4 characters). */
-function KeyForm({ provider, onDone }) {
-  const info = PROVIDERS[provider];
+function KeyForm({ onDone }) {
   const [setKey] = useSetSheinKeyMutation();
   const [submitError, setSubmitError] = useState(null);
   const {
@@ -42,8 +24,8 @@ function KeyForm({ provider, onDone }) {
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
     try {
-      const status = await setKey({ provider, ...values }).unwrap();
-      toast.success(`اتحفظ المفتاح ${status.keys?.[provider]?.hint ?? ''} — جرّب لينك دلوقتي`);
+      const status = await setKey(values).unwrap();
+      toast.success(`اتحفظ المفتاح ${status.key?.hint ?? ''} — جرّب لينك دلوقتي`);
       onDone();
     } catch (err) {
       if (!applyServerErrors(err, setError, ['apiKey'])) setSubmitError(err);
@@ -52,8 +34,8 @@ function KeyForm({ provider, onDone }) {
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-3">
-      <Field label={`API Key من ${info.site}`} htmlFor={`${provider}ApiKey`} error={errors.apiKey?.message} hint="بيتحفظ متشفر، ومحدش يقدر يشوفه تاني — ولا حتى من هنا.">
-        <PasswordInput id={`${provider}ApiKey`} dir="ltr" autoFocus autoComplete="off" spellCheck={false} placeholder={info.placeholder} invalid={Boolean(errors.apiKey)} {...register('apiKey')} />
+      <Field label="API Key من crawlora.net" htmlFor="crawloraApiKey" error={errors.apiKey?.message} hint="بيتحفظ متشفر، ومحدش يقدر يشوفه تاني — ولا حتى من هنا.">
+        <PasswordInput id="crawloraApiKey" dir="ltr" autoFocus autoComplete="off" spellCheck={false} placeholder="crawlora_…" invalid={Boolean(errors.apiKey)} {...register('apiKey')} />
       </Field>
       {submitError && <ErrorAlert error={submitError} title="المفتاح متحفظش" />}
       <div className="flex gap-2">
@@ -69,23 +51,20 @@ function KeyForm({ provider, onDone }) {
 }
 
 /**
- * Owner: a SHEIN provider's key — pasted here instead of the server's settings. Where the key in use comes from and
- * its last characters; change it or remove it.
- *   <ApiKeyCard provider="crawlora" keyInfo={status.keys.crawlora} />
+ * Owner: the key SHEIN is read with (crawlora.net) — its last characters, change it or remove it.
+ *   <ApiKeyCard keyInfo={status.key} />   (keyInfo: { hint, updatedAt, unreadable })
  */
-export function ApiKeyCard({ provider, keyInfo }) {
-  const info = PROVIDERS[provider];
+export function ApiKeyCard({ keyInfo }) {
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [removeKey, removing] = useRemoveSheinKeyMutation();
-  const source = keyInfo?.source ?? null;
+  const hint = keyInfo?.hint ?? null;
 
   const remove = async () => {
     if (!confirming) return setConfirming(true);
     try {
-      const status = await removeKey(provider).unwrap();
-      const fallback = status.keys?.[provider]?.source === 'server';
-      toast.success(fallback ? 'اتمسح — رجعنا لمفتاح السيرفر' : 'اتمسح المفتاح');
+      await removeKey().unwrap();
+      toast.success('اتمسح المفتاح — القراية من شي إن وقفت لحد ما تحط مفتاح');
     } catch {
       toast.error('مقدرناش نمسحه — جرب تاني');
     }
@@ -96,12 +75,12 @@ export function ApiKeyCard({ provider, keyInfo }) {
     <Card>
       <CardHeader
         icon={KeyRound}
-        title={info.title}
-        description={info.description}
+        title="مفتاح Crawlora"
+        description="اللي بنقرا بيه المنتجات من شي إن."
         action={
           !editing && (
             <Button size="sm" variant="secondary" icon={Pencil} onClick={() => setEditing(true)}>
-              {source ? 'تغيير' : 'حط المفتاح'}
+              {hint ? 'تغيير' : 'حط المفتاح'}
             </Button>
           )
         }
@@ -114,30 +93,28 @@ export function ApiKeyCard({ provider, keyInfo }) {
         )}
 
         {editing ? (
-          <KeyForm provider={provider} onDone={() => setEditing(false)} />
-        ) : source ? (
+          <KeyForm onDone={() => setEditing(false)} />
+        ) : hint ? (
           <div className="space-y-2.5">
             <p className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span className="font-semibold text-ink-soft">{source === 'dashboard' ? 'متحط من هنا' : 'من إعدادات السيرفر'}</span>
+              <span className="font-semibold text-ink-soft">متحط من هنا</span>
               <bdi dir="ltr" className="font-mono font-bold text-ink">
-                {keyInfo.hint}
+                {hint}
               </bdi>
             </p>
-            {source === 'dashboard' && keyInfo.updatedAt && <p className="text-xs text-ink-muted">اتحط {formatRelative(keyInfo.updatedAt)}</p>}
-            {source === 'dashboard' && (
-              <Button size="sm" variant={confirming ? 'danger' : 'ghost'} icon={Trash2} onClick={remove} loading={removing.isLoading} onBlur={() => setConfirming(false)}>
-                {confirming ? 'متأكد؟ دوس تاني للمسح' : 'مسح المفتاح'}
-              </Button>
-            )}
+            {keyInfo.updatedAt && <p className="text-xs text-ink-muted">اتحط {formatRelative(keyInfo.updatedAt)}</p>}
+            <Button size="sm" variant={confirming ? 'danger' : 'ghost'} icon={Trash2} onClick={remove} loading={removing.isLoading} onBlur={() => setConfirming(false)}>
+              {confirming ? 'متأكد؟ دوس تاني للمسح' : 'مسح المفتاح'}
+            </Button>
           </div>
         ) : (
           <p className="rounded-2xl bg-amber-50 px-3.5 py-3 text-sm leading-relaxed text-amber-900 ring-1 ring-amber-200">
-            {info.missing}
+            لسه مفيش مفتاح — من غيره مش هنقدر نقرا منتجات شي إن.
           </p>
         )}
 
-        <a href={info.keysUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-blush-700 hover:underline">
-          <ExternalLink className="size-3.5" aria-hidden /> هات المفتاح من {info.site}
+        <a href={KEYS_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-blush-700 hover:underline">
+          <ExternalLink className="size-3.5" aria-hidden /> هات المفتاح من crawlora.net
         </a>
       </CardBody>
     </Card>

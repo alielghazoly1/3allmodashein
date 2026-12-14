@@ -1,5 +1,5 @@
 /**
- * «تسعير شي إن» — a SHEIN product or shared bag, read from the SAUDI store and priced in Egyptian pounds.
+ * «تسعير شي إن» — a SHEIN product, read from the SAUDI store and priced in Egyptian pounds.
  *
  * The customer shops in the SHEIN app on the Saudi store, so the link must come from there: prices are in riyals,
  * and the owner decides what one riyal costs in pounds (the rate is saved in the site settings). The API reads the
@@ -69,10 +69,8 @@ export const sheinLookupSchema = z.strictObject({
       });
       return z.NEVER;
     }),
-  /** Read SHEIN again instead of the copy saved a few minutes ago (costs one call of the monthly plan). */
+  /** Read SHEIN again instead of the copy saved earlier (costs one call of the plan). */
   fresh: z.boolean().optional(),
-  /** The customers' tool: one product only — a bag link is refused before anything is spent. */
-  productOnly: z.boolean().optional(),
 });
 
 /** SHEIN's image host: every photo of a product comes from it, in any width asked for. */
@@ -92,7 +90,7 @@ export function sheinImage(url, width = 600) {
   return `${path.replace(IMAGE_SUFFIX, `_thumbnail_${Math.round(width)}x.webp`)}${query}`;
 }
 
-/** A SHEIN data provider's key (omkar.cloud or crawlora.net → API Key), pasted by the owner in the dashboard. */
+/** The SHEIN data provider's key (crawlora.net → API Keys), pasted by the owner in the dashboard. */
 export const sheinApiKeySchema = z.strictObject({
   apiKey: z
     .string({ error: 'الصق مفتاح الخدمة' })

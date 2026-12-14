@@ -12,7 +12,7 @@ const SERVICE_DOWN = { title: 'الخدمة مش متاحة دلوقتي', text:
 const SHEIN_SLOW = { title: 'شي إن مش بترد دلوقتي', text: 'جرب تاني كمان شوية.' };
 
 /** Problems of ours, not the customer's: they only read that the service is down. */
-const OURS = new Set(['SHEIN_QUOTA', 'SHEIN_NOT_CONFIGURED', 'SHEIN_KEY_INVALID', 'SHEIN_PLAN', 'FORBIDDEN']);
+const OURS = new Set(['SHEIN_QUOTA', 'SHEIN_NOT_CONFIGURED', 'SHEIN_KEY_INVALID', 'FORBIDDEN']);
 /** Trying the same link again won't help. */
 const FINAL = new Set([...OURS, 'SHEIN_BAG_LINK', 'SHEIN_WRONG_STORE', 'SHEIN_NOT_FOUND', 'VALIDATION_ERROR']);
 

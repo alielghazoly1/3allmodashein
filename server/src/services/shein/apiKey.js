@@ -4,19 +4,13 @@ import { logger } from '../../config/logger.js';
 import { ProviderKey } from '../../models/ProviderKey.js';
 
 /**
- * The keys of the SHEIN data providers, set by the owner from the dashboard:
- *   omkar    — omkar.cloud: products and shared bags (~50 s the first time). Or SHEIN_API_KEY in the server's settings;
- *              the dashboard's wins.
- *   crawlora — crawlora.net: products only, in seconds. Used for products whenever it is set.
- * Saved encrypted (AES-256-GCM, with a key derived from JWT_ADMIN_SECRET — changing that secret makes a saved key
- * unreadable: the page then asks for it again). No answer ever carries a key, only its last 4 characters.
- *   providerKey('omkar') → { key, source: 'dashboard' | 'server' | null, hint, updatedAt, unreadable }
+ * The key of the SHEIN data provider (crawlora.net), set by the owner from the dashboard. Saved encrypted (AES-256-GCM,
+ * with a key derived from JWT_ADMIN_SECRET — changing that secret makes the saved key unreadable: the page then asks
+ * for it again). No answer ever carries the key, only its last 4 characters.
+ *   providerKey('crawlora') → { key, hint, updatedAt, unreadable }
  */
-export const PROVIDERS = Object.freeze(['omkar', 'crawlora']);
-/** The documents' ids ('shein' is omkar's, from before there were two). */
-const IDS = { omkar: 'shein', crawlora: 'crawlora' };
-const SERVER_KEYS = { omkar: () => env.SHEIN_API_KEY, crawlora: () => null };
-/** Each server instance remembers a key a little while (another instance sees a change within this time). */
+export const PROVIDERS = Object.freeze(['crawlora']);
+/** Each server instance remembers the key a little while (another instance sees a change within this time). */
 const REMEMBER_MS = env.isTest ? 0 : 30_000;
 
 const remembered = new Map(); // provider → { at, value }
@@ -37,25 +31,23 @@ function decrypt({ iv, tag, data }) {
   return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
 }
 
-/** A provider's key, and where it comes from. */
+/** A provider's key ({ key: null } when none is set). */
 export async function providerKey(provider) {
   const seen = remembered.get(provider);
   if (seen && Date.now() - seen.at < REMEMBER_MS) return seen.value;
 
-  const saved = await ProviderKey.findById(IDS[provider]).lean();
+  const saved = await ProviderKey.findById(provider).lean();
   let value = null;
   let unreadable = false;
   if (saved) {
     try {
-      value = { key: decrypt(saved), source: 'dashboard', hint: saved.hint, updatedAt: saved.updatedAt };
+      value = { key: decrypt(saved), hint: saved.hint, updatedAt: saved.updatedAt };
     } catch {
       unreadable = true; // JWT_ADMIN_SECRET changed since it was saved
       logger.warn({ provider }, 'A SHEIN provider key saved from the dashboard cannot be read any more — it must be set again');
     }
   }
-  const serverKey = SERVER_KEYS[provider]();
-  if (!value && serverKey) value = { key: serverKey, source: 'server', hint: keyHint(serverKey), updatedAt: null };
-  value = { ...(value ?? { key: null, source: null, hint: null, updatedAt: null }), unreadable };
+  value = { ...(value ?? { key: null, hint: null, updatedAt: null }), unreadable };
 
   remembered.set(provider, { at: Date.now(), value });
   return value;
@@ -64,15 +56,15 @@ export async function providerKey(provider) {
 /** The owner's key for a provider, from the dashboard (replaces the one saved before). */
 export async function saveProviderKey(provider, key, adminId) {
   await ProviderKey.findByIdAndUpdate(
-    IDS[provider],
+    provider,
     { $set: { ...encrypt(key), hint: keyHint(key), updatedBy: adminId } },
     { upsert: true, runValidators: true },
   );
   remembered.delete(provider);
 }
 
-/** Forget the dashboard's key (omkar: back to the server's SHEIN_API_KEY, if it has one). */
+/** Forget the dashboard's key. */
 export async function removeProviderKey(provider) {
-  await ProviderKey.deleteOne({ _id: IDS[provider] });
+  await ProviderKey.deleteOne({ _id: provider });
   remembered.delete(provider);
 }

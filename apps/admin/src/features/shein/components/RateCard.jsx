@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
-import { Coins, Gauge, Pencil, Save } from 'lucide-react';
-import { formatDate, formatNumber, sarRateSchema } from '@3allmoda/shared';
-import { Button, Card, CardBody, CardHeader, ErrorAlert, Field, applyServerErrors, cn } from '@3allmoda/ui';
+import { Coins, Pencil, Save } from 'lucide-react';
+import { formatNumber, sarRateSchema } from '@3allmoda/shared';
+import { Button, Card, CardBody, CardHeader, ErrorAlert, Field, applyServerErrors } from '@3allmoda/ui';
 import { MoneyInput } from '../../../components/MoneyInput';
 import { useSetSarRateMutation } from '../sheinApi';
 
@@ -50,35 +50,11 @@ function RateForm({ rate, onDone }) {
   );
 }
 
-/** The plan's SHEIN calls this month (each new link read costs one; the same link again is free for a while). */
-function QuotaMeter({ quota }) {
-  const used = Math.max(0, quota.limit - quota.remaining);
-  const percent = quota.limit ? Math.min(100, Math.round((used / quota.limit) * 100)) : 100;
-  const low = quota.remaining <= Math.max(5, quota.limit * 0.1);
-
-  return (
-    <div className="space-y-2 rounded-2xl bg-cream-50 p-3.5 ring-1 ring-line">
-      <p className="flex items-center justify-between gap-2 text-xs font-bold text-ink-muted">
-        <span className="inline-flex items-center gap-1.5">
-          <Gauge className="size-4" aria-hidden /> طلبات شي إن الشهر ده
-        </span>
-        <span className={cn('tabular-nums', low ? 'text-rose-700' : 'text-ink')}>
-          باقي {formatNumber(quota.remaining)} من {formatNumber(quota.limit)}
-        </span>
-      </p>
-      <div className="h-2 overflow-hidden rounded-full bg-cream-200" role="progressbar" aria-valuemin={0} aria-valuemax={quota.limit} aria-valuenow={used}>
-        <div className={cn('h-full rounded-full transition-[width]', low ? 'bg-rose-500' : 'bg-emerald-500')} style={{ width: `${percent}%` }} />
-      </div>
-      {quota.resetsAt && <p className="text-[11px] text-ink-muted">بيتجدد {formatDate(quota.resetsAt)} — نفس المنتج تاني ببلاش لمدة 12 ساعة.</p>}
-    </div>
-  );
-}
-
 /**
  * The riyal rate everything is priced with (the owner changes it here) and the SHEIN calls left this month.
- *   <RateCard rate={status.rate} quota={status.quota} canEdit={can(SETTINGS_MANAGE)} />
+ *   <RateCard rate={status.rate} canEdit={can(SETTINGS_MANAGE)} />
  */
-export function RateCard({ rate, quota, canEdit }) {
+export function RateCard({ rate, canEdit }) {
   const [editing, setEditing] = useState(false);
 
   return (
@@ -110,7 +86,6 @@ export function RateCard({ rate, quota, canEdit }) {
             لسه محددناش سعر الريال — الأسعار هتظهر بالريال بس{canEdit ? '. دوس "تعديل" وحدده.' : '. المالك يحدده من هنا.'}
           </p>
         )}
-        {quota && <QuotaMeter quota={quota} />}
       </CardBody>
     </Card>
   );

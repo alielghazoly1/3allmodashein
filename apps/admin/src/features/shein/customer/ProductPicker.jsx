@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { toast } from 'sonner';
 import { ClipboardCopy, Link2, MousePointerClick, Plus, Share2, ShoppingBag } from 'lucide-react';
 import { formatNumber } from '@3allmoda/shared';
-import { Alert, Button, Card } from '@3allmoda/ui';
+import { Button, Card } from '@3allmoda/ui';
 import { useLinkParam } from '../hooks/useLinkParam';
 import { useSheinReading } from '../hooks/useSheinReading';
 import { LookupForm } from '../components/LookupForm';
@@ -78,7 +78,7 @@ function LinkBar({ link, onOther, picksCount, onShowOrder }) {
  */
 export function ProductPicker({ owner, rate, onSend, teamNotes = false, barClassName }) {
   const [link, setLink] = useLinkParam();
-  const reading = useSheinReading(link ? { link, productOnly: true } : null);
+  const reading = useSheinReading(link ? { link } : null);
   const order = usePicks(owner);
   const top = useRef(null);
   const orderCard = useRef(null);
@@ -115,14 +115,8 @@ export function ProductPicker({ owner, rate, onSend, teamNotes = false, barClass
         ) : (
           <ReadingPreview preview={reading.preview} startedAt={reading.startedAt} />
         );
-    } else if (result.kind === 'product') {
-      body = <ProductView key={`${result.product.goodsId}-${result.fetchedAt}`} product={result.product} rate={rate} onAdd={add} teamNotes={teamNotes} barClassName={barClassName} />;
     } else {
-      body = (
-        <Alert tone="warning" title="ده لينك سلة">
-          ابعت لينك كل منتج لوحده: افتح المنتج نفسه في تطبيق شي إن ← مشاركة ← نسخ اللينك.
-        </Alert>
-      );
+      body = <ProductView key={`${result.product.goodsId}-${result.fetchedAt}`} product={result.product} rate={rate} onAdd={add} teamNotes={teamNotes} barClassName={barClassName} />;
     }
   }
 

@@ -121,6 +121,6 @@ export const SETTINGS_LABELS = Object.freeze({
   autoReplyEnabled: 'تشغيل الرد التلقائي',
   autoReplyMessage: 'رسالة الرد التلقائي',
   sarRate: 'سعر الريال السعودي',
-  sheinApiKey: 'مفتاح خدمة شي إن (omkar)',
+  sheinApiKey: 'مفتاح خدمة شي إن القديمة', // entries logged before crawlora
   crawloraApiKey: 'مفتاح خدمة شي إن السريعة (Crawlora)',
 });

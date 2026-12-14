@@ -10,13 +10,13 @@ const sheinLinkIn = (text) => extractLinks(text).map(normalizeProductLink).find(
 
 /** What the form says to the team (the customers' tool passes its own words). */
 const TEAM_WORDS = Object.freeze({
-  label: 'لينك المنتج أو السلة من شي إن السعودية',
-  hint: 'من تطبيق شي إن: افتح المنتج أو السلة ← مشاركة ← نسخ اللينك. ينفع تلصق الرسالة كلها.',
+  label: 'لينك المنتج من شي إن السعودية',
+  hint: 'من تطبيق شي إن: افتح المنتج ← مشاركة ← نسخ اللينك. ينفع تلصق الرسالة كلها.',
   submit: 'هات المنتجات',
 });
 
 /**
- * Paste a product or bag link from SHEIN (or the whole message the app shares): only the link is kept, and pasting
+ * Paste a product link from SHEIN (or the whole message the app shares): only the link is kept, and pasting
  * reads it right away.
  *   <LookupForm key={link} defaultLink={link} onLookup={(link) => …} loading={starting} />
  *   <LookupForm words={{ label, hint, submit }} … />   (the customers' tool)

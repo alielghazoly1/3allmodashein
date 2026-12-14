@@ -92,7 +92,7 @@ function ColorReading({ color, reading, onBack, children }) {
         {reading.state === 'failed' ? (
           <ReadingError error={reading.error} onRetry={reading.retry} title="اللون ده مقدرناش نجيبه" />
         ) : (
-          <ReadingProgress kind="product" startedAt={reading.startedAt} title={color?.name ? `بنقرا اللون «${color.name}» من شي إن` : undefined} compact />
+          <ReadingProgress startedAt={reading.startedAt} title={color?.name ? `بنقرا اللون «${color.name}» من شي إن` : undefined} compact />
         )}
         {children}
         <Button variant="ghost" size="sm" icon={Undo2} onClick={onBack}>
