@@ -1,4 +1,4 @@
-import { BadgeCheck, CircleDashed, CircleX, ShieldCheck, Split, TriangleAlert, Wallet } from 'lucide-react';
+import { BadgeCheck, Calculator, CircleDashed, CircleX, ShieldCheck, TriangleAlert, Wallet } from 'lucide-react';
 import { ORDER_STATUS as S, PRODUCTS, formatCount, formatDateTime, formatMoney, formatRelative } from '@3allmoda/shared';
 import { RemoteImage, cn } from '@3allmoda/ui';
 
@@ -35,17 +35,10 @@ function Step({ icon: Icon, title, state, by, at, note }) {
   );
 }
 
-/** What is still missing for the order to be bought: its products, its price (in riyals, and its rate) — or both. */
-function missing(order) {
-  if (!order.products.length) return order.pricing ? 'متسعّر — فاضل المنتجات' : 'لسه متقسمش';
-  return 'متقسم — فاضل سعر الأوردر بالريال وسعر الريال';
-}
-
 /**
  * The top of an order, on the left: the payment photo (a tap opens it) and the order's two steps before it is bought,
- * each its own person: «استلام المبلغ» by the payment reviewer, «التقسيم والتسعير» by «مسؤول التقسيم» — no separate
- * confirmation: once split and priced, the order is ready to be bought. Whoever splits sees the photo too; the
- * amounts only whoever sees money.
+ * each its own person: «استلام المبلغ» by the payment reviewer, «التسعير» by «مسؤول التسعير» — once priced, the order
+ * is ready to be bought. Whoever prices sees the photo too; the amounts only whoever sees money.
  */
 export function ConfirmationsPanel({ order, onViewReceipt }) {
   const { paymentCheck, payment, pricing, readyToBuy } = order;
@@ -60,17 +53,10 @@ export function ConfirmationsPanel({ order, onViewReceipt }) {
     ? { state: 'done', by: paymentCheck.by, at: paymentCheck.at, note: amounts }
     : { state: rejected ? 'bad' : 'waiting', note: rejected ? 'الدفع اترفض' : 'لسه متراجعش' };
 
-  // ready: who priced it last, and when · priced once but the list emptied since: a warning · else what is missing
-  const splitStep = readyToBuy
-    ? {
-        state: 'done',
-        note: formatCount(order.products.length, PRODUCTS),
-        // priced before who-priced was kept: no name to show (never «عضو اتشال»)
-        ...(pricing && { by: pricing.by, at: pricing.at }),
-      }
-    : pricing && !order.products.length
-      ? { state: 'warn', note: missing(order) }
-      : { state: 'waiting', note: missing(order) };
+  // priced: who did it last, and when (orders priced before that was kept: the count only — never «عضو اتشال»)
+  const pricingStep = readyToBuy
+    ? { state: 'done', note: formatCount(order.itemsCount, PRODUCTS), ...(pricing && { by: pricing.by, at: pricing.at }) }
+    : { state: 'waiting', note: 'لسه متسعّرش — السعر بالريال وسعر الريال وعدد المنتجات' };
 
   const allDone = Boolean(paymentCheck) && readyToBuy;
 
@@ -94,12 +80,12 @@ export function ConfirmationsPanel({ order, onViewReceipt }) {
         )}
         <ul className="min-w-0 flex-1 space-y-2">
           <Step icon={Wallet} title="استلام المبلغ" {...paymentStep} />
-          <Step icon={Split} title="التقسيم والتسعير" {...splitStep} />
+          <Step icon={Calculator} title="التسعير" {...pricingStep} />
         </ul>
       </div>
       {allDone && (
         <p className="mt-2 flex items-center gap-1.5 rounded-xl bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800">
-          <ShieldCheck className="size-4" aria-hidden /> جاهز يتطلب من شين: المبلغ وصل، واتقسم واتسعّر
+          <ShieldCheck className="size-4" aria-hidden /> جاهز يتطلب من شين: المبلغ وصل، واتسعّر
         </p>
       )}
     </section>

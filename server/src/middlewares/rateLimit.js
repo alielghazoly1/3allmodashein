@@ -66,7 +66,7 @@ export const orderFileLimiter = limiter('order-file', {
   message: 'رفعت ملفات كتير في وقت قصير — استنى شوية وجرب تاني',
 });
 
-/** Photos the team uploads while preparing products and waybills, per team member (generous: a busy day is hundreds). */
+/** Photos the team uploads (waybills, sorting), per team member (generous: a busy day is hundreds). */
 export const staffUploadLimiter = limiter('staff-upload', {
   minutes: 60,
   limit: 600,

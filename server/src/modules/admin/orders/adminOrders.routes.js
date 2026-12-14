@@ -1,13 +1,10 @@
 import { Router } from 'express';
 import {
   PERMISSIONS as P,
-  PRODUCTS_EDIT_PERMISSIONS,
   UPLOAD_LIMITS,
   bulkStatusSchema,
   orderPricingSchema,
-  orderProductsSchema,
   rejectPaymentSchema,
-  requestImageLinkSchema,
   shipmentInfoSchema,
   shortageResolveSchema,
   shortageSchema,
@@ -31,7 +28,7 @@ router.use(requirePermission(P.ORDERS_READ));
 router.get('/', validate({ query: orders.ordersQuery }), orders.listOrders);
 router.get('/summary', orders.ordersSummary);
 // the riyal rates to offer while confirming a payment
-router.get('/sar-rates', requireAnyPermission(...PRODUCTS_EDIT_PERMISSIONS), orders.sarRates);
+router.get('/sar-rates', requirePermission(P.ORDERS_PRICE), orders.sarRates);
 
 // Many orders, one step (permission depends on the step — checked by the order state machine).
 router.post('/bulk/status', validate({ body: bulkStatusSchema }), orders.bulkUpdateStatus);
@@ -57,24 +54,9 @@ router.patch(
   orders.updatePayment,
 );
 
-// What to buy: links, photos and notes, prepared by the team (team only — the customer keeps seeing what they sent).
-router.put(
-  '/:id/products',
-  requireAnyPermission(...PRODUCTS_EDIT_PERMISSIONS),
-  validate({ ...byId, body: orderProductsSchema }),
-  orders.updateProducts,
-);
-
-// The order's price in riyals and its riyal rate — by whoever splits it (the payment reviewer writes the amount only).
-router.put('/:id/pricing', requireAnyPermission(...PRODUCTS_EDIT_PERMISSIONS), validate({ ...byId, body: orderPricingSchema }), orders.setPricing);
-
-// A customer's photo tied to the SHEIN link of the product it shows (whoever splits the order into products).
-router.patch(
-  '/:id/request-images/:ref',
-  requireAnyPermission(...PRODUCTS_EDIT_PERMISSIONS),
-  validate({ params: orders.imageParams, body: requestImageLinkSchema }),
-  orders.linkImage,
-);
+// «التسعير»: the order's price in riyals, its riyal rate and how many products — «مسؤول التسعير» (the payment reviewer
+// writes the amount only). Saved, the order can be bought.
+router.put('/:id/pricing', requirePermission(P.ORDERS_PRICE), validate({ ...byId, body: orderPricingSchema }), orders.setPricing);
 
 // «النواقص» (team only): the sorting team writes them; it, or whoever reviews payments (a refund), settles them.
 router.post('/:id/shortages', requirePermission(P.WAREHOUSE_MANAGE), validate({ ...byId, body: shortageSchema }), orders.createShortage);

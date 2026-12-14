@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { isValidEgyptianPhone, normalizeEgyptianPhone, toLatinDigits } from './phone.js';
 import { findOrderLinks, firstSheinLink, MAX_LINK_LENGTH } from './links.js';
 import { sanitizeText } from './text.js';
-import { ORDER_LIMITS, ORDER_UPLOADS, PASSWORD_RULES, STAFF_UPLOADS, SUPPORT_LIMITS } from './constants.js';
+import { ORDER_LIMITS, ORDER_UPLOADS, PASSWORD_RULES, SUPPORT_LIMITS } from './constants.js';
 import { ADDRESS_LIMITS, EG_GOVERNORATES } from './address.js';
 import { GSH, SHIPPING_METHOD_LIST, normalizeGshNumber, splitGshNumbers } from './batches.js';
 import { ROLE_LIST } from './roles.js';
@@ -246,81 +246,6 @@ export const addressSchema = z.strictObject(
   },
   { error: ADDRESS_MISSING },
 );
-
-const qtySchema = (max) =>
-  z.preprocess(
-    (value) => (value === '' || value === null || value === undefined ? 1 : Number(toLatinDigits(String(value)).trim())),
-    z.number({ error: 'الكمية لازم تكون رقم' }).int('الكمية لازم تكون رقم صحيح').min(1, 'أقل كمية 1').max(max, `أقصى كمية ${max}`),
-  );
-
-/* ── the order's products, prepared by the team (team only): a link, photos and/or a note each ── */
-
-/** How the team names a photo the customer sent with an order (never its storage id). */
-export const REQUEST_PHOTO_REF = /^[\w-]{16}$/;
-
-export const PRODUCT_EMPTY = 'المنتج فاضي — حط لينك أو صورة أو ملاحظة، أو امسحه';
-
-export const orderProductSchema = z
-  .strictObject({
-    /** A product already saved (keeps who added it); none for a new one. */
-    id: objectIdSchema.optional(),
-    link: z.preprocess(emptyToUndefined, productLinkSchema.optional()),
-    note: optionalText(ORDER_LIMITS.maxProductNoteLength, `الملاحظة أقصى حد ${ORDER_LIMITS.maxProductNoteLength} حرف`),
-    qty: qtySchema(ORDER_LIMITS.maxProductQty),
-    /** Each one: a photo the product already has, or a photo just uploaded (POST /admin/uploads). */
-    images: z
-      .array(objectIdSchema, { error: 'صور غير صالحة' })
-      .max(ORDER_LIMITS.maxProductImages, `أقصى عدد ${ORDER_LIMITS.maxProductImages} صور للمنتج الواحد`)
-      .default([])
-      .transform(unique),
-    /** The customer's photo the product was made from (it shows what to buy). */
-    photo: z.string().regex(REQUEST_PHOTO_REF, 'صورة غير صالحة').optional(),
-  })
-  .refine((product) => Boolean(product.link || product.note || product.images.length || product.photo), { error: PRODUCT_EMPTY, path: ['link'] });
-
-/**
- * PATCH /admin/orders/:id/request-images/:ref — a photo the customer sent becomes a product of the split, with the
- * SHEIN link of the product it shows (from the bag) — or leaves it (link: null). Team only.
- */
-export const requestImageLinkSchema = z.strictObject({
-  link: z.preprocess((value) => (value === '' ? null : value), productLinkSchema.nullable()),
-});
-
-/**
- * PUT /admin/orders/:id/products — the whole list, as the editor shows it. `rev` is the version the editor started
- * from: if someone saved in between, nothing is overwritten (409 — refresh and edit the latest list).
- */
-export const orderProductsSchema = z.strictObject({
-  rev: z.number({ error: 'حدّث الصفحة وجرب تاني' }).int().min(0),
-  products: z
-    .array(orderProductSchema, { error: 'منتجات غير صالحة' })
-    .max(ORDER_LIMITS.maxProducts, `أقصى عدد ${ORDER_LIMITS.maxProducts} منتج في الطلب`)
-    .superRefine((products, ctx) => {
-      const ids = new Set();
-      const images = new Set();
-      const photos = new Set();
-      let total = 0;
-      products.forEach((product, index) => {
-        if (product.id && ids.has(product.id)) ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'منتج متكرر — حدّث الصفحة وجرب تاني' });
-        if (product.id) ids.add(product.id);
-        if (product.photo && photos.has(product.photo)) ctx.addIssue({ code: 'custom', path: [index, 'photo'], message: 'صورة العميل دي متربطة بمنتج تاني' });
-        if (product.photo) photos.add(product.photo);
-        product.images.forEach((id, i) => {
-          if (images.has(id)) ctx.addIssue({ code: 'custom', path: [index, 'images', i], message: 'الصورة دي موجودة في منتج تاني' });
-          images.add(id);
-        });
-        total += product.images.length;
-      });
-      if (total > ORDER_LIMITS.maxProductImagesTotal) {
-        ctx.addIssue({ code: 'custom', path: [], message: `أقصى عدد ${ORDER_LIMITS.maxProductImagesTotal} صورة لمنتجات الطلب كلها` });
-      }
-    }),
-});
-
-/** POST /admin/uploads — one photo the team adds while preparing products (multipart: the file is `file`). */
-export const staffUploadSchema = z.strictObject({
-  purpose: z.enum(STAFF_UPLOADS.purposes, { error: 'نوع الملف غير معروف' }),
-});
 
 export const orderNoteSchema = optionalText(
   ORDER_LIMITS.maxNoteLength,

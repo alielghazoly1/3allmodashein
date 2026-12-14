@@ -26,11 +26,10 @@ export const PERMISSIONS = Object.freeze({
   TRACKING_MANAGE: 'tracking:manage',
   SAUDI_RECEIVE: 'saudi:receive',
   /**
-   * «تقسيم المنتجات»: split an order into what to buy and price it (the order in riyals and its riyal rate — which
-   * gives what is left to pay on delivery); both saved, the order can be bought. One person's job, apart from
-   * confirming the money.
+   * «التسعير»: the order's price in riyals, its riyal rate (which give what is left to pay on delivery) and how many
+   * products it has — saved, the order can be bought. One person's job, apart from confirming the money.
    */
-  PRODUCTS_SPLIT: 'products:split',
+  ORDERS_PRICE: 'orders:price',
   /** «تسعير شي إن»: read a SHEIN product / bag link from the Saudi store and price it in pounds (shein.js). */
   SHEIN_LOOKUP: 'shein:lookup',
 });
@@ -39,7 +38,8 @@ export const ROLES = Object.freeze({
   OWNER: 'owner',
   ACCOUNTANT: 'accountant',
   PURCHASING: 'purchasing',
-  SPLITTER: 'splitter',
+  /** «مسؤول التسعير» — stored as 'splitter' (its first name): members already hold it. */
+  PRICING: 'splitter',
   TRACKING: 'tracking',
   SAUDI: 'saudi',
   WAREHOUSE: 'warehouse',
@@ -60,14 +60,14 @@ export const ROLE_META = Object.freeze({
     description: 'مراجعة الوصولات، تأكيد أو رفض الدفع وتسجيل المبلغ اللي وصل',
     permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.FINANCE_READ, P.PAYMENTS_REVIEW],
   },
-  [ROLES.SPLITTER]: {
-    label: 'مسؤول التقسيم',
-    description: 'تقسيم طلب العميل لمنتجات وكتابة سعر الأوردر بالريال وسعر الريال (والباقي بيتحسب) — وبعدها الطلب يبقى جاهز يتطلب من شين',
-    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.PRODUCTS_SPLIT],
+  [ROLES.PRICING]: {
+    label: 'مسؤول التسعير',
+    description: 'كتابة سعر الأوردر بالريال وسعر الريال وعدد المنتجات (والباقي على العميل بيتحسب) — وبعدها الطلب يبقى جاهز يتطلب من شين',
+    permissions: [P.ORDERS_PRICE, P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE],
   },
   [ROLES.PURCHASING]: {
     label: 'مسؤول الـ GSH',
-    description: 'طلب الأوردرات المتقسمة من شين وتجميعها في GSH',
+    description: 'طلب الأوردرات المتسعّرة من شين وتجميعها في GSH',
     permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.BATCHES_READ, P.BATCHES_MANAGE],
   },
   [ROLES.TRACKING]: {
@@ -109,15 +109,13 @@ export function rolesHavePermission(roles, permission) {
 }
 
 /**
- * Who splits an order (its product list — links, photos, notes —, its price in riyals and riyal rate, and the split's
- * confirmation): «مسؤول التقسيم» (and the owner). The payment reviewer only confirms the money and its amount.
+ * Who prices an order (its price in riyals, its riyal rate, how many products): «مسؤول التسعير» (and the owner). The
+ * payment reviewer only confirms the money and its amount.
  */
-export const PRODUCTS_EDIT_PERMISSIONS = Object.freeze([P.PRODUCTS_SPLIT]);
-
-export const canEditProducts = (permissions = []) => PRODUCTS_EDIT_PERMISSIONS.some((permission) => permissions.includes(permission));
+export const canPriceOrders = (permissions = []) => permissions.includes(P.ORDERS_PRICE);
 
 /**
  * Who sees the order's payment (the receipt photo, the amount received, the price and the balance): whoever sees money,
- * and whoever splits it (they price it and work out what is left). Money stats stay with FINANCE_READ.
+ * and whoever prices it (they work out what is left). Money stats stay with FINANCE_READ.
  */
-export const canSeeReceipt = (permissions = []) => permissions.includes(P.FINANCE_READ) || canEditProducts(permissions);
+export const canSeeReceipt = (permissions = []) => permissions.includes(P.FINANCE_READ) || canPriceOrders(permissions);

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Camera, ListChecks, PackageCheck } from 'lucide-react';
-import { PHOTOS, PIECES, PRODUCTS, UPLOAD_LIMITS, formatCount } from '@3allmoda/shared';
+import { PHOTOS, PRODUCTS, UPLOAD_LIMITS, formatCount } from '@3allmoda/shared';
 import {
   Button,
   ImagesPicker,
@@ -26,8 +26,8 @@ export function SortDialog({ order, open, onClose }) {
   const [preparing, setPreparing] = useState(false);
   const { uploadId, progress } = useUploadProgress();
   const busy = isLoading || preparing;
-  // what the team prepared to buy: the sorter checks it against what arrived
-  const expected = { products: order.products?.length ?? 0, pieces: (order.products ?? []).reduce((sum, product) => sum + (product.qty ?? 1), 0) };
+  // how many products the order has (written when it was priced): the sorter checks it against what arrived
+  const expected = order.itemsCount ?? 0;
 
   const openCamera = () => {
     setCameraOpen(true);
@@ -98,11 +98,11 @@ export function SortDialog({ order, open, onClose }) {
         }
       >
         <div className="space-y-5">
-          {expected.products > 0 && (
+          {expected > 0 && (
             <p className="flex items-center gap-2.5 rounded-2xl bg-violet-50 px-4 py-3 text-sm text-violet-900 ring-1 ring-violet-200/70">
               <ListChecks className="size-[18px] shrink-0 text-violet-600" aria-hidden />
               <span>
-                المفروض يكون في الطلب <b>{formatCount(expected.products, PRODUCTS)} ({formatCount(expected.pieces, PIECES)})</b> — قائمتهم بالصور والمقاسات في كارت «منتجات الطلب».
+                المفروض يكون في الطلب <b>{formatCount(expected, PRODUCTS)}</b> — قارنهم بطلب العميل (الكلام والصور).
               </span>
             </p>
           )}

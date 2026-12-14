@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { ACTIVITY, BATCH_STAGE, ORDER_STATUS, ORDER_STATUS_LIST, REQUEST_PHOTO_REF, STATUS_ACTIVITY, objectIdSchema, previousStatus } from '@3allmoda/shared';
+import { ACTIVITY, BATCH_STAGE, ORDER_STATUS, ORDER_STATUS_LIST, STATUS_ACTIVITY, objectIdSchema, previousStatus } from '@3allmoda/shared';
 import { Order } from '../../../models/Order.js';
 import { Activity } from '../../../models/Activity.js';
 import { ApiError } from '../../../core/ApiError.js';
@@ -12,7 +12,6 @@ import { logActivities, logActivity, recentActivity, toActivityFor } from '../..
 import { toAdminOrder, toAdminOrderRow } from '../../../serializers/order.serializer.js';
 import { getSettings } from '../../../services/settings.js';
 import { assertTransition, transitionMany, transitionOrder } from '../../orders/order.service.js';
-import { linkPhoto, saveProducts } from './products.service.js';
 import { addShortage, removeShortage, resolveShortage } from './shortages.service.js';
 
 const S = ORDER_STATUS;
@@ -53,7 +52,6 @@ export const ROW_FIELDS = {
   batch: 1,
   links: 1,
   'request.attachments.kind': 1,
-  'products.qty': 1,
   'photos.publicId': 1,
   'payment.receivedAmount': 1,
   'shipment.waybill': 1,
@@ -62,6 +60,7 @@ export const ROW_FIELDS = {
   openShortages: 1,
   'payment.orderPriceSar': 1,
   'payment.sarRate': 1,
+  'payment.itemsCount': 1,
   'payment.verifiedAt': 1,
   createdAt: 1,
   updatedAt: 1,
@@ -79,20 +78,16 @@ const DETAIL_POPULATE = [
   { path: 'timeline.by', select: 'name' },
   { path: 'payment.verifiedBy', select: 'name' },
   { path: 'photos.uploadedBy', select: 'name' },
-  { path: 'linkSplits.by', select: 'name' },
-  { path: 'products.by', select: 'name' },
-  { path: 'productsBy', select: 'name' },
   { path: 'batch', select: 'number stage shippingMethod tracking.number' },
   { path: 'shipment.waybill.uploadedBy', select: 'name' },
   { path: 'shipment.updatedBy', select: 'name' },
   { path: 'payment.pricedBy', select: 'name' },
   { path: 'shortages.by', select: 'name' },
   { path: 'shortages.resolvedBy', select: 'name' },
-  { path: 'request.attachments.linkedBy', select: 'name' },
 ];
 
 async function findOrder(id) {
-  const order = await Order.findById(id).select('status receipt customer payment.receivedAmount payment.orderPriceSar payment.sarRate').lean();
+  const order = await Order.findById(id).select('status receipt customer payment.receivedAmount payment.orderPriceSar payment.sarRate payment.itemsCount').lean();
   if (!order) throw ApiError.notFound('الطلب ده مش موجود');
   return order;
 }
@@ -173,15 +168,15 @@ export async function updatePayment(req, res) {
 }
 
 /**
- * PUT /admin/orders/:id/pricing — «مسؤول التقسيم» prices the order while splitting it: its price on SHEIN in riyals
- * and this order's riyal rate (with the amount received they give what is left to pay on delivery). Only what changed
- * is saved and logged (from → to).
+ * PUT /admin/orders/:id/pricing — «مسؤول التسعير» prices the order: its price on SHEIN in riyals, this order's riyal
+ * rate (with the amount received they give what is left to pay on delivery) and how many products it has. Saved, the
+ * order can be bought (shared readyToBuy.js). Only what changed is saved and logged (from → to), with who and when.
  */
 export async function setPricing(req, res) {
   const order = await findOrder(req.validated.params.id);
   if (order.status === S.DELIVERED) throw ApiError.conflict('الطلب اتوصل للعميل — مينفعش تغيّر سعره');
   const changes = {};
-  for (const key of ['orderPriceSar', 'sarRate']) {
+  for (const key of ['orderPriceSar', 'sarRate', 'itemsCount']) {
     const before = order.payment?.[key] ?? null;
     if (req.validated.body[key] !== before) changes[key] = { from: before, to: req.validated.body[key] };
   }
@@ -195,14 +190,14 @@ export async function setPricing(req, res) {
 }
 
 /**
- * The riyal rates to offer when a payment is confirmed: the owner's rate («تسعير شي إن») and the last ones the
- * reviewers used (each once, newest first) — the reviewer still writes the one of this order.
+ * The riyal rates to offer when an order is priced: the owner's rate («تسعير شي إن») and the last ones used (each
+ * once, newest first) — «مسؤول التسعير» still writes the one of this order.
  */
 export async function sarRates(_req, res) {
   const [settings, recent] = await Promise.all([
     getSettings(),
     Order.find({ 'payment.sarRate': { $exists: true } })
-      .sort({ 'payment.verifiedAt': -1 })
+      .sort({ 'payment.pricedAt': -1, 'payment.verifiedAt': -1 })
       .limit(40)
       .select('payment.sarRate')
       .lean(),
@@ -211,16 +206,6 @@ export async function sarRates(_req, res) {
   res.json({ current: settings.sarRate ?? null, recent: rates });
 }
 
-
-/**
- * The order's products as the team prepares them (team only): a link, photos and/or a note each — the whole list
- * at once, from the version the editor opened (see products.service.js).
- */
-export async function updateProducts(req, res) {
-  const { rev, products } = req.validated.body;
-  await saveProducts({ orderId: req.validated.params.id, admin: req.admin, rev, products });
-  await sendOrder(res, req.validated.params.id, req.admin);
-}
 
 /**
  * An order enters the warehouse with its bag: only once its GSH got its tracking number and reached Saudi Arabia
@@ -370,12 +355,11 @@ export async function bulkUpdateStatus(req, res) {
   });
 }
 
-/* ───────────── «النواقص» and the customer's photos (team only) ───────────── */
+/* ───────────── «النواقص» (team only) ───────────── */
 
 export const shortageParams = z.object({ id: objectIdSchema, shortageId: objectIdSchema });
-export const imageParams = z.object({ id: objectIdSchema, ref: z.string().regex(REQUEST_PHOTO_REF, 'صورة غير صالحة') });
 
-/** POST /admin/orders/:id/shortages { product?, what, qty } */
+/** POST /admin/orders/:id/shortages { what, qty } */
 export async function createShortage(req, res) {
   await addShortage({ orderId: req.validated.params.id, admin: req.admin, ...req.validated.body });
   await sendOrder(res, req.validated.params.id, req.admin);
@@ -392,12 +376,5 @@ export async function updateShortage(req, res) {
 export async function deleteShortage(req, res) {
   const { id, shortageId } = req.validated.params;
   await removeShortage({ orderId: id, shortageId, admin: req.admin });
-  await sendOrder(res, id, req.admin);
-}
-
-/** PATCH /admin/orders/:id/request-images/:ref { link | null } — the photo becomes a product of the split (or leaves it). */
-export async function linkImage(req, res) {
-  const { id, ref } = req.validated.params;
-  await linkPhoto({ orderId: id, ref, admin: req.admin, link: req.validated.body.link });
   await sendOrder(res, id, req.admin);
 }

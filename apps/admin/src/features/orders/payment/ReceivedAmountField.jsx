@@ -5,7 +5,7 @@ import { MoneyInput } from '../../../components/MoneyInput';
 import { BalanceBreakdown } from './BalanceBreakdown';
 
 /**
- * The payment reviewer's one number: the amount that really arrived. When «مسؤول التقسيم» already priced the order,
+ * The payment reviewer's one number: the amount that really arrived. When «مسؤول التسعير» already priced the order,
  * what is left to pay shows as it is typed.
  */
 export function ReceivedAmountField({ register, control, errors, payment, idPrefix = 'payment', autoFocus = false }) {
@@ -19,7 +19,7 @@ export function ReceivedAmountField({ register, control, errors, payment, idPref
         label="المبلغ اللي وصل فعلاً"
         htmlFor={`${idPrefix}-received`}
         error={errors.receivedAmount?.message}
-        hint="الديبوزيت اللي اتأكدت إنه نزل في الحساب — سعر الأوردر وسعر الريال بيكتبهم مسؤول التقسيم."
+        hint="الديبوزيت اللي اتأكدت إنه نزل في الحساب — سعر الأوردر وسعر الريال بيكتبهم مسؤول التسعير."
       >
         <MoneyInput id={`${idPrefix}-received`} autoFocus={autoFocus} invalid={Boolean(errors.receivedAmount)} {...register('receivedAmount')} />
       </Field>

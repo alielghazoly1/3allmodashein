@@ -11,7 +11,7 @@ const FIELDS = ['receivedAmount'];
 
 /**
  * The payment reviewer confirms the money arrived, and how much (EGP) — that is all: the order's price and its riyal
- * rate are «مسؤول التقسيم»'s, while splitting it.
+ * rate are «مسؤول التسعير»'s.
  */
 export function VerifyPaymentDialog({ order, open, onClose, onViewReceipt }) {
   const [verifyPayment] = useVerifyPaymentMutation();

@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST, SAR_RATE_LIMITS, SHORTAGE_LIMITS } from '@3allmoda/shared';
+import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_ITEMS_MAX, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST, SAR_RATE_LIMITS, SHORTAGE_LIMITS } from '@3allmoda/shared';
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -17,41 +17,6 @@ const imageSchema = new mongoose.Schema(
   },
   { _id: false },
 );
-
-/** A photo of a product prepared by the team — with its own id, so the editor can keep, move or drop it. */
-const productImageSchema = new mongoose.Schema({
-  publicId: { type: String, required: true },
-  version: Number,
-  format: String,
-  width: Number,
-  height: Number,
-  bytes: Number,
-  uploadedAt: { type: Date, default: Date.now },
-  uploadedBy: { type: ObjectId, ref: 'Admin' },
-});
-
-/**
- * One product of the order, as the team prepares what to buy (team only — the customer never sees it): a SHEIN link,
- * photos and/or a note (size, color…). Any of them can be left out (a product can be only a photo), never all three.
- */
-const productSchema = new mongoose.Schema({
-  link: { type: String, maxlength: 2048 },
-  note: { type: String, maxlength: ORDER_LIMITS.maxProductNoteLength },
-  qty: { type: Number, min: 1, max: ORDER_LIMITS.maxProductQty, default: 1 },
-  images: {
-    type: [productImageSchema],
-    default: [],
-    validate: { validator: (images) => images.length <= ORDER_LIMITS.maxProductImages, message: 'Too many photos' },
-  },
-  /**
-   * The customer's photo this product was made from (its ref — services/requestImages.js): the team put the
-   * product's link on it. Never copied nor deleted with the product: it stays the customer's.
-   */
-  photo: { type: String, maxlength: 32 },
-  /** Who added the product, and when. */
-  by: { type: ObjectId, ref: 'Admin' },
-  at: { type: Date, default: Date.now },
-});
 
 /** Where the order goes: written by the customer with the order (orders sent before it existed have none). */
 const addressSchema = new mongoose.Schema(
@@ -74,36 +39,6 @@ const timelineEntrySchema = new mongoose.Schema(
   { _id: false },
 );
 
-/** One product found inside a bag link (team only — the customer never sees the split). */
-const splitProductSchema = new mongoose.Schema(
-  {
-    link: { type: String, required: true, maxlength: 2048 },
-    qty: { type: Number, min: 1, max: ORDER_LIMITS.maxSplitQty, default: 1 },
-    note: { type: String, maxlength: ORDER_LIMITS.maxSplitNoteLength },
-  },
-  { _id: false },
-);
-
-/**
- * A customer link (usually a shared SHEIN bag) broken down by the payment reviewer into the products inside it.
- * The customer's own links in `links` are never changed.
- */
-const linkSplitSchema = new mongoose.Schema(
-  {
-    source: { type: String, required: true },
-    products: {
-      type: [splitProductSchema],
-      validate: {
-        validator: (products) => products.length >= 1 && products.length <= ORDER_LIMITS.maxSplitProducts,
-        message: 'Invalid number of products',
-      },
-    },
-    by: { type: ObjectId, ref: 'Admin' },
-    at: { type: Date, default: Date.now },
-  },
-  { _id: false },
-);
-
 /** A photo or the voice note the customer sent with the order (private Cloudinary asset, like the receipt). */
 const attachmentSchema = new mongoose.Schema(
   {
@@ -117,18 +52,14 @@ const attachmentSchema = new mongoose.Schema(
     /** Voice note: seconds, and the shape drawn while it was recorded (bars 0–100). */
     duration: Number,
     waveform: { type: [Number], default: undefined },
-    /** Older way of tying a photo to a product link (still read): now the product made from the photo holds it. */
-    link: { type: String, maxlength: 2048 },
-    linkedBy: { type: ObjectId, ref: 'Admin' },
-    linkedAt: Date,
   },
   { _id: false },
 );
 
 /**
- * «النواقص»: something missing from the order (team only — see packages/shared/src/shortages.js). `product` is one
- * of the order's products (its link is kept too, in case the product is taken off the list later); none: something
- * not in the list. Settled once someone writes how (`resolution`).
+ * «النواقص»: something missing from the order (team only — see packages/shared/src/shortages.js). Settled once
+ * someone writes how (`resolution`). `product` / `productLink`: older shortages were tied to a product of the team's
+ * split list (removed) — still read, never written.
  */
 const shortageSchema = new mongoose.Schema({
   product: { type: ObjectId },
@@ -168,7 +99,7 @@ const orderSchema = new mongoose.Schema(
     customer: { type: ObjectId, ref: 'Customer', required: true },
     /**
      * The SHEIN links of the order — found in what the customer wrote (request.text), or typed one by one on the page
-     * before it. What the team opens, splits into products and buys. May be empty: photos or a voice note instead.
+     * before it. What the team opens, prices and buys. May be empty: photos or a voice note instead.
      */
     links: {
       type: [String],
@@ -196,7 +127,7 @@ const orderSchema = new mongoose.Schema(
       /** The order's price on SHEIN, in Saudi riyals. */
       orderPriceSar: { type: Number, min: 0 },
       /**
-       * One riyal in pounds for this order, written by the payment reviewer: with the price it gives the order's total,
+       * One riyal in pounds for this order, written by «مسؤول التسعير»: with the price it gives the order's total,
        * the deposit's share and what is left to pay on delivery (shared/payment.js — only these three are stored).
        */
       sarRate: { type: Number, min: SAR_RATE_LIMITS.min, max: SAR_RATE_LIMITS.max },
@@ -204,30 +135,13 @@ const orderSchema = new mongoose.Schema(
       orderCost: { type: Number, min: 0 },
       verifiedAt: Date,
       verifiedBy: { type: ObjectId, ref: 'Admin' },
-      // who last priced the order (its price in riyals / riyal rate) and when — «مسؤول التقسيم»
+      /** How many products the order has (written with the price): the sorting team checks the bag against it. */
+      itemsCount: { type: Number, min: 1, max: ORDER_ITEMS_MAX },
+      // who last priced the order (price in riyals, riyal rate, how many products) and when — «مسؤول التسعير»
       pricedAt: Date,
       pricedBy: { type: ObjectId, ref: 'Admin' },
       rejectionReason: { type: String, maxlength: 300 },
     },
-    /**
-     * Bag links split into their products by the payment reviewer (one entry per split link) — before the product
-     * list existed. Shown as the order's products until the list is first saved (which replaces them).
-     */
-    linkSplits: { type: [linkSplitSchema], default: [] },
-    /** What to buy, prepared by the team (team only). `productsRev` grows with every save (see saveProducts). */
-    products: {
-      type: [productSchema],
-      default: [],
-      validate: {
-        validator: (products) =>
-          products.length <= ORDER_LIMITS.maxProducts &&
-          products.reduce((sum, product) => sum + product.images.length, 0) <= ORDER_LIMITS.maxProductImagesTotal,
-        message: 'Too many products',
-      },
-    },
-    productsRev: { type: Number, default: 0 },
-    productsBy: { type: ObjectId, ref: 'Admin' },
-    productsAt: Date,
     /** The GSH it was bought in (status «ordered» and after). */
     batch: { type: ObjectId, ref: 'Batch' },
     /** Handed to the courier: the waybill photo (بوليصة الشحن) — the customer sees it once the order ships. */

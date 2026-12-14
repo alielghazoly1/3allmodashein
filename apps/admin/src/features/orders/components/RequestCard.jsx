@@ -1,92 +1,19 @@
-import { useState } from 'react';
-import { ExternalLink, Link2, MessageSquareText, PencilLine } from 'lucide-react';
-import { LINKS, describeSheinLink, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
-import { Card, CardBody, CardHeader, CopyButton, OrderRequestView, RemoteImage, cn } from '@3allmoda/ui';
-import { useCanSplitProducts } from '../products/useCanSplitProducts';
-import { PhotoLinkDialog } from './PhotoLinkDialog';
+import { MessageSquareText, PencilLine } from 'lucide-react';
+import { LINKS, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
+import { Card, CardBody, CardHeader, CopyButton, OrderRequestView, RemoteImage } from '@3allmoda/ui';
 
-/** Under a photo: the product link it is tied to (open it), or — for whoever splits the order — «اربط بلينك». */
-function PhotoLink({ image, number, canLink, onLink }) {
-  if (image.link) {
-    const info = describeSheinLink(image.link);
-    return (
-      <div className="flex items-center gap-0.5 rounded-xl bg-emerald-50 ps-2 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200">
-        <a
-          href={image.link}
-          target="_blank"
-          rel="noopener noreferrer nofollow"
-          className="flex min-w-0 flex-1 items-center gap-1 py-1 hover:text-emerald-950"
-          title={`${image.link}${image.linkedBy ? ` — ربطها ${image.linkedBy}` : ''}`}
-          aria-label={`فتح منتج الصورة ${number}`}
-        >
-          <ExternalLink className="size-3 shrink-0" aria-hidden />
-          <span className="truncate">
-            {image.product ? `منتج ${image.product.number}` : 'SHEIN'}
-            {info.goodsId && (
-              <span dir="ltr" className="font-semibold opacity-75">
-                {' '}
-                #{info.goodsId}
-              </span>
-            )}
-          </span>
-        </a>
-        {canLink && (
-          <button
-            type="button"
-            onClick={onLink}
-            className="grid size-6 shrink-0 place-items-center rounded-lg transition hover:bg-emerald-100"
-            aria-label={`تغيير لينك الصورة ${number}`}
-            title="تغيير اللينك"
-          >
-            <PencilLine className="size-3" />
-          </button>
-        )}
-      </div>
-    );
-  }
-  if (!canLink) return null;
-  return (
-    <button
-      type="button"
-      onClick={onLink}
-      className="flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-line py-1 text-[11px] font-bold text-ink-muted transition hover:border-blush-300 hover:bg-blush-50 hover:text-blush-700"
-      aria-label={`ربط الصورة ${number} بلينك منتج`}
-    >
-      <Link2 className="size-3" aria-hidden /> إضافة لينك
-    </button>
-  );
-}
-
-/**
- * The customer's photos, each one with the SHEIN product link the team tied it to: while splitting the order, the
- * team opens the customer's bag and puts each product's link on its photo — the photo and the product stay together.
- */
-function RequestPhotos({ order, onViewImages }) {
-  const canLink = useCanSplitProducts(order);
-  const [linking, setLinking] = useState(null); // index
-  const { images } = order.request;
-  const linked = images.filter((image) => image.link).length;
-
+/** The customer's photos, numbered — a tap opens them. */
+function RequestPhotos({ images, onViewImages }) {
   return (
     <div className="space-y-2">
-      <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
-        <span className="font-semibold text-ink-soft">صور العميل ({images.length})</span>
-        {linked > 0 && (
-          <span className={cn('font-bold', linked === images.length ? 'text-emerald-700' : 'text-ink-soft')}>
-            · {linked === images.length ? 'كلها بقت منتجات في التقسيم' : `${linked} من ${images.length} بقت منتجات في التقسيم`}
-          </span>
-        )}
-      </p>
+      <p className="text-xs font-semibold text-ink-soft">صور العميل ({images.length})</p>
       <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5" aria-label="الصور المرفقة">
         {images.map((image, index) => (
-          <li key={image.ref ?? image.thumbUrl} className="min-w-0 space-y-1">
+          <li key={image.thumbUrl} className="min-w-0">
             <button
               type="button"
               onClick={() => onViewImages(images, index)}
-              className={cn(
-                'group relative block aspect-square w-full overflow-hidden rounded-2xl bg-cream-200 ring-1',
-                image.link ? 'ring-2 ring-emerald-300' : 'ring-line',
-              )}
+              className="group relative block aspect-square w-full overflow-hidden rounded-2xl bg-cream-200 ring-1 ring-line"
               aria-label={`عرض الصورة ${index + 1}`}
             >
               <RemoteImage src={image.thumbUrl} className="size-full" imgClassName="transition duration-300 group-hover:scale-105" />
@@ -94,21 +21,17 @@ function RequestPhotos({ order, onViewImages }) {
                 {index + 1}
               </span>
             </button>
-            <PhotoLink image={image} number={index + 1} canLink={canLink && Boolean(image.ref)} onLink={() => setLinking(index)} />
           </li>
         ))}
       </ul>
-      {linking !== null && images[linking] && (
-        <PhotoLinkDialog order={order} image={images[linking]} number={linking + 1} onClose={() => setLinking(null)} />
-      )}
     </div>
   );
 }
 
 /**
  * What the customer wrote and sent with the order — their text (only SHEIN links clickable), photos and voice note.
- * The whole team sees it; the receipt stays with finance. The SHEIN links in it are also gathered in «لينكات العميل»,
- * and the team turns it into «منتجات الطلب» (what to buy), tying each photo to its product's link.
+ * The whole team sees it; the receipt stays with finance. The SHEIN links in it are also gathered in «لينكات العميل»;
+ * «مسؤول التسعير» prices the order from it.
  */
 export function RequestCard({ order, onViewImages }) {
   const { request } = order;
@@ -135,7 +58,7 @@ export function RequestCard({ order, onViewImages }) {
           </p>
         )}
         <OrderRequestView request={{ ...request, images: [] }} />
-        {request.images.length > 0 && <RequestPhotos order={order} onViewImages={onViewImages} />}
+        {request.images.length > 0 && <RequestPhotos images={request.images} onViewImages={onViewImages} />}
       </CardBody>
     </Card>
   );

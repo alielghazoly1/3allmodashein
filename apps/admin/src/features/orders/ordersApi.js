@@ -47,11 +47,9 @@ export const ordersApi = api.injectEndpoints({
     verifyPayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/verify-payment`, method: 'POST', body })),
     rejectPayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/reject`, method: 'POST', body })),
     updatePayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/payment`, method: 'PATCH', body })),
-    // «مسؤول التقسيم»: the order's price in riyals and its riyal rate (the balance is worked out by the server)
+    // «مسؤول التسعير»: the order's price in riyals, its riyal rate and how many products (the balance is the server's)
     setPricing: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/pricing`, method: 'PUT', body }), ['SarRates']),
     updateStatus: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/status`, method: 'POST', body }), ['Batch']),
-    // what to buy: links, photos and notes (team only) — the whole list, from the version the editor opened
-    updateProducts: orderAction(build, ({ id, rev, products }) => ({ url: `/orders/${id}/products`, method: 'PUT', body: { rev, products } })),
     // uploadId → live upload progress of the photos (useUploadProgress)
     sortOrder: orderAction(build, ({ id, formData, uploadId }) => ({ url: `/orders/${id}/sort`, method: 'POST', body: formData, uploadId })),
     // the waybill photo (بوليصة الشحن): a new one replaces the old one
@@ -63,21 +61,12 @@ export const ordersApi = api.injectEndpoints({
     addShortage: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/shortages`, method: 'POST', body })),
     updateShortage: orderAction(build, ({ id, shortageId, ...body }) => ({ url: `/orders/${id}/shortages/${shortageId}`, method: 'PATCH', body })),
     removeShortage: orderAction(build, ({ id, shortageId }) => ({ url: `/orders/${id}/shortages/${shortageId}`, method: 'DELETE' })),
-    // a photo the customer sent, tied to the SHEIN link of the product it shows (link: null unties it)
-    linkRequestImage: orderAction(build, ({ id, imageRef, link }) => ({ url: `/orders/${id}/request-images/${imageRef}`, method: 'PATCH', body: { link } })),
 
     /** Many orders, one step → { moved, skipped: [{ id, code, status }] } */
     bulkUpdateStatus: build.mutation({
       query: (body) => ({ url: '/orders/bulk/status', method: 'POST', body }),
       invalidatesTags: ['Order', 'Summary', 'Stats', 'Customer', 'Activity', 'Batch'],
     }),
-
-    /** One photo of an order's products, uploaded the moment it is picked (saving the products names it). */
-    uploadStaffFile: build.mutation({
-      query: ({ formData, uploadId }) => ({ url: '/uploads', method: 'POST', body: formData, uploadId }),
-      transformResponse: (response) => response.upload,
-    }),
-    discardStaffFile: build.mutation({ query: (id) => ({ url: `/uploads/${id}`, method: 'DELETE' }) }),
   }),
 });
 
@@ -92,7 +81,6 @@ export const {
   useUpdatePaymentMutation,
   useSetPricingMutation,
   useUpdateStatusMutation,
-  useUpdateProductsMutation,
   useSortOrderMutation,
   useSetWaybillMutation,
   useRemoveWaybillMutation,
@@ -100,8 +88,5 @@ export const {
   useAddShortageMutation,
   useUpdateShortageMutation,
   useRemoveShortageMutation,
-  useLinkRequestImageMutation,
   useBulkUpdateStatusMutation,
-  useUploadStaffFileMutation,
-  useDiscardStaffFileMutation,
 } = ordersApi;

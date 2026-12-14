@@ -8,7 +8,7 @@ import { assertTransition, transitionMany } from '../../orders/order.service.js'
 /**
  * GSH (shared batches.js): paid orders bought on SHEIN as one order (under one or several SHEIN numbers), then one bag
  * on its way here: its tracking number → Saudi Arabia → our warehouse, each step after the one before it.
- * Orders enter a GSH only from «تم التحقق من الدفع», split and priced by «مسؤول التقسيم» (shared isReadyToBuy), and
+ * Orders enter a GSH only from «تم التحقق من الدفع», priced by «مسؤول التسعير» (shared isReadyToBuy), and
  * move to «اتطلب من شين»; taking one out (or deleting the GSH)
  * before the bag arrives puts it back where it was. The bag arriving moves all of its orders to «وصل المخزن».
  */
@@ -33,14 +33,18 @@ export async function findBatch(id) {
 }
 
 /** isReadyToBuy (shared) as one query condition: the move itself never takes an order that lost it meanwhile. */
-const READY_TO_BUY = { 'products.0': { $exists: true }, 'payment.orderPriceSar': { $type: 'number' }, 'payment.sarRate': { $type: 'number' } };
+const READY_TO_BUY = {
+  'payment.orderPriceSar': { $type: 'number' },
+  'payment.sarRate': { $type: 'number' },
+  'payment.itemsCount': { $type: 'number' },
+};
 
 /**
- * Each order must still be «تم التحقق من الدفع», in no GSH, and split and priced — the others are named (the unsplit
- * ones apart: they wait for «مسؤول التقسيم», not for a refresh).
+ * Each order must still be «تم التحقق من الدفع», in no GSH, and priced — the others are named (the unpriced ones
+ * apart: they wait for «مسؤول التسعير», not for a refresh).
  */
 async function assertOrdersReady(orderIds) {
-  const orders = await Order.find({ _id: { $in: orderIds } }).select('code status batch products._id payment.orderPriceSar payment.sarRate').lean();
+  const orders = await Order.find({ _id: { $in: orderIds } }).select('code status batch payment.orderPriceSar payment.sarRate payment.itemsCount').lean();
   const found = new Map(orders.map((order) => [String(order._id), order]));
   const list = orderIds.map((id) => found.get(id) ?? null);
   if (list.some((order) => !order)) throw ApiError.conflict('في طلب مبقاش موجود — حدّث الصفحة وجرب تاني', undefined, 'ORDERS_NOT_READY');
@@ -53,12 +57,12 @@ async function assertOrdersReady(orderIds) {
       'ORDERS_NOT_READY',
     );
   }
-  const notSplit = list.filter((order) => !isReadyToBuy(order)).map((order) => order.code);
-  if (notSplit.length) {
+  const unpriced = list.filter((order) => !isReadyToBuy(order)).map((order) => order.code);
+  if (unpriced.length) {
     throw ApiError.conflict(
-      `الطلبات دي لسه مسؤول التقسيم مقسّمهاش ومسعّرهاش (المنتجات وسعر الأوردر بالريال وسعر الريال) — مينفعش تتطلب قبلها: ${notSplit.join('، ')}`,
+      `الطلبات دي لسه مسؤول التسعير مسعّرهاش (سعر الأوردر بالريال وسعر الريال وعدد المنتجات) — مينفعش تتطلب قبلها: ${unpriced.join('، ')}`,
       undefined,
-      'ORDERS_NOT_SPLIT',
+      'ORDERS_NOT_PRICED',
     );
   }
 }

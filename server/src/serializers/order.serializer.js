@@ -9,7 +9,6 @@ import {
   orderBalance,
 } from '@3allmoda/shared';
 import { audioUrl, imageUrl } from '../services/storage.js';
-import { imageRef } from '../services/requestImages.js';
 
 /**
  * Serializers decide exactly which fields leave the server (whitelist).
@@ -34,31 +33,14 @@ const toImage = (image) =>
  * What the customer asked for, as they wrote it: { text, images, voice } — null for orders sent before the free text
  * box (those have `links` + `note`). Seen by the customer and by every team member who can open the order.
  */
-const toRequest = (request, { products } = {}) => {
+const toRequest = (request) => {
   if (!request) return null;
   const attachments = request.attachments ?? [];
   const voice = attachments.find((item) => item.kind === 'audio');
   return {
     text: request.text ?? '',
-    images: attachments.filter((item) => item.kind === 'image').map((item) => (products ? toTeamPhoto(item, products) : toImage(item))),
+    images: attachments.filter((item) => item.kind === 'image').map(toImage),
     voice: voice ? { url: audioUrl(voice), duration: voice.duration ?? null, waveform: voice.waveform ?? [] } : null,
-  };
-};
-
-/**
- * A photo the customer sent, as the team sees it: `ref` (how the dashboard names it), and the product of the split
- * made from it — its number and SHEIN link (a photo tied the older way has its link only).
- */
-const toTeamPhoto = (item, products) => {
-  const ref = imageRef(item);
-  const index = products.findIndex((product) => product.photo === ref);
-  const product = index === -1 ? null : products[index];
-  return {
-    ...toImage(item),
-    ref,
-    product: product ? { id: idOf(product), number: index + 1 } : null,
-    link: (product ? product.link : item.link) ?? null,
-    linkedBy: (product ? product.by?.name : item.linkedBy?.name) ?? null,
   };
 };
 
@@ -161,12 +143,6 @@ const lastStep = (timeline = []) => {
 const staffSteps = (timeline = []) =>
   timeline.filter((entry) => entry.by).map((entry) => ({ status: entry.status, at: entry.at, by: { id: idOf(entry.by), name: entry.by.name ?? null } }));
 
-/** How many products the team prepared, and how many pieces in all (lists: only `products.qty` is loaded). */
-const productCounts = (order) => {
-  const products = order.products ?? [];
-  return { productsCount: products.length, pieces: products.reduce((sum, product) => sum + (product.qty ?? 1), 0) };
-};
-
 const toWaybill = (waybill) => (waybill?.publicId ? { ...toImage(waybill), uploadedBy: waybill.uploadedBy?.name ?? null } : null);
 
 export const toAdminOrderRow = (order, admin) => ({
@@ -178,12 +154,12 @@ export const toAdminOrderRow = (order, admin) => ({
   batch: batchRef(order.batch),
   linksCount: order.links?.length ?? 0,
   ...requestCounts(order),
-  ...productCounts(order),
+  itemsCount: order.payment?.itemsCount ?? null, // how many products (written with the price) — not money: everyone
   photosCount: order.photos?.length ?? 0,
   waybill: toWaybill(order.shipment?.waybill),
   shipment: toShipmentInfo(order.shipment),
   openShortages: order.openShortages ?? 0,
-  readyToBuy: isReadyToBuy(order), // split and priced: may it enter a GSH
+  readyToBuy: isReadyToBuy(order), // priced: may it enter a GSH
   receivedAmount: canSeeFinance(admin) ? (order.payment?.receivedAmount ?? null) : undefined,
   lastStep: lastStep(order.timeline),
   steps: staffSteps(order.timeline),
@@ -191,59 +167,10 @@ export const toAdminOrderRow = (order, admin) => ({
   updatedAt: order.updatedAt,
 });
 
-const toProduct = (product, photos) => ({
-  id: idOf(product),
-  link: product.link ?? '',
-  note: product.note ?? '',
-  qty: product.qty ?? 1,
-  images: (product.images ?? []).map((image) => ({ id: idOf(image), ...toImage(image) })),
-  /** The customer's photo it was made from (null: none, or the customer took it off their request). */
-  photo: product.photo && photos.has(product.photo) ? { ref: product.photo, ...toImage(photos.get(product.photo)) } : null,
-  by: product.by?.name ?? null,
-  at: product.at ?? null,
-});
-
-/**
- * Bag links split by the payment reviewer before the product list existed, shown as products (without an id: saving
- * the list for the first time makes them real products and drops the old splits).
- */
-const legacyProducts = (order) =>
-  (order.linkSplits ?? [])
-    .map((split) => ({ split, index: order.links.indexOf(split.source) }))
-    .filter(({ index }) => index !== -1)
-    .sort((a, b) => a.index - b.index)
-    .flatMap(({ split }) =>
-      (split.products ?? []).map((product) => ({
-        id: null,
-        link: product.link,
-        note: product.note ?? '',
-        qty: product.qty ?? 1,
-        images: [],
-        photo: null,
-        by: split.by?.name ?? null,
-        at: split.at ?? null,
-      })),
-    );
-
-/** What to buy, as the team prepared it — team only (customers keep seeing what they sent). */
-const toProducts = (order) => {
-  const saved = order.products ?? [];
-  const legacy = !saved.length && (order.linkSplits ?? []).length > 0;
-  const photos = new Map((order.request?.attachments ?? []).filter((item) => item.kind === 'image').map((item) => [imageRef(item), item]));
-  return {
-    products: legacy ? legacyProducts(order) : saved.map((product) => toProduct(product, photos)),
-    productsLegacy: legacy,
-    productsRev: order.productsRev ?? 0,
-    productsBy: order.productsBy?.name ?? null,
-    productsAt: order.productsAt ?? null,
-  };
-};
-
 /** «النواقص» (team only): open ones first is the page's choice — here, in the order they were written. */
 const toShortage = (shortage) => ({
   id: idOf(shortage),
-  product: shortage.product ? idOf(shortage.product) : null,
-  productLink: shortage.productLink ?? null,
+  productLink: shortage.productLink ?? null, // older shortages, tied to a product of the removed split list
   what: shortage.what,
   qty: shortage.qty ?? 1,
   by: shortage.by?.name ?? null,
@@ -256,7 +183,7 @@ const toShortage = (shortage) => ({
 
 /**
  * Who did the order's two steps before it is bought, and when (names only — no amounts): the money arrived (the
- * payment reviewer) and the order priced (whoever splits). `readyToBuy`: split and priced, it may enter a GSH.
+ * payment reviewer) and the order priced («مسؤول التسعير»). `readyToBuy`: priced, it may enter a GSH.
  */
 const toConfirmations = (order) => ({
   paymentCheck: order.payment?.verifiedAt ? { at: order.payment.verifiedAt, by: order.payment.verifiedBy?.name ?? null } : null,
@@ -280,8 +207,8 @@ export const toAdminOrder = (order, admin) => {
         }
       : null,
     links: [...order.links],
-    ...toProducts(order),
-    request: toRequest(order.request, { products: order.products ?? [] }),
+    itemsCount: order.payment?.itemsCount ?? null,
+    request: toRequest(order.request),
     note: order.note ?? '',
     shortages: (order.shortages ?? []).map(toShortage),
     openShortages: order.openShortages ?? 0,

@@ -61,7 +61,8 @@ export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], ca
   const editing = Boolean(batch);
   const [createBatch] = useCreateBatchMutation();
   const [updateBatch] = useUpdateBatchMutation();
-  const suggestedPieces = orders.reduce((sum, order) => sum + (order.pieces ?? 0), 0);
+  // the products of the orders picked (each order's count, written when it was priced)
+  const suggestedPieces = orders.reduce((sum, order) => sum + (order.itemsCount ?? 0), 0);
 
   const {
     register,
@@ -138,7 +139,7 @@ export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], ca
           htmlFor="gshPieces"
           optional
           error={errors.pieces?.message}
-          hint={suggestedPieces > 0 ? `مجموع قطع الطلبات اللي اخترتها: ${formatCount(suggestedPieces, PIECES)}` : undefined}
+          hint={suggestedPieces > 0 ? `مجموع منتجات الطلبات اللي اخترتها: ${formatCount(suggestedPieces, PIECES)}` : undefined}
           action={
             suggestedPieces > 0 ? (
               <button type="button" className="text-xs font-bold text-blush-700 hover:underline" onClick={() => setValue('pieces', String(suggestedPieces), { shouldDirty: true })}>

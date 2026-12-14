@@ -1,61 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { CheckSquare, ExternalLink, Eye, MapPin, MessageSquareText, PackageOpen, Square } from 'lucide-react';
-import { addressPlace, describeSheinLink, formatPhone } from '@3allmoda/shared';
-import { Button, ErrorAlert, ImageViewer, Ltr, Modal, OrderRequestView, RemoteImage, Skeleton, StatusBadge } from '@3allmoda/ui';
+import { PRODUCTS, addressPlace, formatCount, formatPhone } from '@3allmoda/shared';
+import { Button, ErrorAlert, ImageViewer, Ltr, Modal, OrderRequestView, Skeleton, StatusBadge } from '@3allmoda/ui';
 import { useGetOrderQuery } from '../ordersApi';
 
-/** The order's products in a few lines: number, what it is, how many, the note, the photos. */
-function ProductsSummary({ products, onViewImages }) {
-  return (
-    <ol className="space-y-2">
-      {products.map((product, index) => {
-        const info = product.link ? describeSheinLink(product.link) : null;
-        return (
-          <li key={product.id ?? index} className="flex gap-2.5 rounded-2xl bg-cream-50 p-2 ring-1 ring-line">
-            <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md bg-violet-50 text-[11px] font-bold text-violet-700 tabular-nums">{index + 1}</span>
-            <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-2 text-sm font-semibold">
-                {info ? (
-                  <a href={product.link} target="_blank" rel="noopener noreferrer nofollow" dir="ltr" className="min-w-0 truncate text-start text-ink hover:text-blush-700">
-                    {info.title ?? info.host}
-                  </a>
-                ) : (
-                  <span className="text-ink-soft">{product.images.length ? 'منتج بالصورة' : 'منتج بالوصف'}</span>
-                )}
-                {product.qty > 1 && (
-                  <span dir="ltr" className="shrink-0 rounded-full bg-gold-50 px-1.5 text-xs font-extrabold text-gold-800 ring-1 ring-gold-200">
-                    ×{product.qty}
-                  </span>
-                )}
-              </p>
-              {product.note && <p className="text-[13px] font-semibold whitespace-pre-line text-ink wrap-anywhere">{product.note}</p>}
-              {product.images.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {product.images.map((image, i) => (
-                    <button
-                      key={image.id ?? i}
-                      type="button"
-                      onClick={() => onViewImages(product.images, i)}
-                      className="size-12 overflow-hidden rounded-lg bg-cream-200 ring-1 ring-line"
-                      aria-label={`صورة ${i + 1} للمنتج ${index + 1}`}
-                    >
-                      <RemoteImage src={image.thumbUrl} className="size-full" />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
 /**
- * A look inside an order without leaving the list (picking orders for a GSH): who, where, the products the team split
- * and what the customer asked for — then pick it (or not) from here.
+ * A look inside an order without leaving the list (picking orders for a GSH): who, where, how many products and what
+ * the customer asked for — then pick it (or not) from here.
  *   picked / onTogglePick — its box in the list (null onTogglePick: it can't be picked)
  */
 export function OrderPreviewDialog({ orderId, picked, onTogglePick, onClose }) {
@@ -117,17 +69,10 @@ export function OrderPreviewDialog({ orderId, picked, onTogglePick, onClose }) {
         </div>
       ) : (
         <div className="space-y-5">
-          <section>
-            <h3 className="mb-2 flex items-center gap-2 text-sm font-bold">
-              <PackageOpen className="size-4 text-blush-600" aria-hidden /> منتجات الطلب
-              {order.products.length > 0 && <span className="font-normal text-ink-muted">({order.products.length})</span>}
-            </h3>
-            {order.products.length ? (
-              <ProductsSummary products={order.products} onViewImages={viewImages} />
-            ) : (
-              <p className="rounded-2xl bg-cream-100 px-3 py-2.5 text-sm text-ink-muted">لسه الطلب متقسمش لمنتجات — طلب العميل تحت.</p>
-            )}
-          </section>
+          <p className="flex items-center gap-2 rounded-2xl bg-cream-100 px-3 py-2.5 text-sm font-semibold text-ink-soft">
+            <PackageOpen className="size-4 shrink-0 text-blush-600" aria-hidden />
+            {order.itemsCount ? `${formatCount(order.itemsCount, PRODUCTS)} — من التسعير` : 'لسه متسعّرش — عدد المنتجات بيتكتب مع السعر'}
+          </p>
           <section>
             <h3 className="mb-2 flex items-center gap-2 text-sm font-bold">
               <MessageSquareText className="size-4 text-blush-600" aria-hidden /> طلب العميل

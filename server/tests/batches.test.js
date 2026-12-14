@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Order } from '../src/models/Order.js';
-import { adminClient, client, createOrder, newGshNumber, orderInGsh, registerCustomer, splitOrders } from './helpers.js';
+import { adminClient, client, createOrder, newGshNumber, orderInGsh, priceOrders, registerCustomer } from './helpers.js';
 
 /** `count` orders of one customer; the first `paid` of them with their payment confirmed. */
 async function paidOrders(count, paid = count, phone = '01012345678') {
@@ -28,12 +28,12 @@ describe('GSH — paid orders bought on SHEIN together, then one bag', () => {
     expect(notReady.body.message).toContain(orders[2].code);
     expect(await Order.countDocuments({ status: 'ordered' })).toBe(0);
 
-    // paid but not split and priced yet: no GSH before «مسؤول التقسيم» readies it
+    // paid but not priced yet: no GSH before «مسؤول التسعير» prices it
     const notSplit = await buyer.post('/api/admin/batches').send({ numbers: ['GSH5Y8K20000ABC'], orderIds: ids.slice(0, 2) });
     expect(notSplit.status).toBe(409);
-    expect(notSplit.body.code).toBe('ORDERS_NOT_SPLIT');
+    expect(notSplit.body.code).toBe('ORDERS_NOT_PRICED');
     expect(notSplit.body.message).toContain(orders[0].code);
-    await splitOrders(ids.slice(0, 2));
+    await priceOrders(ids.slice(0, 2));
 
     const made = await buyer.post('/api/admin/batches').send({
       numbers: [' gsh5y8k20000abc ', '', 'gsh7777777 gsh5y8k20000abc'], // SHEIN split the purchase: two numbers (each once)
@@ -72,7 +72,7 @@ describe('GSH — paid orders bought on SHEIN together, then one bag', () => {
     // a SHEIN number belongs to one GSH; an order is in one GSH only
     const owner = await adminClient(['owner'], 'yasmine');
     await owner.post(`/api/admin/orders/${ids[2]}/verify-payment`).send({ receivedAmount: 1000 });
-    await splitOrders([ids[2]]);
+    await priceOrders([ids[2]]);
     const again = await buyer.post('/api/admin/batches').send({ numbers: ['GSH1111111', 'GSH7777777'], orderIds: [ids[2]] });
     expect(again.status).toBe(409);
     expect(again.body.code).toBe('DUPLICATE');
@@ -172,29 +172,25 @@ describe('GSH — paid orders bought on SHEIN together, then one bag', () => {
     expect(log[0]).toEqual(['batch.arrived', 'Omar Sorter']);
   });
 
-  it('ready once split and priced — no other confirmation; an emptied list closes it again', async () => {
+  it('ready once priced (price in riyals, its rate, how many products) — no other step', async () => {
     const { orders, ids } = await paidOrders(1);
     const buyer = await adminClient(['purchasing'], 'abdelrahman');
-    const splitter = await adminClient(['splitter'], 'salma');
-    const notReady = (body) => expect(body).toMatchObject({ code: 'ORDERS_NOT_SPLIT', message: expect.stringContaining(orders[0].code) });
+    const pricer = await adminClient(['splitter'], 'salma', 'Salma Pricing');
+    const url = `/api/admin/orders/${ids[0]}/pricing`;
 
-    // split, not priced: still closed
-    const split = await splitter.put(`/api/admin/orders/${ids[0]}/products`).send({ rev: 0, products: [{ link: 'https://ar.shein.com/B-p-33334444.html' }] });
-    expect(split.body.order.readyToBuy).toBe(false);
-    notReady((await orderInGsh(buyer, ids, { split: false })).body);
+    const refused = await orderInGsh(buyer, ids, { priced: false });
+    expect(refused.body).toMatchObject({ code: 'ORDERS_NOT_PRICED', message: expect.stringContaining(orders[0].code) });
+    expect((await buyer.get('/api/admin/orders?status=payment_verified')).body.items[0]).toMatchObject({ readyToBuy: false, itemsCount: null });
 
-    // priced: ready, with who did it
-    const priced = await splitter.put(`/api/admin/orders/${ids[0]}/pricing`).send({ orderPriceSar: 250, sarRate: 13.5 });
-    expect(priced.body.order).toMatchObject({ readyToBuy: true, pricing: { by: 'Admin User', at: expect.any(String) } });
-    expect((await buyer.get('/api/admin/orders?status=payment_verified')).body.items[0].readyToBuy).toBe(true);
+    // all three are needed
+    expect((await pricer.put(url).send({ orderPriceSar: 250, sarRate: 13.5 })).status).toBe(422);
+    const priced = await pricer.put(url).send({ orderPriceSar: 250, sarRate: 13.5, itemsCount: '٤' });
+    expect(priced.body.order).toMatchObject({ readyToBuy: true, itemsCount: 4, pricing: { by: 'Salma Pricing', at: expect.any(String) } });
+    // the GSH buyer sees the count, not the money
+    expect((await buyer.get('/api/admin/orders?status=payment_verified')).body.items[0]).toMatchObject({ readyToBuy: true, itemsCount: 4 });
+    expect((await buyer.get(`/api/admin/orders/${ids[0]}`)).body.order).toMatchObject({ itemsCount: 4, payment: null });
 
-    // the list emptied: closed again
-    await splitter.put(`/api/admin/orders/${ids[0]}/products`).send({ rev: split.body.order.productsRev, products: [] });
-    notReady((await orderInGsh(buyer, ids, { split: false })).body);
-    expect((await buyer.get('/api/admin/orders?status=payment_verified')).body.items[0].readyToBuy).toBe(false);
-
-    await splitOrders(ids);
-    expect((await orderInGsh(buyer, ids, { split: false })).status).toBe(201);
+    expect((await orderInGsh(buyer, ids, { priced: false })).status).toBe(201);
   });
 
   it('a GSH made by mistake is deleted, and its orders go back to wait for one', async () => {

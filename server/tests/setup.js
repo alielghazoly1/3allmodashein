@@ -11,7 +11,6 @@ import '../src/models/Session.js';
 import '../src/models/Visit.js';
 import '../src/models/RateLimitCounter.js';
 import '../src/models/Batch.js';
-import '../src/models/StaffUpload.js';
 import '../src/models/SheinCache.js';
 import { clearSettingsCache } from '../src/services/settings.js';
 

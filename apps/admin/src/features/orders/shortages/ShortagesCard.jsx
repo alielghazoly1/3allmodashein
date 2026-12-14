@@ -7,33 +7,14 @@ import { usePermissions } from '../../auth/useAuth';
 import { useRemoveShortageMutation, useUpdateShortageMutation } from '../ordersApi';
 import { AddShortageDialog } from './AddShortageDialog';
 import { ResolveShortageDialog } from './ResolveShortageDialog';
-import { productLabel } from './productLabel';
 
-/** The product a shortage is about: its number in «منتجات الطلب» and name — or the link kept if it left the list. */
-function ShortageProduct({ order, shortage }) {
-  if (!shortage.product) return <span className="text-ink-muted">حاجة مش في القايمة</span>;
-  const index = order.products.findIndex((item) => item.id === shortage.product);
-  if (index === -1) {
-    return shortage.productLink ? (
-      <a href={shortage.productLink} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 hover:text-blush-700">
-        منتج اتشال من القايمة <ExternalLink className="size-3" aria-hidden />
-      </a>
-    ) : (
-      <span className="text-ink-muted">منتج اتشال من القايمة</span>
-    );
-  }
-  const product = order.products[index];
+/** An older shortage was tied to a product of the team's split list (removed): its link, if it had one. */
+function ShortageProduct({ shortage }) {
+  if (!shortage.productLink) return null;
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-md bg-violet-50 px-1 text-[11px] font-bold text-violet-700 tabular-nums">{index + 1}</span>
-      {product.link ? (
-        <a href={product.link} target="_blank" rel="noopener noreferrer nofollow" className="min-w-0 truncate hover:text-blush-700" title={product.link}>
-          {productLabel(product)}
-        </a>
-      ) : (
-        <span className="min-w-0 truncate">{productLabel(product)}</span>
-      )}
-    </span>
+    <a href={shortage.productLink} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-xs font-semibold text-ink-soft hover:text-blush-700">
+      لينك المنتج <ExternalLink className="size-3" aria-hidden />
+    </a>
   );
 }
 
@@ -67,9 +48,7 @@ function ShortageItem({ order, shortage, canResolve, canDelete, onResolve }) {
     <li className={cn('rounded-2xl border p-3', shortage.resolved ? 'border-line bg-cream-50/60' : 'border-rose-200 bg-rose-50/50')}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-ink-soft">
-            <ShortageProduct order={order} shortage={shortage} />
-          </div>
+          <ShortageProduct shortage={shortage} />
           <p className={cn('text-sm leading-relaxed font-bold whitespace-pre-line wrap-anywhere', shortage.resolved ? 'text-ink-soft line-through decoration-ink-muted/40' : 'text-ink')}>
             {shortage.what}
           </p>

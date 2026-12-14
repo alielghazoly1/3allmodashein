@@ -13,6 +13,7 @@ const AMOUNT_LABELS = {
   receivedAmount: ['المبلغ الواصل', formatMoney],
   orderPriceSar: ['سعر الأوردر', formatSar],
   sarRate: ['سعر الريال', formatRate],
+  itemsCount: ['عدد المنتجات', (count) => (count == null ? '—' : formatCount(count, PRODUCTS))],
   orderCost: ['تكلفة الطلب', formatMoney],
 };
 const MEMBER_FIELDS = { name: 'الاسم', roles: 'الصلاحيات', password: 'كلمة المرور' };

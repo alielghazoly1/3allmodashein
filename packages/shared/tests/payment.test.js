@@ -29,11 +29,17 @@ describe('the order balance', () => {
     expect(verifyPaymentSchema.safeParse({ receivedAmount: '1500', orderPriceSar: '250' }).success).toBe(false);
     expect(updatePaymentSchema.parse({ receivedAmount: '1600' })).toEqual({ receivedAmount: 1600 });
     expect(updatePaymentSchema.safeParse({ sarRate: '14' }).success).toBe(false);
-    expect(orderPricingSchema.parse({ orderPriceSar: '٢٥٠', sarRate: '١٣٫٥' })).toEqual({ orderPriceSar: 250, sarRate: 13.5 });
-    const noRate = orderPricingSchema.safeParse({ orderPriceSar: '250', sarRate: '' });
+    expect(orderPricingSchema.parse({ orderPriceSar: '٢٥٠', sarRate: '١٣٫٥', itemsCount: '١٢' })).toEqual({ orderPriceSar: 250, sarRate: 13.5, itemsCount: 12 });
+    const noRate = orderPricingSchema.safeParse({ orderPriceSar: '250', sarRate: '', itemsCount: 3 });
     expect(noRate.error.issues[0].path).toEqual(['sarRate']);
-    expect(orderPricingSchema.safeParse({ orderPriceSar: '0', sarRate: '13' }).success).toBe(false);
-    expect(orderPricingSchema.safeParse({ orderPriceSar: '250', sarRate: '0.5' }).success).toBe(false);
+    expect(orderPricingSchema.safeParse({ orderPriceSar: '0', sarRate: '13', itemsCount: 3 }).success).toBe(false);
+    expect(orderPricingSchema.safeParse({ orderPriceSar: '250', sarRate: '0.5', itemsCount: 3 }).success).toBe(false);
+    // how many products: required, a whole number, at least one
+    const count = (itemsCount) => orderPricingSchema.safeParse({ orderPriceSar: 250, sarRate: 13, itemsCount }).error?.issues[0].path;
+    expect(count(undefined)).toEqual(['itemsCount']);
+    expect(count('0')).toEqual(['itemsCount']);
+    expect(count('2.5')).toEqual(['itemsCount']);
+    expect(count('1000')).toEqual(['itemsCount']);
   });
 
   it('formats a rate', () => {

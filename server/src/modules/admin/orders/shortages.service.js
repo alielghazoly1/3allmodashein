@@ -17,19 +17,14 @@ async function orderFor(id, select) {
 
 const shortageGone = () => ApiError.notFound('النقص ده مبقاش موجود — حدّث الصفحة', undefined, 'SHORTAGE_GONE');
 
-/** A new shortage: `product` must be one of the order's products (none: something not in the list). */
-export async function addShortage({ orderId, admin, product, what, qty }) {
-  const order = await orderFor(orderId, 'products._id products.link shortages._id');
+/** A new shortage: what is missing, how many pieces. */
+export async function addShortage({ orderId, admin, what, qty }) {
+  const order = await orderFor(orderId, 'shortages._id');
   if (!canReportShortage(order.status)) {
     throw ApiError.conflict('النواقص بتتسجل من أول ما الطلب يوصل المخزن', undefined, 'SHORTAGE_TOO_EARLY');
   }
-  const item = product ? (order.products ?? []).find((entry) => String(entry._id) === product) : null;
-  if (product && !item) {
-    const message = 'المنتج ده مبقاش في منتجات الطلب — حدّث الصفحة واختار تاني';
-    throw new ApiError(422, message, [{ field: 'product', message }], 'VALIDATION_ERROR');
-  }
 
-  const entry = { _id: new mongoose.Types.ObjectId(), what, qty, by: admin._id, at: new Date(), ...(item && { product: item._id, ...(item.link && { productLink: item.link }) }) };
+  const entry = { _id: new mongoose.Types.ObjectId(), what, qty, by: admin._id, at: new Date() };
   const updated = await Order.updateOne(
     { _id: order._id, status: { $in: SHORTAGE_STATUSES }, [`shortages.${SHORTAGE_LIMITS.maxPerOrder - 1}`]: { $exists: false } },
     { $push: { shortages: entry }, $inc: { openShortages: 1 } },

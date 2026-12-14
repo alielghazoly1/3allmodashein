@@ -7,8 +7,6 @@ import {
   activitiesOfGroup,
   describeSheinLink,
   settingsSchema,
-  orderProductsSchema,
-  PRODUCT_EMPTY,
   addressSchema,
   ADDRESS_MISSING,
   EG_GOVERNORATES,
@@ -20,7 +18,7 @@ import {
   normalizeGshNumber,
   previousStatus,
   trackingDue,
-  canEditProducts,
+  canPriceOrders,
   CUSTOMER_FLOW,
   customerStatus,
   canCustomerEditRequest,
@@ -304,40 +302,13 @@ describe('splitting a bag link into products', () => {
     expect(describeSheinLink('not a url')).toMatchObject({ kind: 'link', goodsId: null });
   });
 
-  it("validates the team's products: a SHEIN link, photos and/or a note each — never an empty one", () => {
-    const photo = 'b'.repeat(24);
-    const ok = orderProductsSchema.parse({
-      rev: 3,
-      products: [
-        { link: 'ar.shein.com/Dress-p-11111111.html', qty: '٢', note: '  مقاس M — أسود  ' },
-        { link: '', images: [photo, photo] }, // only a photo (the same photo once)
-        { note: 'الشنطة اللي في الفويس' },
-        { link: 'https://ar.shein.com/Dress-p-11111111.html', note: 'نفس الفستان مقاس L' }, // one dress, two sizes
-      ],
-    });
-    expect(ok.products).toEqual([
-      { link: 'https://ar.shein.com/Dress-p-11111111.html', qty: 2, note: 'مقاس M — أسود', images: [] },
-      { link: undefined, qty: 1, note: undefined, images: [photo] },
-      { link: undefined, qty: 1, note: 'الشنطة اللي في الفويس', images: [] },
-      { link: 'https://ar.shein.com/Dress-p-11111111.html', qty: 1, note: 'نفس الفستان مقاس L', images: [] },
-    ]);
-
-    const issues = (products) => orderProductsSchema.safeParse({ rev: 0, products }).error?.issues.map((issue) => [issue.path.join('.'), issue.message]);
-    expect(issues([{ link: ' ', note: '' }])).toEqual([['products.0.link', PRODUCT_EMPTY]]);
-    expect(issues([{ link: 'https://evil.com/p-1.html' }])[0][0]).toBe('products.0.link');
-    expect(issues([{ note: 'x', qty: 0 }])[0][0]).toBe('products.0.qty');
-    expect(issues([{ images: Array.from({ length: ORDER_LIMITS.maxProductImages + 1 }, (_, i) => String(i).padStart(24, 'c')) }])[0][0]).toBe('products.0.images');
-    expect(issues([{ images: [photo] }, { images: [photo] }])).toEqual([['products.1.images.0', 'الصورة دي موجودة في منتج تاني']]);
-    expect(issues([{ note: 'x', price: 5 }])).toBeTruthy(); // unknown field
-    expect(orderProductsSchema.safeParse({ products: [] }).success).toBe(false); // the version is required
-    expect(orderProductsSchema.parse({ rev: 0, products: [] }).products).toEqual([]); // a list can be emptied
-
-    // one person's job: «مسؤول التقسيم» (and the owner) — the payment reviewer and the GSH buyer no longer split
-    expect(canEditProducts(permissionsForRoles(['splitter']))).toBe(true);
-    expect(canEditProducts(permissionsForRoles(['owner']))).toBe(true);
-    expect(canEditProducts(permissionsForRoles(['accountant']))).toBe(false);
-    expect(canEditProducts(permissionsForRoles(['purchasing']))).toBe(false);
-    expect(canEditProducts(permissionsForRoles(['warehouse']))).toBe(false);
+  it('pricing is one person\'s job: «مسؤول التسعير» (and the owner)', () => {
+    // the payment reviewer writes the amount only; the GSH buyer buys
+    expect(canPriceOrders(permissionsForRoles(['splitter']))).toBe(true);
+    expect(canPriceOrders(permissionsForRoles(['owner']))).toBe(true);
+    expect(canPriceOrders(permissionsForRoles(['accountant']))).toBe(false);
+    expect(canPriceOrders(permissionsForRoles(['purchasing']))).toBe(false);
+    expect(canPriceOrders(permissionsForRoles(['warehouse']))).toBe(false);
   });
 });
 
@@ -686,12 +657,11 @@ describe('late orders and conversations', () => {
 });
 
 describe('isReadyToBuy — may the order enter a GSH', () => {
-  it('once split into products and priced (in riyals, with its rate) — no other confirmation', () => {
-    const products = [{ link: 'x' }];
+  it('once priced: the price in riyals, its rate and how many products — no other step', () => {
     expect(isReadyToBuy({})).toBe(false);
-    expect(isReadyToBuy({ products, payment: { orderPriceSar: 250, sarRate: 13.5 } })).toBe(true);
-    expect(isReadyToBuy({ products: [], payment: { orderPriceSar: 250, sarRate: 13.5 } })).toBe(false); // priced, not split
-    expect(isReadyToBuy({ products, payment: { orderPriceSar: 250 } })).toBe(false); // no rate
-    expect(isReadyToBuy({ products, payment: { receivedAmount: 1500 } })).toBe(false); // only the money confirmed
+    expect(isReadyToBuy({ payment: { orderPriceSar: 250, sarRate: 13.5, itemsCount: 4 } })).toBe(true);
+    expect(isReadyToBuy({ payment: { orderPriceSar: 250, sarRate: 13.5 } })).toBe(false); // no count
+    expect(isReadyToBuy({ payment: { orderPriceSar: 250, itemsCount: 4 } })).toBe(false); // no rate
+    expect(isReadyToBuy({ payment: { receivedAmount: 1500 } })).toBe(false); // only the money confirmed
   });
 });

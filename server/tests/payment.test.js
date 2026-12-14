@@ -1,24 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { adminClient, client, createOrder, registerCustomer } from './helpers.js';
 
-const LINK = 'https://ar.shein.com/A-p-11112222.html';
-
-/** An order, and the people around it: the payment reviewer, «مسؤول التقسيم», the GSH buyer, the sorting team. */
+/** An order, and the people around it: the payment reviewer, «مسؤول التسعير», the GSH buyer, the sorting team. */
 async function team() {
   const customer = client();
   await registerCustomer(customer);
   const { order } = (await createOrder(customer)).body;
   const accountant = await adminClient(['accountant'], 'mariam', 'Mariam');
-  const splitter = await adminClient(['splitter'], 'salma', 'Salma Splitter');
+  const pricer = await adminClient(['splitter'], 'salma', 'Salma Pricing');
   const buyer = await adminClient(['purchasing'], 'ahmed', 'Ahmed Buyer');
   const sorter = await adminClient(['warehouse'], 'omar');
   const owner = await adminClient(['owner'], 'boss');
-  return { customer, order, accountant, splitter, buyer, sorter, owner };
+  return { customer, order, accountant, pricer, buyer, sorter, owner };
 }
 
 describe('the money of an order — two people, two steps', () => {
-  it('the payment reviewer writes the amount; «مسؤول التقسيم» the price and its rate; the balance follows', async () => {
-    const { customer, order, accountant, splitter, buyer, sorter, owner } = await team();
+  it('the payment reviewer writes the amount; «مسؤول التسعير» the price and its rate; the balance follows', async () => {
+    const { customer, order, accountant, pricer, buyer, sorter, owner } = await team();
     await owner.patch('/api/admin/shein/rate').send({ sarRate: 13 });
     const pricing = `/api/admin/orders/${order.id}/pricing`;
 
@@ -26,19 +24,19 @@ describe('the money of an order — two people, two steps', () => {
     expect((await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1500, orderPriceSar: 250 })).status).toBe(422);
     const verified = await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: '١٥٠٠' });
     expect(verified.body.order.payment).toMatchObject({ receivedAmount: 1500, orderPriceSar: null, sarRate: null, balance: null });
-    expect((await accountant.put(pricing).send({ orderPriceSar: 250, sarRate: 13.5 })).status).toBe(403);
+    expect((await accountant.put(pricing).send({ orderPriceSar: 250, sarRate: 13.5, itemsCount: 3 })).status).toBe(403);
     expect((await accountant.patch(`/api/admin/orders/${order.id}/payment`).send({ sarRate: 14 })).status).toBe(422);
 
     // the rates to offer: for whoever prices — the owner's, nothing used yet
-    expect((await splitter.get('/api/admin/orders/sar-rates')).body).toEqual({ current: 13, recent: [] });
+    expect((await pricer.get('/api/admin/orders/sar-rates')).body).toEqual({ current: 13, recent: [] });
     expect((await accountant.get('/api/admin/orders/sar-rates')).status).toBe(403);
 
-    // «مسؤول التقسيم» sees the payment (photo, amount) to price the order — and prices it
-    const seen = (await splitter.get(`/api/admin/orders/${order.id}`)).body.order;
+    // «مسؤول التسعير» sees the payment (photo, amount) to price the order — and prices it
+    const seen = (await pricer.get(`/api/admin/orders/${order.id}`)).body.order;
     expect(seen.receipt).toMatchObject({ thumbUrl: expect.any(String) });
     expect(seen.payment).toMatchObject({ receivedAmount: 1500 });
-    expect((await splitter.put(pricing).send({ orderPriceSar: '250' })).status).toBe(422);
-    const priced = await splitter.put(pricing).send({ orderPriceSar: '٢٥٠', sarRate: '١٣٫٥' });
+    expect((await pricer.put(pricing).send({ orderPriceSar: '250' })).status).toBe(422);
+    const priced = await pricer.put(pricing).send({ orderPriceSar: '٢٥٠', sarRate: '١٣٫٥', itemsCount: '٣' });
     expect(priced.status).toBe(200);
     expect(priced.body.order.payment).toMatchObject({
       orderPriceSar: 250,
@@ -47,15 +45,15 @@ describe('the money of an order — two people, two steps', () => {
     });
     expect(priced.body.activity[0]).toMatchObject({
       action: 'order.priced',
-      actor: { name: 'Salma Splitter' },
-      details: { orderPriceSar: { from: null, to: 250 }, sarRate: { from: null, to: 13.5 } },
+      actor: { name: 'Salma Pricing' },
+      details: { orderPriceSar: { from: null, to: 250 }, sarRate: { from: null, to: 13.5 }, itemsCount: { from: null, to: 3 } },
     });
 
     // a new rate corrects every figure; only what changed is logged
-    const corrected = await splitter.put(pricing).send({ orderPriceSar: '250', sarRate: '14' });
+    const corrected = await pricer.put(pricing).send({ orderPriceSar: '250', sarRate: '14', itemsCount: 3 });
     expect(corrected.body.order.payment.balance).toMatchObject({ total: 3500, remaining: 2000 });
     expect(corrected.body.activity[0].details).toEqual({ sarRate: { from: 13.5, to: 14 } });
-    expect((await splitter.get('/api/admin/orders/sar-rates')).body).toEqual({ current: 13, recent: [14] });
+    expect((await pricer.get('/api/admin/orders/sar-rates')).body).toEqual({ current: 13, recent: [14] });
 
     // the customer: what they paid, the total and what is left on delivery — never the riyal price nor the rate
     const mine = (await customer.get(`/api/orders/${order.id}`)).body.order;
@@ -72,26 +70,28 @@ describe('the money of an order — two people, two steps', () => {
   });
 });
 
-describe('who did what before the order is bought — no separate split confirmation', () => {
-  it('the money by the payment reviewer, the split and the price by «مسؤول التقسيم» — their names on the order', async () => {
-    const { order, accountant, splitter, buyer, sorter } = await team();
+describe('who did what before the order is bought — the money, then the pricing', () => {
+  it('the payment reviewer confirms the money, «مسؤول التسعير» prices it — their names on the order, no split', async () => {
+    const { order, accountant, pricer, buyer, sorter } = await team();
 
-    await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1500 });
-    const split = await splitter.put(`/api/admin/orders/${order.id}/products`).send({ rev: 0, products: [{ link: LINK, qty: 2 }] });
-    expect(split.body.order).toMatchObject({ paymentCheck: { by: 'Mariam' }, pricing: null, readyToBuy: false });
+    const verified = await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1500 });
+    expect(verified.body.order).toMatchObject({ paymentCheck: { by: 'Mariam' }, pricing: null, readyToBuy: false, itemsCount: null });
+    expect(verified.body.order.products).toBeUndefined();
 
     // the GSH buyer and the payment reviewer don't price
     for (const other of [buyer, accountant]) {
-      expect((await other.put(`/api/admin/orders/${order.id}/pricing`).send({ orderPriceSar: 250, sarRate: 13.5 })).status).toBe(403);
+      expect((await other.put(`/api/admin/orders/${order.id}/pricing`).send({ orderPriceSar: 250, sarRate: 13.5, itemsCount: 3 })).status).toBe(403);
     }
-    const priced = await splitter.put(`/api/admin/orders/${order.id}/pricing`).send({ orderPriceSar: 250, sarRate: 13.5 });
-    expect(priced.body.order).toMatchObject({ pricing: { by: 'Salma Splitter' }, readyToBuy: true });
+    const priced = await pricer.put(`/api/admin/orders/${order.id}/pricing`).send({ orderPriceSar: 250, sarRate: 13.5, itemsCount: 3 });
+    expect(priced.body.order).toMatchObject({ pricing: { by: 'Salma Pricing' }, readyToBuy: true, itemsCount: 3 });
 
-    // the old confirmation route is gone
-    expect((await splitter.post(`/api/admin/orders/${order.id}/split/confirm`).send({ rev: 1 })).status).toBe(404);
+    // the product split is gone, its routes too
+    expect((await pricer.put(`/api/admin/orders/${order.id}/products`).send({ rev: 0, products: [] })).status).toBe(404);
+    expect((await pricer.post(`/api/admin/orders/${order.id}/split/confirm`).send({ rev: 1 })).status).toBe(404);
+    expect((await pricer.post('/api/admin/uploads').send({ purpose: 'product' })).status).toBe(404);
 
-    // the whole team sees who did each step — never the amounts
+    // the whole team sees who did each step and how many products — never the amounts
     const seen = (await sorter.get(`/api/admin/orders/${order.id}`)).body.order;
-    expect(seen).toMatchObject({ paymentCheck: { by: 'Mariam' }, pricing: { by: 'Salma Splitter' }, readyToBuy: true, payment: null });
+    expect(seen).toMatchObject({ paymentCheck: { by: 'Mariam' }, pricing: { by: 'Salma Pricing' }, readyToBuy: true, itemsCount: 3, payment: null });
   });
 });

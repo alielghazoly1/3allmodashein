@@ -7,8 +7,7 @@ import { toLatinDigits } from './phone.js';
  * «النواقص» — something missing from an order, found by the sorting team (مسؤول الفرز) when the bag is opened, or
  * later (even once delivered: the customer says a piece is missing). Team only: the customer never sees it.
  *
- * Each shortage is one line: the product it is about (one of the order's products, or none — "something not in the
- * list"), what is missing, how many pieces. It stays open until someone writes how it was settled (refunded, sent
+ * Each shortage is one line: what is missing and how many pieces. It stays open until someone writes how it was settled (refunded, sent
  * later…); a mistake can be reopened or deleted. Every change is in the activity log with who did it.
  */
 
@@ -38,11 +37,8 @@ const qty = z.preprocess(
   z.number({ error: 'العدد لازم يكون رقم' }).int('العدد لازم يكون رقم صحيح').min(1, 'أقل عدد 1').max(SHORTAGE_LIMITS.maxQty, `أقصى عدد ${SHORTAGE_LIMITS.maxQty}`),
 );
 
-const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'معرّف غير صالح');
-
-/** POST /admin/orders/:id/shortages — `product`: one of the order's products (none: something not in the list). */
+/** POST /admin/orders/:id/shortages — what is missing, and how many pieces. */
 export const shortageSchema = z.strictObject({
-  product: z.preprocess((value) => (value === '' ? null : value), objectId.nullable().optional()),
   what: text(SHORTAGE_LIMITS.maxWhatLength, 'اكتب إيه اللي ناقص', `الوصف أقصى حد ${SHORTAGE_LIMITS.maxWhatLength} حرف`),
   qty,
 });

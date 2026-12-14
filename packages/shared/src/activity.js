@@ -9,6 +9,7 @@ export const ACTIVITY = Object.freeze({
   PAYMENT_REJECTED: 'order.payment_rejected',
   PAYMENT_UPDATED: 'order.payment_updated',
   ORDER_PRICED: 'order.priced',
+  // the product split was removed (pricing and a count instead): its actions are kept to read older log entries
   LINK_SPLIT: 'order.link_split',
   LINK_UNSPLIT: 'order.link_unsplit',
   PRODUCTS_UPDATED: 'order.products_updated',

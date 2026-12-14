@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { canReportShortage, requestImageLinkSchema, shortageResolveSchema, shortageSchema } from '../src/index.js';
-
-const ID = '0123456789abcdef01234567';
+import { canReportShortage, shortageResolveSchema, shortageSchema } from '../src/index.js';
 
 describe('«النواقص»', () => {
-  it('a shortage: what is missing (cleaned), how many pieces (Arabic digits too), the product or none', () => {
-    expect(shortageSchema.parse({ product: ID, what: '  البلوزة  مجتش ', qty: '٢' })).toEqual({ product: ID, what: 'البلوزة مجتش', qty: 2 });
-    expect(shortageSchema.parse({ product: '', what: 'شنطة الهدية' })).toEqual({ product: null, what: 'شنطة الهدية', qty: 1 });
+  it('a shortage: what is missing (cleaned) and how many pieces (Arabic digits too)', () => {
+    expect(shortageSchema.parse({ what: '  البلوزة  مجتش ', qty: '٢' })).toEqual({ what: 'البلوزة مجتش', qty: 2 });
+    expect(shortageSchema.parse({ what: 'شنطة الهدية' })).toEqual({ what: 'شنطة الهدية', qty: 1 });
     expect(shortageSchema.safeParse({ what: '   ' }).success).toBe(false);
     expect(shortageSchema.safeParse({ what: 'x', qty: 0 }).success).toBe(false);
-    expect(shortageSchema.safeParse({ what: 'x', product: 'nope' }).success).toBe(false);
+    expect(shortageSchema.safeParse({ what: 'x', product: '0123456789abcdef01234567' }).success).toBe(false); // no products any more
     expect(shortageSchema.safeParse({ what: 'x', extra: 1 }).success).toBe(false);
   });
 
@@ -23,14 +21,6 @@ describe('«النواقص»', () => {
     expect(canReportShortage('payment_verified')).toBe(false);
     expect(canReportShortage('in_warehouse')).toBe(true);
     expect(canReportShortage('delivered')).toBe(true);
-  });
-});
-
-describe("a customer's photo tied to a product link", () => {
-  it('takes a SHEIN link, or null to untie it', () => {
-    expect(requestImageLinkSchema.parse({ link: ' https://ar.shein.com/Dress-p-12345678.html ' }).link).toContain('p-12345678');
-    expect(requestImageLinkSchema.parse({ link: '' })).toEqual({ link: null });
-    expect(requestImageLinkSchema.safeParse({ link: 'https://example.com' }).success).toBe(false);
   });
 });
 

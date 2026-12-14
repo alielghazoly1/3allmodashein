@@ -5,8 +5,8 @@ import { SAR_RATE_LIMITS } from './shein.js';
 /**
  * An order's money (team · customer: what is left to pay). Three numbers, by two people:
  *   receivedAmount — the pounds that really arrived (the deposit): the payment reviewer, confirming the money
- *   orderPriceSar  — the order's price on SHEIN, in Saudi riyals    ┐ «مسؤول التقسيم», while splitting the order
- *   sarRate        — the pounds of one riyal for this order          ┘ (their own number: 12.5, 13, 14…)
+ *   orderPriceSar  — the order's price on SHEIN, in Saudi riyals    ┐ «مسؤول التسعير», with how many products
+ *   sarRate        — the pounds of one riyal for this order          ┘ the order has (their own number: 12.5, 13, 14…)
  * Everything else is worked out from them, here only, the same way on the server, the dashboard and the customer's
  * page: the order's total in pounds, the share paid as a deposit, and what is left to pay when the order is delivered.
  * Only the three numbers are stored — a corrected rate or price corrects every figure at once.
@@ -45,10 +45,26 @@ export const updatePaymentSchema = z.strictObject({
   receivedAmount: requiredPositiveAmount('المبلغ اللي وصل'),
 });
 
-/** PUT /admin/orders/:id/pricing — «مسؤول التقسيم»: the order's price in riyals and this order's riyal rate. */
+/** How many products one order can have (what the sorting team checks against when the bag is opened). */
+export const ORDER_ITEMS_MAX = 999;
+
+const itemsCountSchema = z.preprocess(
+  parseAmount,
+  z
+    .number({ error: 'اكتب عدد المنتجات بالأرقام' })
+    .int('عدد المنتجات لازم يكون رقم صحيح')
+    .min(1, 'أقل عدد منتج واحد')
+    .max(ORDER_ITEMS_MAX, `أقصى عدد ${ORDER_ITEMS_MAX} منتج`),
+);
+
+/**
+ * PUT /admin/orders/:id/pricing — «مسؤول التسعير»: the order's price in riyals, this order's riyal rate and how many
+ * products it has. Saved, the order is ready to be bought (readyToBuy.js).
+ */
 export const orderPricingSchema = z.strictObject({
   orderPriceSar: requiredPositiveAmount('سعر الأوردر بالريال'),
   sarRate: rateSchema,
+  itemsCount: itemsCountSchema,
 });
 
 /**

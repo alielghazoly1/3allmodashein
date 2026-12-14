@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowRight, Camera, History, MessagesSquare, NotebookPen, PackageX, Route, SearchX, Split, Truck, UserRound } from 'lucide-react';
-import { ORDER_STATUS as S, PERMISSIONS as P, PHOTOS, PRODUCTS, canSeeReceipt, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
+import { ArrowRight, Camera, History, MessagesSquare, NotebookPen, PackageX, Route, SearchX, Truck, UserRound } from 'lucide-react';
+import { ORDER_STATUS as S, PERMISSIONS as P, PHOTOS, canSeeReceipt, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
 import {
   Button,
   Card,
@@ -26,11 +26,9 @@ import { CustomerCard } from '../components/CustomerCard';
 import { PaymentCard } from '../components/PaymentCard';
 import { LinksCard } from '../components/LinksCard';
 import { RequestCard } from '../components/RequestCard';
-import { ProductsCard } from '../products/ProductsCard';
-import { ProductsEditorDialog } from '../products/ProductsEditorDialog';
+import { PricingCard } from '../payment/PricingCard';
 import { ShortagesCard } from '../shortages/ShortagesCard';
 import { ConfirmationsPanel } from '../components/ConfirmationsPanel';
-import { useCanSplitProducts } from '../products/useCanSplitProducts';
 import { WaybillSlot } from '../../shipping/components/WaybillSlot';
 import { ShipmentInfo } from '../../shipping/components/ShipmentInfo';
 import { GshChip } from '../../batches/components/BatchBadges';
@@ -80,16 +78,15 @@ function ShipmentCard({ order, onView }) {
   );
 }
 
-/** Until the bag reaches the warehouse, everyone sees who confirmed the money and who split and priced the order. */
+/** Until the bag reaches the warehouse, everyone sees who confirmed the money and who priced the order. */
 const EARLY = [S.PENDING, S.REJECTED, S.PAYMENT_VERIFIED, S.ORDERED];
 
 /**
- * The top of the page: the order's code with its stage, the customer's name right under it, and — before anything
- * else, above the payment check — «تقسيم المنتجات» (the order split into what to buy).
+ * The top of the page: the order's code with its stage, the customer's name right under it, and — on the left — the
+ * payment photo with who confirmed the money and who priced the order.
  */
-function OrderHeading({ order, onSplit, canSplit, onViewReceipt }) {
+function OrderHeading({ order, onViewReceipt }) {
   const { can, permissions } = usePermissions();
-  const count = order.products.length;
   return (
     <header className="mb-6 space-y-3">
       <Link to="/orders" className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-soft transition hover:text-blush-700">
@@ -130,11 +127,6 @@ function OrderHeading({ order, onSplit, canSplit, onViewReceipt }) {
         </div>
         {(canSeeReceipt(permissions) || EARLY.includes(order.status)) && <ConfirmationsPanel order={order} onViewReceipt={onViewReceipt} />}
       </div>
-      {canSplit && (
-        <Button size="lg" variant={count ? 'secondary' : 'dark'} icon={Split} onClick={onSplit} className="w-full sm:w-auto">
-          {count ? `تقسيم المنتجات (${formatCount(count, PRODUCTS)})` : 'تقسيم المنتجات'}
-        </Button>
-      )}
     </header>
   );
 }
@@ -144,11 +136,9 @@ export default function OrderDetailsPage() {
   const { can } = usePermissions();
   const { data: order, isLoading, isError, error, refetch } = useGetOrderQuery(id, LIVE);
   const [viewer, setViewer] = useState(null); // { images, index }
-  const [splitting, setSplitting] = useState(false);
   const focus = isWarehouseFocus(can);
   const [journeyOpen, setJourneyOpen] = useState(!focus);
   useDocumentTitle(order ? `طلب ${order.code}` : 'تفاصيل الطلب');
-  const canSplit = useCanSplitProducts(order ?? { status: S.DELIVERED });
 
   if (isLoading) {
     return (
@@ -185,17 +175,12 @@ export default function OrderDetailsPage() {
 
   return (
     <>
-      <OrderHeading
-        order={order}
-        canSplit={canSplit}
-        onSplit={() => setSplitting(true)}
-        onViewReceipt={() => order.receipt && viewImages([order.receipt])}
-      />
+      <OrderHeading order={order} onViewReceipt={() => order.receipt && viewImages([order.receipt])} />
 
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         {/*
           Phones: one column in the order of the work — confirming the payment, the shortages, what the customer asked
-          for, the products, then the rest (each column melts into the grid: `contents`, each card's place is `order-*`).
+          for, its pricing, then the rest (each column melts into the grid: `contents`, each card's place is `order-*`).
           Wide screens: the two columns, the right one stays in view.
         */}
         <div className="contents lg:order-1 lg:block lg:space-y-5">
@@ -205,7 +190,7 @@ export default function OrderDetailsPage() {
             </div>
           )}
           <div className="order-4 empty:hidden">
-            <ProductsCard order={order} onViewImages={viewImages} onEdit={() => setSplitting(true)} />
+            <PricingCard order={order} />
           </div>
 
           <div className="order-6 space-y-5 empty:hidden">
@@ -288,8 +273,6 @@ export default function OrderDetailsPage() {
           </div>
         </div>
       </div>
-
-      {splitting && <ProductsEditorDialog order={order} onClose={() => setSplitting(false)} />}
 
       <ImageViewer
         images={viewer?.images ?? []}

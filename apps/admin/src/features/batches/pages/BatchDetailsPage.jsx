@@ -8,6 +8,7 @@ import {
   ORDER_STATUS,
   PERMISSIONS as P,
   PIECES,
+  PRODUCTS,
   formatCount,
   formatDateTime,
   formatMoney,
@@ -109,7 +110,7 @@ function BatchOrders({ batch, canManage }) {
                     </p>
                     <p className="mt-0.5 truncate text-sm text-ink-soft">
                       {order.customer?.name} · <Ltr>{formatPhone(order.customer?.phone)}</Ltr>
-                      {order.productsCount > 0 && <span className="text-ink-muted"> · {formatCount(order.pieces, PIECES)}</span>}
+                      {order.itemsCount > 0 && <span className="text-ink-muted"> · {formatCount(order.itemsCount, PRODUCTS)}</span>}
                     </p>
                   </div>
                   {removable && (

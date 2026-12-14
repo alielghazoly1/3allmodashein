@@ -36,19 +36,6 @@ export const UPLOAD_LIMITS = Object.freeze({
 
 export const ORDER_LIMITS = Object.freeze({
   maxLinks: 30,
-  /** A bag link split by the payment reviewer into the products inside it (orders before the product list). */
-  maxSplitProducts: 100,
-  maxSplitQty: 99,
-  maxSplitNoteLength: 120,
-  /**
-   * The team's list of what to buy for an order (team only): each product is a SHEIN link, photos and/or a note
-   * (size, color…) — any of them, the link too, can be left out.
-   */
-  maxProducts: 100,
-  maxProductQty: 99,
-  maxProductNoteLength: 500,
-  maxProductImages: 10,
-  maxProductImagesTotal: 150,
   /** Notes of the orders sent before the page had one free text box (they are still shown). */
   maxNoteLength: 500,
   /** What the customer writes with the order: the bag / product links, and under them what they want. */
@@ -75,17 +62,6 @@ export const ORDER_UPLOADS = Object.freeze({
   draftKeepHours: 20,
   /** Uploaded and not sent yet, per customer — a full order is 27 files (25 photos, the receipt, a voice note). */
   maxPending: 60,
-});
-
-/**
- * Photos the team adds while preparing an order's products are uploaded one by one as they are picked (POST
- * /admin/uploads) and become the order's when the list is saved. Never saved within keepHours → deleted.
- */
-export const STAFF_UPLOADS = Object.freeze({
-  purposes: Object.freeze(['product']),
-  keepHours: 24,
-  /** Uploaded and not saved yet, per team member. */
-  maxPending: 300,
 });
 
 export const SUPPORT_LIMITS = Object.freeze({

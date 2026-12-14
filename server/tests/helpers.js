@@ -103,35 +103,29 @@ export function createOrderFromOlderPage(c, { links = [SHEIN_LINK], note, addres
 let gshCount = 0;
 export const newGshNumber = () => `GSH5Y8K2000${String((gshCount += 1)).padStart(4, '0')}`;
 
-let splitters = 0;
+let pricers = 0;
 
 /**
- * «مسؤول التقسيم» readies paid orders to be bought on SHEIN: its products (one is added if it has none), and its price
- * and riyal rate (if not priced yet).
+ * «مسؤول التسعير» prices paid orders — what an order needs before it can be bought on SHEIN: its price in riyals, its
+ * riyal rate and how many products (orders priced already are left as they are).
  */
-export async function splitOrders(orderIds) {
-  splitters += 1;
-  const splitter = await adminClient(['splitter'], `splitter-${splitters}`, 'Salma Splitter');
+export async function priceOrders(orderIds) {
+  pricers += 1;
+  const pricer = await adminClient(['splitter'], `pricer-${pricers}`, 'Salma Pricing');
   for (const id of orderIds) {
-    let { order } = (await splitter.get(`/api/admin/orders/${id}`)).body;
-    if (!order.products.length) {
-      const saved = await splitter.put(`/api/admin/orders/${id}/products`).send({ rev: order.productsRev, products: [{ link: 'https://ar.shein.com/A-p-11112222.html' }] });
-      if (saved.status !== 200) throw new Error(`Split failed: ${saved.status} ${JSON.stringify(saved.body)}`);
-      order = saved.body.order;
-    }
-    if (order.payment?.orderPriceSar == null) {
-      const priced = await splitter.put(`/api/admin/orders/${id}/pricing`).send({ orderPriceSar: 100, sarRate: 13 });
-      if (priced.status !== 200) throw new Error(`Pricing failed: ${priced.status} ${JSON.stringify(priced.body)}`);
-    }
+    const { order } = (await pricer.get(`/api/admin/orders/${id}`)).body;
+    if (order.readyToBuy) continue;
+    const priced = await pricer.put(`/api/admin/orders/${id}/pricing`).send({ orderPriceSar: 100, sarRate: 13, itemsCount: 3 });
+    if (priced.status !== 200) throw new Error(`Pricing failed: ${priced.status} ${JSON.stringify(priced.body)}`);
   }
 }
 
 /**
- * Paid orders bought on SHEIN as one GSH (they move to «ordered») — `buyer` holds batches:manage. Each is split and
- * priced first (`{ split: false }` skips it, to see the GSH refuse them). Resolves with the API's answer ({ batch, … }).
+ * Paid orders bought on SHEIN as one GSH (they move to «ordered») — `buyer` holds batches:manage. Each is priced first
+ * (`{ priced: false }` skips it, to see the GSH refuse them). Resolves with the API's answer ({ batch, … }).
  */
-export async function orderInGsh(buyer, orderIds, { split = true, ...details } = {}) {
-  if (split) await splitOrders(orderIds);
+export async function orderInGsh(buyer, orderIds, { priced = true, ...details } = {}) {
+  if (priced) await priceOrders(orderIds);
   return buyer.post('/api/admin/batches').send({ numbers: [newGshNumber()], orderIds, ...details });
 }
 

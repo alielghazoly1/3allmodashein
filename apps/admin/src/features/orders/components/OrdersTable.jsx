@@ -7,7 +7,7 @@ import { orderRowDelay } from '../lateness';
 import { StaffSteps } from './StaffSteps';
 import { GshChip } from '../../batches/components/BatchBadges';
 import { ShortageChip } from '../shortages/ShortageChip';
-import { SplitChip } from './SplitChip';
+import { PricedChip } from './PricedChip';
 
 /** The box that picks a row (bulk actions). Its own click never opens the order. */
 function PickBox({ checked, disabled, label, onChange, className }) {
@@ -219,7 +219,7 @@ export function OrdersTable({
                   <StatusBadge status={order.status} size="sm" />
                   <OrderProgress status={order.status} />
                   {order.batch && <GshChip batch={order.batch} />}
-                  <SplitChip order={order} />
+                  <PricedChip order={order} />
                   <ShortageChip count={order.openShortages} />
                   {flagLate && <LateBadge order={order} />}
                   <LastStep step={order.lastStep} />
@@ -250,9 +250,9 @@ export function OrdersTable({
                         <Mic className="size-3.5" aria-hidden /> <span className="text-xs font-semibold">فويس</span>
                       </span>
                     )}
-                    {order.productsCount > 0 && (
-                      <span className="inline-flex items-center gap-1 text-violet-700" title="منتجات جهزها الفريق">
-                        <PackageOpen className="size-3.5" aria-hidden /> {order.productsCount}
+                    {order.itemsCount > 0 && (
+                      <span className="inline-flex items-center gap-1 text-violet-700" title="عدد المنتجات (من التسعير)">
+                        <PackageOpen className="size-3.5" aria-hidden /> {order.itemsCount}
                         <span className="sr-only">منتج</span>
                       </span>
                     )}
@@ -306,7 +306,7 @@ export function OrdersTable({
                   )}
                 </span>
                 <StatusBadge status={order.status} size="sm" />
-                <SplitChip order={order} />
+                <PricedChip order={order} />
                 <ShortageChip count={order.openShortages} />
               </div>
               {order.batch && <GshChip batch={order.batch} className="mt-2" />}

@@ -10,7 +10,7 @@ import { ReceivedAmountField } from '../payment/ReceivedAmountField';
 const FIELDS = ['receivedAmount'];
 const asText = (value) => (value == null ? '' : String(value));
 
-/** The payment reviewer corrects the amount received (the price and its rate are the splitter's). */
+/** The payment reviewer corrects the amount received (the price, its rate and the count are «مسؤول التسعير»'s). */
 export function EditPaymentDialog({ order, open, onClose }) {
   const [updatePayment] = useUpdatePaymentMutation();
   const payment = order.payment ?? {};
