@@ -105,7 +105,7 @@ export default function SheinPage() {
       {connected === false && (
         <Alert tone="warning" icon={PlugZap} title="خدمة قراءة لينكات شي إن لسه مش متوصلة" className="mb-5">
           {can(P.SETTINGS_MANAGE)
-            ? 'اعمل حساب على omkar.cloud وخد الـ API Key، وحطه في كارت «مفتاح خدمة شي إن».'
+            ? 'حط مفتاح Crawlora (القراية السريعة) أو omkar في الكروت اللي على الجنب.'
             : 'المالك لازم يحط مفتاح الخدمة الأول.'}
         </Alert>
       )}
@@ -153,7 +153,12 @@ export default function SheinPage() {
             status.data && (
               <>
                 <RateCard rate={rate} quota={status.data.quota} canEdit={can(P.SETTINGS_MANAGE)} />
-                {can(P.SETTINGS_MANAGE) && <ApiKeyCard keyInfo={status.data.key} />}
+                {can(P.SETTINGS_MANAGE) && (
+                  <>
+                    <ApiKeyCard provider="crawlora" keyInfo={status.data.keys?.crawlora} />
+                    <ApiKeyCard provider="omkar" keyInfo={status.data.keys?.omkar} />
+                  </>
+                )}
               </>
             )
           )}

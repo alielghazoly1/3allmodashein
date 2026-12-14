@@ -3,7 +3,7 @@ import { skipToken } from '@reduxjs/toolkit/query/react';
 import { sheinApi, useRefreshSheinReadingMutation, useStartSheinReadingQuery } from '../sheinApi';
 
 /** How often the page asks about a reading while SHEIN is being read. */
-const POLL_MS = 3_000;
+const POLL_MS = 1_500;
 /** A reading is never started again by itself (window focus, back online) — only by the team. */
 const START_OPTIONS = { refetchOnFocus: false, refetchOnReconnect: false };
 

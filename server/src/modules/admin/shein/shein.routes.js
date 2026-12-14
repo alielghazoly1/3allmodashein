@@ -21,7 +21,7 @@ router.post('/lookup', sheinLookupLimiter, validate({ body: sheinLookupSchema })
 router.post('/products/:goodsId', sheinLookupLimiter, validate({ params: shein.goodsParams, body: shein.freshBody }), shein.product);
 router.get('/jobs/:id', validate({ params: shein.jobParams }), shein.job);
 router.patch('/rate', requirePermission(P.SETTINGS_MANAGE), validate({ body: sarRateSchema }), shein.setRate);
-router.patch('/key', requirePermission(P.SETTINGS_MANAGE), validate({ body: sheinApiKeySchema }), shein.setKey);
-router.delete('/key', requirePermission(P.SETTINGS_MANAGE), shein.removeKey);
+router.patch('/keys/:provider', requirePermission(P.SETTINGS_MANAGE), validate({ params: shein.providerParams, body: sheinApiKeySchema }), shein.setKey);
+router.delete('/keys/:provider', requirePermission(P.SETTINGS_MANAGE), validate({ params: shein.providerParams }), shein.removeKey);
 
 export default router;

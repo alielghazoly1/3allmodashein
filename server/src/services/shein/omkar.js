@@ -2,7 +2,8 @@ import { SHEIN_STORE, normalizeProductLink, sheinStoreName } from '@3allmoda/sha
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { ApiError } from '../../core/ApiError.js';
-import { sheinKey } from './apiKey.js';
+import { providerKey } from './apiKey.js';
+import { count, errorOf, httpsUrl, list, sortByOrder, text, wrongCurrency } from './values.js';
 
 /**
  * The SHEIN data provider: the SHEIN scraper API of omkar.cloud (https://www.omkar.cloud/tools/shein-scraper).
@@ -24,7 +25,6 @@ const MAX_ITEMS = 200;
 
 /* ───────────── calling the API ───────────── */
 
-const errorOf = (status, message, code) => new ApiError(status, message, undefined, code);
 
 const notConnected = () =>
   errorOf(503, 'خدمة قراءة لينكات شي إن لسه مش متوصلة — المالك يحط مفتاح omkar.cloud من صفحة «تسعير شي إن»', 'SHEIN_NOT_CONFIGURED');
@@ -69,7 +69,7 @@ function providerError(status, body, path) {
 
 /** → { body, quota } — quota: the plan's counters this answer carried (null if none). */
 async function call(path, params) {
-  const { key } = await sheinKey();
+  const { key } = await providerKey('omkar');
   if (!key) throw notConnected();
 
   const url = new URL(`${env.SHEIN_API_URL.replace(/\/+$/, '')}${path}`);
@@ -94,18 +94,6 @@ async function call(path, params) {
 
 /* ───────────── into our own shape ───────────── */
 
-const list = (value) => (Array.isArray(value) ? value : []);
-const text = (value, max) => (typeof value === 'string' || typeof value === 'number' ? String(value).trim().slice(0, max) : '');
-const count = (value) => (Number.isFinite(Number(value)) && value !== null && value !== '' ? Math.max(0, Math.round(Number(value))) : null);
-
-const httpsUrl = (value) => {
-  try {
-    const url = new URL(String(value));
-    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * A SHEIN product address without its long title (the Arabic name, percent-encoded, makes it hundreds of characters
@@ -118,8 +106,6 @@ function productLink(link, goodsId) {
   return /-p-\d+(?:[-.]|$)/.test(url.pathname) ? `${url.origin}/product-p-${goodsId}.html` : href;
 }
 
-const wrongCurrency = (currency) =>
-  new ApiError(422, `الأسعار جاية بعملة ${text(currency, 5)} مش بالريال — لازم اللينك يكون من ${SHEIN_STORE.label}`, undefined, 'SHEIN_WRONG_STORE');
 
 /** A price → riyals (2 decimals); null when SHEIN gave none. Any other currency stops everything. */
 function riyals(price) {
@@ -141,21 +127,13 @@ function priceOf(pricing) {
   return { sale: sale ?? retail, retail: retail && sale && retail > sale ? retail : null, discountPercent: percent(pricing?.discount_percent) };
 }
 
-/** Sizes in a size chart's order, when SHEIN gives them in any order (XXL, XS, XL, L…). */
-const SIZE_CHART = ['XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', '0XL', '1XL', '2XL', '3XL', '4XL', '5XL', '6XL'];
 
 function sortSizes(sizes, options) {
   // SHEIN's own list of the size option (the option that is not the main one — the colour — and holds these sizes)
   const labels = new Set(sizes.map((size) => size.label));
   const option = list(options).find((entry) => !entry?.is_main && list(entry?.values).some((value) => labels.has(text(value?.value, 40))));
   const order = option ? list(option.values).map((value) => text(value?.value, 40)) : [];
-  const rank = (label) => {
-    const index = order.indexOf(label);
-    if (index !== -1) return index;
-    const chart = SIZE_CHART.indexOf(label.toUpperCase());
-    return chart !== -1 ? 1000 + chart : 2000;
-  };
-  return [...sizes].sort((a, b) => rank(a.label) - rank(b.label));
+  return sortByOrder(sizes, order);
 }
 
 /**

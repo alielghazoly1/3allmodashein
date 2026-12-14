@@ -87,16 +87,16 @@ export const sheinApi = api.injectEndpoints({
       },
     }),
 
-    /** Owner: the provider's key (omkar.cloud) → the new status (the key itself never comes back, only its hint). */
+    /** Owner: a provider's key ({ provider: 'omkar' | 'crawlora', apiKey }) → the new status (the key never comes back, only its hint). */
     setSheinKey: build.mutation({
-      query: (body) => ({ url: '/shein/key', method: 'PATCH', body }),
+      query: ({ provider, apiKey }) => ({ url: `/shein/keys/${provider}`, method: 'PATCH', body: { apiKey } }),
       invalidatesTags: ['Activity'],
       onQueryStarted: replaceStatus,
     }),
 
-    /** Owner: forget the dashboard's key (the server's own key, if any, is used again). */
+    /** Owner: forget a provider's dashboard key (omkar: the server's own key, if any, is used again). */
     removeSheinKey: build.mutation({
-      query: () => ({ url: '/shein/key', method: 'DELETE' }),
+      query: (provider) => ({ url: `/shein/keys/${provider}`, method: 'DELETE' }),
       invalidatesTags: ['Activity'],
       onQueryStarted: replaceStatus,
     }),

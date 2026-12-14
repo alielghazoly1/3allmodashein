@@ -124,7 +124,7 @@ const json = (body, status = 200, headers = QUOTA_HEADERS) => new Response(JSON.
  * `calls` lists the provider calls (what costs from the monthly plan). `slow`: the provider answers only once it
  * resolves (SHEIN read live takes a minute or more).
  */
-function fakeShein({ pages = {}, products = {}, bags = {}, refuse, slow, key = 'test-shein-key-0123456789' } = {}) {
+function fakeShein({ pages = {}, products = {}, bags = {}, fast = {}, refuse, slow, key = 'test-shein-key-0123456789' } = {}) {
   const calls = [];
   const fetch = vi.fn(async (input, init = {}) => {
     const url = new URL(String(input));
@@ -132,6 +132,13 @@ function fakeShein({ pages = {}, products = {}, bags = {}, refuse, slow, key = '
       expect(init.redirect).toBe('manual');
       const html = pages[url.pathname];
       return html ? new Response(html, { status: 200, headers: { 'Content-Type': 'text/html' } }) : new Response('', { status: 404 });
+    }
+    if (url.hostname === 'api.crawlora.net') {
+      calls.push(`crawlora ${url.pathname}?${url.searchParams}`);
+      expect(init.headers['x-api-key']).toBe(CRAWLORA_KEY);
+      const answer = fast[url.searchParams.get('goods_id')];
+      if (typeof answer === 'function') return answer(url);
+      return answer ? json({ code: 200, msg: 'OK', data: answer }) : json({ code: 404, msg: 'Not Found', data: 'goods not found' }, 404);
     }
     if (url.hostname === 'shein-scraper.omkar.cloud') {
       calls.push(`${url.pathname}?${url.searchParams}`);
@@ -152,6 +159,35 @@ function fakeShein({ pages = {}, products = {}, bags = {}, refuse, slow, key = '
   vi.stubGlobal('fetch', fetch);
   return { calls, fetch };
 }
+
+const CRAWLORA_KEY = 'crawlora_test0123456789abcdef4c0d';
+
+/** crawlora.net's answer for the same shirt (2026-12-14, trimmed): English names, "SR" prices, sizes in any order. */
+const FAST_PRODUCT = {
+  goods_id: '568352021',
+  goods_sn: 'sm260916162634892950389',
+  goods_name: "Calvornis Men's Formal Casual Long Sleeve Shirt",
+  category_name: 'Men Tops',
+  sale_price: 'SR54.00',
+  retail_price: 'SR54.00',
+  images: [
+    'https://img.ltwebstatic.com/v4/j/dps/PS202612082221/2eb4dee7_thumbnail_405x552.jpg',
+    'https://img.ltwebstatic.com/v4/j/dps/PS202612082221/2eb4dee7_thumbnail_750x999.webp',
+  ],
+  color_variants: [
+    { goods_id: '543121121', color_name: 'Army Green', color_image: 'http://img.ltwebstatic.com/v4/j/pi/2026/07/30/b2/green.jpg' },
+    { goods_id: '568352021', color_name: 'Black', color_image: 'http://img.ltwebstatic.com/v4/j/pi/2026/09/16/aa/black.jpg' },
+  ],
+  sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL'].map((name, i) => ({ attr_id: 87, attr_name: 'Size', attr_value_id: 750 + i, attr_value_name: name })),
+  skus: [
+    { sku_code: 'I3', sku_sale_attr: 'XXL', stock: '20', sale_price: 'SR57.00', retail_price: 'SR57.00' },
+    { sku_code: 'I6', sku_sale_attr: 'XS', stock: '20', sale_price: 'SR56.00', retail_price: 'SR56.00' },
+    { sku_code: 'I1', sku_sale_attr: 'XL', stock: '0', sale_price: 'SR54.00', retail_price: 'SR54.00' },
+    { sku_code: 'I6b', sku_sale_attr: 'L', stock: '20', sale_price: 'SR61.00', retail_price: 'SR61.00' },
+    { sku_code: 'I7', sku_sale_attr: 'S', stock: '20', sale_price: 'SR56.00', retail_price: 'SR56.00' },
+    { sku_code: 'I7b', sku_sale_attr: 'M', stock: '20', sale_price: 'SR56.00', retail_price: 'SR56.00' },
+  ],
+};
 
 const PRODUCT_LINK = 'https://onelink.shein.com/64/prod123abc?shc=2_TEST';
 const BAG_LINK = 'https://onelink.shein.com/64/bag123abcd?shc=2_TEST';
@@ -208,7 +244,12 @@ describe('«تسعير شي إن» — reading a SHEIN link', () => {
       rate: null,
       quota: null,
       store: { country: 'SA', currency: 'SAR', label: 'شي إن السعودية' },
-      key: { source: 'server', hint: '••••6789', updatedAt: null, unreadable: false },
+      fast: false,
+      bags: true,
+      keys: {
+        omkar: { source: 'server', hint: '••••6789', updatedAt: null, unreadable: false },
+        crawlora: { source: null, hint: null, updatedAt: null, unreadable: false },
+      },
     });
   });
 
@@ -542,11 +583,11 @@ describe('«تسعير شي إن» — the provider key, set from the dashboard'
 
   it('the server key is used until the owner pastes one; theirs is saved encrypted and never sent back', async () => {
     const before = await owner.get('/api/admin/shein');
-    expect(before.body).toMatchObject({ connected: true, key: { source: 'server', hint: '••••6789' } });
+    expect(before.body).toMatchObject({ connected: true, keys: { omkar: { source: 'server', hint: '••••6789' } } });
 
-    const saved = await owner.patch('/api/admin/shein/key').send({ apiKey: `  ${DASHBOARD_KEY}\n` });
+    const saved = await owner.patch('/api/admin/shein/keys/omkar').send({ apiKey: `  ${DASHBOARD_KEY}\n` });
     expect(saved.status).toBe(200);
-    expect(saved.body).toMatchObject({ connected: true, key: { source: 'dashboard', hint: '••••59a5' } });
+    expect(saved.body).toMatchObject({ connected: true, keys: { omkar: { source: 'dashboard', hint: '••••59a5' } } });
     expect(JSON.stringify(saved.body)).not.toContain(DASHBOARD_KEY);
     expect(JSON.stringify((await owner.get('/api/admin/shein')).body)).not.toContain(DASHBOARD_KEY);
 
@@ -562,8 +603,8 @@ describe('«تسعير شي إن» — the provider key, set from the dashboard'
     expect(calls).toHaveLength(1);
 
     // removed: back to the server's key
-    const removed = await owner.delete('/api/admin/shein/key');
-    expect(removed.body.key).toMatchObject({ source: 'server', hint: '••••6789' });
+    const removed = await owner.delete('/api/admin/shein/keys/omkar');
+    expect(removed.body.keys.omkar).toMatchObject({ source: 'server', hint: '••••6789' });
     expect(await ProviderKey.countDocuments()).toBe(0);
   });
 
@@ -572,20 +613,97 @@ describe('«تسعير شي إن» — the provider key, set from the dashboard'
       { _id: 'quota', kind: 'unknown', status: 'ready', data: { limit: 200, remaining: 0 }, expiresAt: new Date(Date.now() + 60_000) },
       { _id: 'product:SA:123456', kind: 'product', status: 'failed', error: { status: 503, code: 'SHEIN_QUOTA', message: 'x' }, expiresAt: new Date(Date.now() + 60_000) },
     ]);
-    await owner.patch('/api/admin/shein/key').send({ apiKey: DASHBOARD_KEY });
+    await owner.patch('/api/admin/shein/keys/omkar').send({ apiKey: DASHBOARD_KEY });
     expect(await SheinCache.countDocuments()).toBe(0);
   });
 
   it('only the owner sets it, and only something that looks like a key', async () => {
     const team = await adminClient(['purchasing'], 'nour');
-    expect((await team.patch('/api/admin/shein/key').send({ apiKey: DASHBOARD_KEY })).status).toBe(403);
-    expect((await team.delete('/api/admin/shein/key')).status).toBe(403);
+    expect((await team.patch('/api/admin/shein/keys/omkar').send({ apiKey: DASHBOARD_KEY })).status).toBe(403);
+    expect((await team.delete('/api/admin/shein/keys/omkar')).status).toBe(403);
     const status = await team.get('/api/admin/shein');
-    if (status.status === 200) expect(status.body.key).toBeUndefined();
+    if (status.status === 200) expect(status.body.keys).toBeUndefined();
+    expect((await owner.patch('/api/admin/shein/keys/someone-else').send({ apiKey: DASHBOARD_KEY })).status).toBe(422);
 
-    expect((await owner.patch('/api/admin/shein/key').send({ apiKey: 'short' })).status).toBe(422);
-    expect((await owner.patch('/api/admin/shein/key').send({ apiKey: 'ok_has spaces inside 0123456789' })).status).toBe(422);
-    expect((await owner.patch('/api/admin/shein/key').send({ apiKey: DASHBOARD_KEY, extra: 1 })).status).toBe(422);
+    expect((await owner.patch('/api/admin/shein/keys/omkar').send({ apiKey: 'short' })).status).toBe(422);
+    expect((await owner.patch('/api/admin/shein/keys/omkar').send({ apiKey: 'ok_has spaces inside 0123456789' })).status).toBe(422);
+    expect((await owner.patch('/api/admin/shein/keys/omkar').send({ apiKey: DASHBOARD_KEY, extra: 1 })).status).toBe(422);
     expect(await ProviderKey.countDocuments()).toBe(0);
+  });
+});
+
+describe('«تسعير شي إن» — the fast provider (crawlora.net)', () => {
+  let owner;
+  beforeEach(async () => {
+    owner = await adminClient(['owner'], 'salma', 'Salma Owner');
+    await owner.patch('/api/admin/shein/keys/crawlora').send({ apiKey: CRAWLORA_KEY });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reads products with it once its key is set: in riyals, every size in order, the Arabic name of the shared link', async () => {
+    const status = await owner.get('/api/admin/shein');
+    expect(status.body).toMatchObject({ connected: true, fast: true, bags: true, keys: { crawlora: { source: 'dashboard', hint: '••••4c0d' } } });
+
+    const { calls } = fakeShein({ pages: standardPages, products: { 568352021: PRODUCT }, fast: { 568352021: FAST_PRODUCT } });
+    const res = await owner.post('/api/admin/shein/lookup').send({ link: PRODUCT_LINK, productOnly: true });
+    expect(res.status).toBe(200);
+    expect(res.body.job.state).toBe('ready');
+    expect(calls).toEqual(['crawlora /api/v1/shein/products/detail?goods_id=568352021&country=SA']); // never omkar
+
+    const product = res.body.job.result.product;
+    expect(product).toMatchObject({
+      goodsId: '568352021',
+      name: 'Calvornis قميص رجالي رسمي & كاجوال',
+      link: 'https://ar.shein.com/product-p-568352021.html',
+      price: { sale: 54, retail: null },
+      color: 'Black',
+      inStock: true,
+      stock: 100,
+      measurements: [],
+    });
+    expect(product.sizes.map((size) => [size.label, size.price, size.inStock])).toEqual([
+      ['XS', 56, true],
+      ['S', 56, true],
+      ['M', 56, true],
+      ['L', 61, true],
+      ['XL', 54, false],
+      ['XXL', 57, true],
+    ]);
+    expect(product.images).toHaveLength(2);
+    expect(product.colors.map((color) => color.image)).toEqual([
+      'https://img.ltwebstatic.com/v4/j/pi/2026/07/30/b2/green.jpg',
+      'https://img.ltwebstatic.com/v4/j/pi/2026/09/16/aa/black.jpg',
+    ]);
+
+    // another colour, by its id (no shared link: its English name)
+    const other = { ...FAST_PRODUCT, goods_id: '543121121', goods_name: 'Manfinity Plaid Shirt' };
+    fakeShein({ fast: { 543121121: other } });
+    const colour = await owner.post('/api/admin/shein/products/543121121').send({});
+    expect(colour.body.job.result.product).toMatchObject({ goodsId: '543121121', name: 'Manfinity Plaid Shirt', color: 'Army Green' });
+  });
+
+  it('refuses a price that is not in riyals, and says so when its key is refused', async () => {
+    fakeShein({ pages: standardPages, fast: { 568352021: { ...FAST_PRODUCT, sale_price: '$14.38' } } });
+    const wrong = await owner.post('/api/admin/shein/lookup').send({ link: PRODUCT_LINK });
+    expect(wrong.body.job).toMatchObject({ state: 'failed', error: { code: 'SHEIN_WRONG_STORE' } });
+
+    fakeShein({ fast: { 123456: () => json({ code: 401, msg: 'Authentication Failed', data: 'api key is not found' }, 401) } });
+    const refused = await owner.post('/api/admin/shein/products/123456').send({});
+    expect(refused.body.job).toMatchObject({ state: 'failed', error: { status: 503, code: 'SHEIN_KEY_INVALID' } });
+
+    fakeShein({ fast: {} });
+    const missing = await owner.post('/api/admin/shein/products/654321').send({});
+    expect(missing.body.job).toMatchObject({ state: 'failed', error: { code: 'SHEIN_NOT_FOUND' } });
+  });
+
+  it('removed: products go back to omkar', async () => {
+    await owner.delete('/api/admin/shein/keys/crawlora');
+    const { calls } = fakeShein({ pages: standardPages, products: { 568352021: PRODUCT } });
+    const res = await owner.post('/api/admin/shein/lookup').send({ link: PRODUCT_LINK });
+    expect(res.body.job.state).toBe('ready');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatch(/^\/products\/details/);
   });
 });

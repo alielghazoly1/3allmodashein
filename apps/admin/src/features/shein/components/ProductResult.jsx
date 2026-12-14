@@ -71,7 +71,7 @@ function ColorChoices({ colors, value, reading, onPick }) {
           </button>
         )}
       </div>
-      <p className="text-xs text-ink-muted">كل لون منتج لوحده في شي إن بمقاساته وسعره — أول مرة بيتقرا في حوالي دقيقة.</p>
+      <p className="text-xs text-ink-muted">كل لون منتج لوحده في شي إن بمقاساته وسعره — بيتقرا لما تختاره.</p>
     </div>
   );
 }

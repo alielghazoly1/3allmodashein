@@ -92,7 +92,7 @@ export function sheinImage(url, width = 600) {
   return `${path.replace(IMAGE_SUFFIX, `_thumbnail_${Math.round(width)}x.webp`)}${query}`;
 }
 
-/** The SHEIN data provider's key (omkar.cloud → API Key), pasted by the owner in the dashboard. */
+/** A SHEIN data provider's key (omkar.cloud or crawlora.net → API Key), pasted by the owner in the dashboard. */
 export const sheinApiKeySchema = z.strictObject({
   apiKey: z
     .string({ error: 'الصق مفتاح الخدمة' })
@@ -100,7 +100,7 @@ export const sheinApiKeySchema = z.strictObject({
     .pipe(
       z
         .string()
-        .min(16, 'المفتاح قصير — انسخه كله من omkar.cloud')
+        .min(16, 'المفتاح قصير — انسخه كله')
         .max(200, 'ده مش مفتاح — انسخ الـ API Key بس')
         .regex(/^[\x21-\x7e]+$/, 'المفتاح فيه مسافات أو حروف مش مظبوطة — انسخه تاني'),
     ),

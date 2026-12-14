@@ -26,7 +26,7 @@ export default function SheinCustomerPage() {
       <div className="mx-auto max-w-md space-y-4">
         {status.data?.connected === false && (
           <Alert tone="warning" icon={PlugZap} title="خدمة قراءة لينكات شي إن لسه مش متوصلة">
-            حط مفتاح omkar.cloud من «تسعير للفريق» ← كارت «مفتاح خدمة شي إن».
+            حط مفتاح Crawlora من «تسعير للفريق» ← كارت «مفتاح Crawlora».
           </Alert>
         )}
         {status.data && rate == null && (

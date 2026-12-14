@@ -7,10 +7,29 @@ import { formatRelative, sheinApiKeySchema } from '@3allmoda/shared';
 import { Alert, Button, Card, CardBody, CardHeader, ErrorAlert, Field, PasswordInput, applyServerErrors } from '@3allmoda/ui';
 import { useRemoveSheinKeyMutation, useSetSheinKeyMutation } from '../sheinApi';
 
-const OMKAR_KEYS = 'https://www.omkar.cloud/api-key';
+/** The two SHEIN data providers (server/src/services/shein): what each is for, and where its key is. */
+const PROVIDERS = {
+  crawlora: {
+    title: 'مفتاح Crawlora — القراية السريعة',
+    description: 'بيقرا المنتج في ثواني. لو متحط، المنتجات بتتقري بيه.',
+    keysUrl: 'https://crawlora.net/app',
+    site: 'crawlora.net',
+    placeholder: 'crawlora_…',
+    missing: 'لسه مفيش مفتاح — المنتجات بتتقري بـ omkar (حوالي دقيقة).',
+  },
+  omkar: {
+    title: 'مفتاح omkar — السلات',
+    description: 'بيقرا لينكات السلة، والمنتجات لو مفيش مفتاح Crawlora (حوالي دقيقة).',
+    keysUrl: 'https://www.omkar.cloud/api-key',
+    site: 'omkar.cloud',
+    placeholder: 'ok_…',
+    missing: 'لسه مفيش مفتاح — لينكات السلة مش هتتقري.',
+  },
+};
 
 /** Paste the key: saved encrypted on the server, never shown again (only its last 4 characters). */
-function KeyForm({ onDone }) {
+function KeyForm({ provider, onDone }) {
+  const info = PROVIDERS[provider];
   const [setKey] = useSetSheinKeyMutation();
   const [submitError, setSubmitError] = useState(null);
   const {
@@ -23,8 +42,8 @@ function KeyForm({ onDone }) {
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
     try {
-      const status = await setKey(values).unwrap();
-      toast.success(`اتحفظ المفتاح ${status.key?.hint ?? ''} — جرّب لينك دلوقتي`);
+      const status = await setKey({ provider, ...values }).unwrap();
+      toast.success(`اتحفظ المفتاح ${status.keys?.[provider]?.hint ?? ''} — جرّب لينك دلوقتي`);
       onDone();
     } catch (err) {
       if (!applyServerErrors(err, setError, ['apiKey'])) setSubmitError(err);
@@ -33,8 +52,8 @@ function KeyForm({ onDone }) {
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-3">
-      <Field label="API Key من omkar.cloud" htmlFor="sheinApiKey" error={errors.apiKey?.message} hint="بيتحفظ متشفر، ومحدش يقدر يشوفه تاني — ولا حتى من هنا.">
-        <PasswordInput id="sheinApiKey" dir="ltr" autoFocus autoComplete="off" spellCheck={false} placeholder="ok_…" invalid={Boolean(errors.apiKey)} {...register('apiKey')} />
+      <Field label={`API Key من ${info.site}`} htmlFor={`${provider}ApiKey`} error={errors.apiKey?.message} hint="بيتحفظ متشفر، ومحدش يقدر يشوفه تاني — ولا حتى من هنا.">
+        <PasswordInput id={`${provider}ApiKey`} dir="ltr" autoFocus autoComplete="off" spellCheck={false} placeholder={info.placeholder} invalid={Boolean(errors.apiKey)} {...register('apiKey')} />
       </Field>
       {submitError && <ErrorAlert error={submitError} title="المفتاح متحفظش" />}
       <div className="flex gap-2">
@@ -50,11 +69,12 @@ function KeyForm({ onDone }) {
 }
 
 /**
- * Owner: the SHEIN provider's key — pasted here while it is tried, instead of the server's settings. Where the key in
- * use comes from and its last characters; change it or remove it.
- *   <ApiKeyCard keyInfo={status.key} />
+ * Owner: a SHEIN provider's key — pasted here instead of the server's settings. Where the key in use comes from and
+ * its last characters; change it or remove it.
+ *   <ApiKeyCard provider="crawlora" keyInfo={status.keys.crawlora} />
  */
-export function ApiKeyCard({ keyInfo }) {
+export function ApiKeyCard({ provider, keyInfo }) {
+  const info = PROVIDERS[provider];
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [removeKey, removing] = useRemoveSheinKeyMutation();
@@ -63,8 +83,9 @@ export function ApiKeyCard({ keyInfo }) {
   const remove = async () => {
     if (!confirming) return setConfirming(true);
     try {
-      const status = await removeKey().unwrap();
-      toast.success(status.connected ? 'اتمسح — رجعنا لمفتاح السيرفر' : 'اتمسح المفتاح — الخدمة وقفت لحد ما تحط مفتاح');
+      const status = await removeKey(provider).unwrap();
+      const fallback = status.keys?.[provider]?.source === 'server';
+      toast.success(fallback ? 'اتمسح — رجعنا لمفتاح السيرفر' : 'اتمسح المفتاح');
     } catch {
       toast.error('مقدرناش نمسحه — جرب تاني');
     }
@@ -75,8 +96,8 @@ export function ApiKeyCard({ keyInfo }) {
     <Card>
       <CardHeader
         icon={KeyRound}
-        title="مفتاح خدمة شي إن"
-        description="اللي بنقرا بيه المنتجات من شي إن (omkar.cloud)."
+        title={info.title}
+        description={info.description}
         action={
           !editing && (
             <Button size="sm" variant="secondary" icon={Pencil} onClick={() => setEditing(true)}>
@@ -93,7 +114,7 @@ export function ApiKeyCard({ keyInfo }) {
         )}
 
         {editing ? (
-          <KeyForm onDone={() => setEditing(false)} />
+          <KeyForm provider={provider} onDone={() => setEditing(false)} />
         ) : source ? (
           <div className="space-y-2.5">
             <p className="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -111,12 +132,12 @@ export function ApiKeyCard({ keyInfo }) {
           </div>
         ) : (
           <p className="rounded-2xl bg-amber-50 px-3.5 py-3 text-sm leading-relaxed text-amber-900 ring-1 ring-amber-200">
-            لسه مفيش مفتاح — من غيره مش هنقدر نقرا لينكات شي إن.
+            {info.missing}
           </p>
         )}
 
-        <a href={OMKAR_KEYS} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-blush-700 hover:underline">
-          <ExternalLink className="size-3.5" aria-hidden /> هات المفتاح من omkar.cloud
+        <a href={info.keysUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-blush-700 hover:underline">
+          <ExternalLink className="size-3.5" aria-hidden /> هات المفتاح من {info.site}
         </a>
       </CardBody>
     </Card>

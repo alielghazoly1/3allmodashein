@@ -1,14 +1,16 @@
 import { RemoteImage, Skeleton } from '@3allmoda/ui';
 import { ReadingProgress } from '../components/ReadingProgress';
+import { useGetSheinStatusQuery } from '../sheinApi';
 import { PHOTO_SIZES, photoSrc, photoSrcSet } from './photos';
 
 /**
- * While SHEIN is read the first time (about a minute): the product's own photo and name at once — from the link's
+ * While SHEIN is read the first time (seconds with the fast provider, about a minute without): the product's own photo and name at once — from the link's
  * share page, free — the progress over the photo, and the shape of what is coming under it. A link without a share
  * page shows the shape alone.
  *   <ReadingPreview preview={reading.preview} startedAt={reading.startedAt} />
  */
 export function ReadingPreview({ preview, startedAt }) {
+  const fast = useGetSheinStatusQuery().data?.fast;
   return (
     <div className="space-y-4" aria-busy>
       <div className="relative">
@@ -29,7 +31,7 @@ export function ReadingPreview({ preview, startedAt }) {
             kind="product"
             startedAt={startedAt}
             title="بنجيب الألوان والمقاسات والسعر"
-            hint="أول مرة بتاخد حوالي دقيقة — خليك معانا."
+            hint={fast ? 'ثواني ويكون قدامك.' : 'أول مرة بتاخد حوالي دقيقة — خليك معانا.'}
             compact
           />
         </div>

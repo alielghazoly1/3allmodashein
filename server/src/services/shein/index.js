@@ -6,16 +6,18 @@ import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { ApiError } from '../../core/ApiError.js';
 import { SheinCache } from '../../models/SheinCache.js';
-import { removeSheinKey, saveSheinKey, sheinKey } from './apiKey.js';
+import { providerKey, removeProviderKey, saveProviderKey } from './apiKey.js';
 import { getSettings } from '../settings.js';
 import { inspectSheinLink } from './shareLinks.js';
 import { fetchBag, fetchProduct } from './omkar.js';
+import * as fast from './crawlora.js';
 
 /**
  * «تسعير شي إن»: a SHEIN link → the product (with its sizes) or the shared bag, from the Saudi store, in riyals.
  *
- * SHEIN's provider reads the page live: the first time it takes about a minute for a product and up to three for a
- * bag (then it answers in a second). So each reading is a job, run in the background (models/SheinCache):
+ * Two providers read SHEIN live: crawlora.net (./crawlora.js — products only, in seconds; used whenever its key is
+ * set) and omkar.cloud (./omkar.js — products in about a minute, shared bags in up to three). So each reading is a
+ * job, run in the background (models/SheinCache):
  *   startLookup(link, { fresh, productOnly })  — what was pasted (already cleaned by sheinLookupSchema);
  *                                                productOnly: the customers' tool — a bag link is refused for free
  *   startProduct(goodsId, { fresh })           — one product by id (another colour, the sizes of a bag item)
@@ -27,14 +29,17 @@ import { fetchBag, fetchProduct } from './omkar.js';
  * page to ask. Prices stay in riyals here — the pages turn them into pounds at the current rate.
  *
  * Runs in the background of a long-lived server (npm run dev, a VPS). On Vercel a function stops at its maxDuration
- * (vercel.json): longer readings need waitUntil and a longer maxDuration, or a worker, before going live there.
+ * (vercel.json): the reading is kept alive with waitUntil, within the function's maxDuration.
  * The feature lives in this folder, models/SheinCache.js and modules/admin/shein — remove those to remove it.
  */
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-/** Prices and stock change: a product is kept 30 minutes, a bag 10. */
-const KEEP_MS = { product: 30 * MINUTE, bag: 10 * MINUTE };
+/**
+ * Reading SHEIN takes seconds to a minute, opening a saved reading is instant: a product is kept 12 hours (whoever pastes it again
+ * that day gets it at once, for free — the team checks the price when it confirms the order), a bag 10 minutes.
+ */
+const KEEP_MS = { product: 12 * 60 * MINUTE, bag: 10 * MINUTE };
 /** A reading still pending after this is over (the provider gives up before: omkar.js). */
 const JOB_MAX_MS = 4 * MINUTE;
 /** A failed reading is kept just long enough for the page waiting on it to see why. */
@@ -109,7 +114,17 @@ async function withQuota(request) {
   }
 }
 
-const loadProduct = async (product) => ({ kind: 'product', product: (await withQuota(() => fetchProduct(product))).product });
+/**
+ * One product: by the fast provider when its key is set and the product's id is known, otherwise by omkar.
+ * `name`: the product's Arabic name from the shared link (the fast provider names it in English only).
+ */
+async function loadProduct(product, { name } = {}) {
+  if (/^\d+$/.test(String(product)) && (await providerKey('crawlora')).key) {
+    const read = (await fast.fetchProduct(String(product))).product;
+    return { kind: 'product', product: name ? { ...read, name } : read };
+  }
+  return { kind: 'product', product: (await withQuota(() => fetchProduct(product))).product };
+}
 const loadBag = async (link) => ({ kind: 'bag', bag: (await withQuota(() => fetchBag(link))).bag });
 
 /** A link we couldn't read beforehand: the provider decides — a product, otherwise a bag. */
@@ -196,7 +211,7 @@ export async function startLookup(link, { fresh = false, productOnly = false } =
 
   const load = () => {
     if (target.kind === 'bag') return loadBag(link);
-    if (target.kind === 'product') return loadProduct(target.goodsId);
+    if (target.kind === 'product') return loadProduct(target.goodsId, { name: target.preview?.name });
     return productOnly ? loadProduct(link) : loadUnknown(link);
   };
   return start(readingId(target), target.kind, load, { fresh, preview: target.preview ?? null });
@@ -212,25 +227,31 @@ export async function readJob(id) {
   return jobOf(doc);
 }
 
+const keyInfo = (key) => ({ source: key.source, hint: key.hint, updatedAt: key.updatedAt, unreadable: key.unreadable });
+
 export async function sheinStatus({ withKey = false } = {}) {
-  const [settings, quota, key] = await Promise.all([getSettings(), sheinQuota(), sheinKey()]);
+  const [settings, quota, omkar, crawlora] = await Promise.all([getSettings(), sheinQuota(), providerKey('omkar'), providerKey('crawlora')]);
   return {
-    connected: Boolean(key.key),
+    connected: Boolean(omkar.key || crawlora.key),
+    /** products are read in seconds (crawlora) */
+    fast: Boolean(crawlora.key),
+    /** shared bags can be read (omkar only) */
+    bags: Boolean(omkar.key),
     rate: settings.sarRate,
     quota,
     store: SHEIN_STORE,
-    // for the owner: where the key comes from and its last characters — never the key itself
-    ...(withKey && { key: { source: key.source, hint: key.hint, updatedAt: key.updatedAt, unreadable: key.unreadable } }),
+    // for the owner: where each key comes from and its last characters — never a key itself
+    ...(withKey && { keys: { omkar: keyInfo(omkar), crawlora: keyInfo(crawlora) } }),
   };
 }
 
 /**
- * The owner sets the provider's key from the dashboard (or removes it: back to the server's SHEIN_API_KEY). The
- * plan's counter and the readings that failed belong to the old key: forgotten.
+ * The owner sets a provider's key from the dashboard, or removes it (omkar: back to the server's SHEIN_API_KEY).
+ * The readings that failed belong to the old key, and omkar's plan counter to its old key: forgotten.
  */
-export async function setSheinKey(apiKey, adminId) {
-  await (apiKey ? saveSheinKey(apiKey, adminId) : removeSheinKey());
-  await SheinCache.deleteMany({ $or: [{ _id: QUOTA_ID }, { status: 'failed' }] });
+export async function setProviderKey(provider, apiKey, adminId) {
+  await (apiKey ? saveProviderKey(provider, apiKey, adminId) : removeProviderKey(provider));
+  await SheinCache.deleteMany({ $or: [...(provider === 'omkar' ? [{ _id: QUOTA_ID }] : []), { status: 'failed' }] });
 }
 
 /** The plan's calls left (null until the provider has answered once). */

@@ -2,7 +2,11 @@ import { z } from 'zod';
 import { ACTIVITY, PERMISSIONS as P, sheinGoodsIdSchema } from '@3allmoda/shared';
 import { getSettings, updateSettings } from '../../../services/settings.js';
 import { logActivity } from '../../../services/activity.js';
-import { JOB_ID, readJob, setSheinKey, sheinQuota, sheinStatus, startLookup, startProduct } from '../../../services/shein/index.js';
+import { PROVIDERS } from '../../../services/shein/apiKey.js';
+import { JOB_ID, readJob, setProviderKey, sheinQuota, sheinStatus, startLookup, startProduct } from '../../../services/shein/index.js';
+
+/** The activity log's name of each key (packages/shared SETTINGS_LABELS). */
+const KEY_SETTING = { omkar: 'sheinApiKey', crawlora: 'crawloraApiKey' };
 
 export const goodsParams = z.object({ goodsId: sheinGoodsIdSchema });
 export const freshBody = z.strictObject({ fresh: z.boolean().optional() });
@@ -46,16 +50,20 @@ export async function setRate(req, res) {
   res.json({ rate: settings.sarRate });
 }
 
-/** PATCH /admin/shein/key { apiKey } — the provider's key, pasted by the owner (saved encrypted, never sent back). */
+export const providerParams = z.object({ provider: z.enum(PROVIDERS) });
+
+/** PATCH /admin/shein/keys/:provider { apiKey } — a provider's key, pasted by the owner (saved encrypted, never sent back). */
 export async function setKey(req, res) {
-  await setSheinKey(req.validated.body.apiKey, req.admin._id);
-  await logActivity(req.admin, ACTIVITY.SETTINGS_UPDATED, { details: { changed: ['sheinApiKey'] } });
+  const { provider } = req.validated.params;
+  await setProviderKey(provider, req.validated.body.apiKey, req.admin._id);
+  await logActivity(req.admin, ACTIVITY.SETTINGS_UPDATED, { details: { changed: [KEY_SETTING[provider]] } });
   res.json(await sheinStatus({ withKey: true }));
 }
 
-/** DELETE /admin/shein/key — forget the dashboard's key (the server's SHEIN_API_KEY is used again, if any). */
+/** DELETE /admin/shein/keys/:provider — forget the dashboard's key (omkar: the server's SHEIN_API_KEY is used again). */
 export async function removeKey(req, res) {
-  await setSheinKey(null);
-  await logActivity(req.admin, ACTIVITY.SETTINGS_UPDATED, { details: { changed: ['sheinApiKey'] } });
+  const { provider } = req.validated.params;
+  await setProviderKey(provider, null);
+  await logActivity(req.admin, ACTIVITY.SETTINGS_UPDATED, { details: { changed: [KEY_SETTING[provider]] } });
   res.json(await sheinStatus({ withKey: true }));
 }

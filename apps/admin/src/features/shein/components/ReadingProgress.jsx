@@ -2,13 +2,16 @@ import { useEffect, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { formatDuration } from '@3allmoda/shared';
 import { cn, serverNow } from '@3allmoda/ui';
+import { useGetSheinStatusQuery } from '../sheinApi';
 
 /** How long SHEIN usually takes the first time (measured: a product ~50 seconds, a bag ~150). */
 const USUAL = {
-  product: { seconds: 60, title: 'بنقرا المنتج من شي إن', usually: 'أول مرة بتاخد حوالي دقيقة، وبعدها بيفتح على طول لمدة نص ساعة.' },
+  product: { seconds: 60, title: 'بنقرا المنتج من شي إن', usually: 'أول مرة بتاخد حوالي دقيقة، وبعدها بيفتح على طول لمدة 12 ساعة.' },
   bag: { seconds: 150, title: 'بنقرا السلة من شي إن', usually: 'أول مرة بتاخد من دقيقتين لـ 3 دقايق، وبعدها بتفتح على طول لمدة 10 دقايق.' },
   unknown: { seconds: 60, title: 'بنقرا اللينك من شي إن', usually: 'أول مرة بتاخد حوالي دقيقة.' },
 };
+/** A product with the fast provider (crawlora: measured 3–26 seconds). */
+const FAST_PRODUCT = { ...USUAL.product, seconds: 15, usually: 'بتاخد ثواني، وبعدها بيفتح على طول لمدة 12 ساعة.' };
 
 /** Seconds since `startedAt` (the server's clock), counting every second. */
 function useSecondsSince(startedAt) {
@@ -29,7 +32,8 @@ function useSecondsSince(startedAt) {
  * `hint` replaces the line under the bar (what customers read: no saved copies, no server).
  */
 export function ReadingProgress({ kind = 'unknown', startedAt, title, hint, compact = false, className }) {
-  const usual = USUAL[kind] ?? USUAL.unknown;
+  const fast = useGetSheinStatusQuery().data?.fast;
+  const usual = fast && kind === 'product' ? FAST_PRODUCT : (USUAL[kind] ?? USUAL.unknown);
   const seconds = useSecondsSince(startedAt);
   const progress = Math.min(0.95, 1 - Math.exp((-2.2 * seconds) / usual.seconds));
   const late = seconds > usual.seconds * 1.4;

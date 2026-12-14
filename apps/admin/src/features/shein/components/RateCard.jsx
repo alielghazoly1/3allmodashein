@@ -69,7 +69,7 @@ function QuotaMeter({ quota }) {
       <div className="h-2 overflow-hidden rounded-full bg-cream-200" role="progressbar" aria-valuemin={0} aria-valuemax={quota.limit} aria-valuenow={used}>
         <div className={cn('h-full rounded-full transition-[width]', low ? 'bg-rose-500' : 'bg-emerald-500')} style={{ width: `${percent}%` }} />
       </div>
-      {quota.resetsAt && <p className="text-[11px] text-ink-muted">بيتجدد {formatDate(quota.resetsAt)} — نفس اللينك تاني ببلاش لمدة شوية.</p>}
+      {quota.resetsAt && <p className="text-[11px] text-ink-muted">بيتجدد {formatDate(quota.resetsAt)} — نفس المنتج تاني ببلاش لمدة 12 ساعة.</p>}
     </div>
   );
 }
