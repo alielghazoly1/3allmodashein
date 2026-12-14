@@ -80,7 +80,7 @@ export function PaymentCard({ order, onViewImages }) {
               balance={payment.balance}
               priceSar={payment.orderPriceSar}
               rate={payment.sarRate}
-              hint={canEdit ? 'اكتب سعر الأوردر وسعر الريال من «تعديل» عشان يتحسب الباقي اللي العميل هيدفعه عند الاستلام.' : null}
+              hint="سعر الأوردر بالريال وسعر الريال بيكتبهم مسؤول التقسيم — وساعتها الباقي بيتحسب هنا لوحده."
             />
           </>
         ) : (

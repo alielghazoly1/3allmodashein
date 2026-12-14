@@ -17,8 +17,8 @@ describe('activity log — every action carries the name of who did it', () => {
     const shipper = await adminClient(['shipping'], 'hassan', 'Hassan Shipping');
     const buyer = await adminClient(['purchasing'], 'abdelrahman', 'Abdelrahman Buyer');
 
-    await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1500, orderPriceSar: 1200, sarRate: 13 });
-    await accountant.patch(`/api/admin/orders/${order.id}/payment`).send({ orderPriceSar: 1250, sarRate: 13 });
+    await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1500 });
+    await accountant.patch(`/api/admin/orders/${order.id}/payment`).send({ receivedAmount: 1250 });
     const gsh = await orderInGsh(buyer, [order.id]);
     await gshToSaudi(owner, gsh.body.batch.id);
     await sorter.post(`/api/admin/orders/${order.id}/status`).send({ status: 'in_warehouse' });
@@ -35,6 +35,10 @@ describe('activity log — every action carries the name of who did it', () => {
       ['order.sorted', 'Omar Sorter'],
       ['order.arrived', 'Omar Sorter'],
       ['order.ordered', 'Abdelrahman Buyer'],
+      // «مسؤول التقسيم» gives it the OK before it can be bought: the products, the price, the confirmation
+      ['order.split_confirmed', 'Salma Splitter'],
+      ['order.priced', 'Salma Splitter'],
+      ['order.products_updated', 'Salma Splitter'],
       ['order.payment_updated', 'Mariam Accountant'],
       ['order.payment_verified', 'Mariam Accountant'],
     ]);
@@ -46,7 +50,7 @@ describe('activity log — every action carries the name of who did it', () => {
     const forSorter = (await sorter.get(`/api/admin/orders/${order.id}`)).body.activity;
     expect(JSON.stringify(forSorter)).not.toMatch(/receivedAmount|orderPriceSar|sarRate|1500|1250/);
     const forOwner = (await owner.get(`/api/admin/orders/${order.id}`)).body.activity;
-    expect(forOwner.find((a) => a.action === 'order.payment_updated').details).toEqual({ orderPriceSar: { from: 1200, to: 1250 } });
+    expect(forOwner.find((a) => a.action === 'order.payment_updated').details).toEqual({ receivedAmount: { from: 1500, to: 1250 } });
 
     // The orders list shows the last step and who did it
     const rows = (await owner.get('/api/admin/orders')).body.items;

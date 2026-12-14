@@ -12,7 +12,7 @@ import { logActivities, logActivity, recentActivity, toActivityFor } from '../..
 import { toAdminOrder, toAdminOrderRow } from '../../../serializers/order.serializer.js';
 import { getSettings } from '../../../services/settings.js';
 import { assertTransition, transitionMany, transitionOrder } from '../../orders/order.service.js';
-import { linkPhoto, saveProducts } from './products.service.js';
+import { confirmSplit, linkPhoto, saveProducts, unconfirmSplit } from './products.service.js';
 import { addShortage, removeShortage, resolveShortage } from './shortages.service.js';
 
 const S = ORDER_STATUS;
@@ -60,6 +60,10 @@ export const ROW_FIELDS = {
   'shipment.reference': 1,
   'shipment.note': 1,
   openShortages: 1,
+  'split.confirmedAt': 1,
+  'split.rev': 1,
+  productsRev: 1,
+  'payment.verifiedAt': 1,
   createdAt: 1,
   updatedAt: 1,
   timeline: 1,
@@ -82,6 +86,7 @@ const DETAIL_POPULATE = [
   { path: 'batch', select: 'number stage shippingMethod tracking.number' },
   { path: 'shipment.waybill.uploadedBy', select: 'name' },
   { path: 'shipment.updatedBy', select: 'name' },
+  { path: 'split.confirmedBy', select: 'name' },
   { path: 'shortages.by', select: 'name' },
   { path: 'shortages.resolvedBy', select: 'name' },
   { path: 'request.attachments.linkedBy', select: 'name' },
@@ -128,20 +133,14 @@ export async function getOrder(req, res) {
 }
 
 export async function verifyPayment(req, res) {
-  const { receivedAmount, orderPriceSar, sarRate } = req.validated.body;
+  const { receivedAmount } = req.validated.body;
   const order = await findOrder(req.validated.params.id);
-  const extra = { ...(orderPriceSar !== undefined && { orderPriceSar }), ...(sarRate !== undefined && { sarRate }) };
 
   await transitionOrder(order, S.PAYMENT_VERIFIED, {
     admin: req.admin,
-    set: {
-      'payment.receivedAmount': receivedAmount,
-      ...Object.fromEntries(Object.entries(extra).map(([key, value]) => [`payment.${key}`, value])),
-      'payment.verifiedAt': new Date(),
-      'payment.verifiedBy': req.admin._id,
-    },
+    set: { 'payment.receivedAmount': receivedAmount, 'payment.verifiedAt': new Date(), 'payment.verifiedBy': req.admin._id },
   });
-  await logStep(req.admin, order, S.PAYMENT_VERIFIED, { receivedAmount, ...extra });
+  await logStep(req.admin, order, S.PAYMENT_VERIFIED, { receivedAmount });
   await sendOrder(res, order._id, req.admin);
 }
 
@@ -165,19 +164,32 @@ export async function updatePayment(req, res) {
     throw ApiError.conflict('لازم يتم تأكيد الدفع الأول قبل تعديل المبالغ');
   }
 
-  // only what really changed is saved and logged (from → to)
-  const set = {};
-  const changes = {};
-  for (const key of ['receivedAmount', 'orderPriceSar', 'sarRate']) {
-    const value = req.validated.body[key];
-    const before = order.payment?.[key] ?? null;
-    if (value === undefined || value === before) continue;
-    set[`payment.${key}`] = value;
-    changes[key] = { from: before, to: value };
+  const { receivedAmount } = req.validated.body;
+  const before = order.payment?.receivedAmount ?? null;
+  if (receivedAmount !== before) {
+    await Order.updateOne({ _id: order._id }, { $set: { 'payment.receivedAmount': receivedAmount } }, { runValidators: true });
+    await logActivity(req.admin, ACTIVITY.PAYMENT_UPDATED, { order, customer: order.customer, details: { receivedAmount: { from: before, to: receivedAmount } } });
   }
-  if (Object.keys(set).length) {
+  await sendOrder(res, order._id, req.admin);
+}
+
+/**
+ * PUT /admin/orders/:id/pricing — «مسؤول التقسيم» prices the order while splitting it: its price on SHEIN in riyals
+ * and this order's riyal rate (with the amount received they give what is left to pay on delivery). Only what changed
+ * is saved and logged (from → to).
+ */
+export async function setPricing(req, res) {
+  const order = await findOrder(req.validated.params.id);
+  if (order.status === S.DELIVERED) throw ApiError.conflict('الطلب اتوصل للعميل — مينفعش تغيّر سعره');
+  const changes = {};
+  for (const key of ['orderPriceSar', 'sarRate']) {
+    const before = order.payment?.[key] ?? null;
+    if (req.validated.body[key] !== before) changes[key] = { from: before, to: req.validated.body[key] };
+  }
+  if (Object.keys(changes).length) {
+    const set = Object.fromEntries(Object.entries(changes).map(([key, { to }]) => [`payment.${key}`, to]));
     await Order.updateOne({ _id: order._id }, { $set: set }, { runValidators: true });
-    await logActivity(req.admin, ACTIVITY.PAYMENT_UPDATED, { order, customer: order.customer, details: changes });
+    await logActivity(req.admin, ACTIVITY.ORDER_PRICED, { order, customer: order.customer, details: changes });
   }
   await sendOrder(res, order._id, req.admin);
 }
@@ -388,4 +400,16 @@ export async function linkImage(req, res) {
   const { id, ref } = req.validated.params;
   await linkPhoto({ orderId: id, ref, admin: req.admin, link: req.validated.body.link });
   await sendOrder(res, id, req.admin);
+}
+
+/** POST /admin/orders/:id/split/confirm { rev } — «تأكيد التقسيم». */
+export async function confirmOrderSplit(req, res) {
+  await confirmSplit({ orderId: req.validated.params.id, admin: req.admin, rev: req.validated.body.rev });
+  await sendOrder(res, req.validated.params.id, req.admin);
+}
+
+/** DELETE /admin/orders/:id/split/confirm — the confirmation taken back. */
+export async function unconfirmOrderSplit(req, res) {
+  await unconfirmSplit({ orderId: req.validated.params.id, admin: req.admin });
+  await sendOrder(res, req.validated.params.id, req.admin);
 }

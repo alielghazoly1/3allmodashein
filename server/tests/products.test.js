@@ -26,17 +26,17 @@ const saveProducts = (admin, orderId, body) => admin.put(`/api/admin/orders/${or
 describe('the order products the team prepares (team only)', () => {
   it('each product is a link, photos and/or a note — saved at once, and the customer never sees them', async () => {
     const { customer, order } = await orderWithBag();
-    const accountant = await adminClient(['accountant'], 'mariam', 'Mariam Accountant');
-    const buyer = await adminClient(['purchasing'], 'abdelrahman', 'Abdelrahman Buyer');
+    const splitter = await adminClient(['splitter'], 'mariam', 'Mariam Splitter');
+    const secondSplitter = await adminClient(['splitter'], 'abdelrahman', 'Abdelrahman Splitter');
     const sorter = await adminClient(['warehouse'], 'omar', 'Omar Sorter');
 
-    const first = await uploadPhoto(accountant);
-    const second = await uploadPhoto(accountant);
+    const first = await uploadPhoto(splitter);
+    const second = await uploadPhoto(splitter);
     expect(first.status).toBe(201);
     expect(first.body.upload).toMatchObject({ purpose: 'product', url: expect.stringContaining('https://'), thumbUrl: expect.stringContaining('https://') });
     expect(uploadImage).toHaveBeenCalledWith(expect.any(Buffer), { folder: 'orders/team-products' });
 
-    const saved = await saveProducts(accountant, order.id, {
+    const saved = await saveProducts(splitter, order.id, {
       rev: 0,
       products: [
         { link: inside(1), qty: '٢', note: 'مقاس M — أسود', images: [first.body.upload.id] },
@@ -47,28 +47,30 @@ describe('the order products the team prepares (team only)', () => {
     expect(saved.status).toBe(200);
     const { products } = saved.body.order;
     expect(products).toHaveLength(3);
-    expect(products[0]).toMatchObject({ link: inside(1), qty: 2, note: 'مقاس M — أسود', by: 'Mariam Accountant' });
+    expect(products[0]).toMatchObject({ link: inside(1), qty: 2, note: 'مقاس M — أسود', by: 'Mariam Splitter' });
     expect(products[0].images).toEqual([expect.objectContaining({ id: expect.any(String), thumbUrl: expect.stringContaining('https://') })]);
     expect(products[1]).toMatchObject({ link: '', note: '', qty: 1 });
     expect(products[2]).toMatchObject({ link: '', note: 'الشنطة الحمرا اللي في الفويس', images: [] });
-    expect(saved.body.order).toMatchObject({ productsRev: 1, productsBy: 'Mariam Accountant', productsLegacy: false });
+    expect(saved.body.order).toMatchObject({ productsRev: 1, productsBy: 'Mariam Splitter', productsLegacy: false });
     expect(saved.body.order.links).toEqual([BAG, PRODUCT]); // the customer's links are untouched
     expect(saved.body.activity[0]).toMatchObject({
       action: 'order.products_updated',
-      actor: { name: 'Mariam Accountant' },
+      actor: { name: 'Mariam Splitter' },
       details: { products: 3, pieces: 4, photos: 2 },
     });
     expect(await StaffUpload.countDocuments()).toBe(0); // the photos now belong to the order
 
-    // the whole team sees them (the sorter checks them when the bag arrives)… but only the payment reviewer and the GSH
-    // team prepare them
+    // the whole team sees them (the sorter checks them when the bag arrives)… but only «مسؤول التقسيم» prepares them —
+    // not the sorting team, nor the payment reviewer, nor the GSH buyer
     expect((await sorter.get(`/api/admin/orders/${order.id}`)).body.order.products).toHaveLength(3);
-    expect((await saveProducts(sorter, order.id, { rev: 1, products: [] })).status).toBe(403);
-    expect((await uploadPhoto(sorter)).status).toBe(403);
+    for (const other of [sorter, await adminClient(['accountant'], 'nour'), await adminClient(['purchasing'], 'karim')]) {
+      expect((await saveProducts(other, order.id, { rev: 1, products: [] })).status).toBe(403);
+      expect((await uploadPhoto(other)).status).toBe(403);
+    }
 
-    // the GSH buyer edits it: the photo moves to the first product, the note-only product goes
+    // another splitter edits it: the photo moves to the first product, the note-only product goes
     const [dress, photoOnly] = products;
-    const edited = await saveProducts(buyer, order.id, {
+    const edited = await saveProducts(secondSplitter, order.id, {
       rev: 1,
       products: [
         { id: dress.id, link: dress.link, qty: 1, note: dress.note, images: [dress.images[0].id, photoOnly.images[0].id] },
@@ -77,19 +79,19 @@ describe('the order products the team prepares (team only)', () => {
     });
     expect(edited.status).toBe(200);
     expect(edited.body.order.products.map((product) => [product.images.length, product.by])).toEqual([
-      [2, 'Mariam Accountant'], // who added it stays
-      [0, 'Abdelrahman Buyer'],
+      [2, 'Mariam Splitter'], // who added it stays
+      [0, 'Abdelrahman Splitter'],
     ]);
     expect(edited.body.order.productsRev).toBe(2);
     expect(deleteImages).toHaveBeenLastCalledWith([]); // no photo was dropped
 
     // a photo taken off the list is deleted from storage
     const kept = edited.body.order.products[0];
-    await saveProducts(buyer, order.id, { rev: 2, products: [{ id: kept.id, link: kept.link, images: [kept.images[1].id] }] });
+    await saveProducts(secondSplitter, order.id, { rev: 2, products: [{ id: kept.id, link: kept.link, images: [kept.images[1].id] }] });
     expect(deleteImages).toHaveBeenLastCalledWith([expect.stringContaining('orders/team-products')]);
 
     // someone saved meanwhile: an editor opened earlier never overwrites it
-    const stale = await saveProducts(accountant, order.id, { rev: 1, products: [{ note: 'قديم' }] });
+    const stale = await saveProducts(splitter, order.id, { rev: 1, products: [{ note: 'قديم' }] });
     expect(stale.status).toBe(409);
     expect(stale.body.code).toBe('PRODUCTS_CHANGED');
 
@@ -101,16 +103,16 @@ describe('the order products the team prepares (team only)', () => {
 
   it("only takes the member's own uploads, and names a photo that is gone", async () => {
     const { order } = await orderWithBag();
-    const accountant = await adminClient(['accountant'], 'mariam');
-    const buyer = await adminClient(['purchasing'], 'abdelrahman');
+    const splitter = await adminClient(['splitter'], 'mariam');
+    const secondSplitter = await adminClient(['splitter'], 'abdelrahman');
 
-    const photo = (await uploadPhoto(accountant)).body.upload;
-    const res = await saveProducts(buyer, order.id, { rev: 0, products: [{ link: inside(1) }, { images: [photo.id] }] });
+    const photo = (await uploadPhoto(splitter)).body.upload;
+    const res = await saveProducts(secondSplitter, order.id, { rev: 0, products: [{ link: inside(1) }, { images: [photo.id] }] });
     expect(res.status).toBe(422);
     expect(res.body.code).toBe('UPLOAD_MISSING');
     expect(res.body.errors).toEqual([{ field: 'products.1.images.0', message: expect.stringMatching(/مبقتش موجودة/) }]);
     expect(await StaffUpload.countDocuments({ claimedFor: { $exists: true } })).toBe(0); // released for its owner
-    expect((await saveProducts(accountant, order.id, { rev: 0, products: [{ images: [photo.id] }] })).status).toBe(200);
+    expect((await saveProducts(splitter, order.id, { rev: 0, products: [{ images: [photo.id] }] })).status).toBe(200);
   });
 
   it('explains every invalid product, row by row', async () => {

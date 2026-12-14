@@ -158,3 +158,45 @@ export async function linkPhoto({ orderId, ref, admin, link }) {
   if (!updated) throw ApiError.conflict(CHANGED, undefined, 'PRODUCTS_CHANGED');
   await logActivity(admin, ACTIVITY.PHOTO_LINKED, { order, customer: order.customer, details: { linked: Boolean(link), ...(number && { product: number }) } });
 }
+
+const NOT_SPLITTABLE = new Set([ORDER_STATUS.REJECTED, ORDER_STATUS.DELIVERED]);
+
+/**
+ * «تأكيد التقسيم» — whoever splits confirms the list (as seen at version `rev`) is what to buy: its own step, apart
+ * from the payment reviewer confirming the money. Saving the list again later keeps it, marked as edited after.
+ */
+export async function confirmSplit({ orderId, admin, rev }) {
+  const order = await Order.findById(orderId).select('status customer products.qty productsRev split payment.orderPriceSar payment.sarRate').lean();
+  if (!order) throw ApiError.notFound('الطلب ده مش موجود');
+  if (NOT_SPLITTABLE.has(order.status)) throw ApiError.conflict('مينفعش تأكد تقسيم طلب مرفوض أو اتوصل');
+  const products = order.products ?? [];
+  if (!products.length) throw ApiError.conflict('قسّم الطلب لمنتجات الأول، وبعدين أكّد التقسيم', undefined, 'SPLIT_EMPTY');
+  if (order.payment?.orderPriceSar == null || order.payment?.sarRate == null) {
+    throw ApiError.conflict('اكتب سعر الأوردر بالريال وسعر الريال في التقسيم الأول، وبعدين أكّد', undefined, 'SPLIT_UNPRICED');
+  }
+  if ((order.productsRev ?? 0) !== rev) throw ApiError.conflict(CHANGED, undefined, 'PRODUCTS_CHANGED');
+  if (order.split?.confirmedAt && order.split.rev === rev) return;
+
+  const updated = await Order.updateOne(
+    { _id: order._id, ...atRev(rev), status: { $nin: [...NOT_SPLITTABLE] } },
+    { $set: { split: { confirmedAt: new Date(), confirmedBy: admin._id, rev } } },
+  );
+  if (!updated.modifiedCount) throw ApiError.conflict(CHANGED, undefined, 'PRODUCTS_CHANGED');
+  await logActivity(admin, ACTIVITY.SPLIT_CONFIRMED, {
+    order,
+    customer: order.customer,
+    details: { products: products.length, pieces: products.reduce((sum, product) => sum + (product.qty ?? 1), 0) },
+  });
+}
+
+/** The confirmation taken back (the split needs another look). */
+export async function unconfirmSplit({ orderId, admin }) {
+  const order = await Order.findById(orderId).select('status customer split').lean();
+  if (!order) throw ApiError.notFound('الطلب ده مش موجود');
+  if (!order.split?.confirmedAt) return;
+  if (![ORDER_STATUS.PENDING, ORDER_STATUS.PAYMENT_VERIFIED].includes(order.status)) {
+    throw ApiError.conflict('الطلب اتطلب من شين خلاص — مينفعش تلغي تأكيد تقسيمه', undefined, 'SPLIT_LOCKED');
+  }
+  await Order.updateOne({ _id: order._id }, { $unset: { split: 1 } });
+  await logActivity(admin, ACTIVITY.SPLIT_UNCONFIRMED, { order, customer: order.customer });
+}

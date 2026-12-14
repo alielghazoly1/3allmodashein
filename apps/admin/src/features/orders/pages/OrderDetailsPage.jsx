@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowRight, Camera, History, MessagesSquare, NotebookPen, PackageX, Route, SearchX, Split, Truck, UserRound } from 'lucide-react';
-import { ORDER_STATUS as S, PERMISSIONS as P, PHOTOS, PRODUCTS, formatCount, formatDateTime, formatMoney, formatRelative } from '@3allmoda/shared';
+import { ORDER_STATUS as S, PERMISSIONS as P, PHOTOS, PRODUCTS, canSeeReceipt, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
 import {
   Button,
   Card,
@@ -16,7 +16,6 @@ import {
   RemoteImage,
   Skeleton,
   StatusBadge,
-  cn,
   useDocumentTitle,
 } from '@3allmoda/ui';
 import { useGetOrderQuery } from '../ordersApi';
@@ -30,6 +29,7 @@ import { RequestCard } from '../components/RequestCard';
 import { ProductsCard } from '../products/ProductsCard';
 import { ProductsEditorDialog } from '../products/ProductsEditorDialog';
 import { ShortagesCard } from '../shortages/ShortagesCard';
+import { ConfirmationsPanel } from '../components/ConfirmationsPanel';
 import { useCanSplitProducts } from '../products/useCanSplitProducts';
 import { WaybillSlot } from '../../shipping/components/WaybillSlot';
 import { ShipmentInfo } from '../../shipping/components/ShipmentInfo';
@@ -80,42 +80,15 @@ function ShipmentCard({ order, onView }) {
   );
 }
 
-/**
- * «صورة الدفع» on top of the page (whoever sees money): the receipt as a small square — a tap opens it — and how much
- * came, once the payment is checked.
- */
-function ReceiptChip({ order, onView }) {
-  if (!order.receipt) return null;
-  const amount = order.payment?.receivedAmount;
-  const remaining = order.payment?.balance?.remaining;
-  const rejected = order.status === S.REJECTED;
-  return (
-    <button
-      type="button"
-      onClick={onView}
-      className="group flex shrink-0 items-center gap-2.5 rounded-2xl bg-white p-1.5 pe-3 text-start shadow-sm ring-1 ring-line transition hover:ring-blush-300"
-      aria-label="فتح صورة الدفع"
-    >
-      <span className="block size-12 shrink-0 overflow-hidden rounded-xl bg-cream-200 ring-1 ring-line sm:size-14">
-        <RemoteImage src={order.receipt.thumbUrl} className="size-full" imgClassName="transition duration-300 group-hover:scale-110" />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-sm font-bold text-ink">صورة الدفع</span>
-        <span className={cn('block text-xs font-bold', amount != null ? 'text-emerald-700' : rejected ? 'text-rose-700' : 'text-amber-700')}>
-          {amount != null ? `وصل ${formatMoney(amount)}` : rejected ? 'الدفع اترفض' : 'لسه متراجعتش'}
-        </span>
-        {remaining > 0 && <span className="block text-[11px] font-semibold text-ink-muted">باقي {formatMoney(remaining)} عند الاستلام</span>}
-      </span>
-    </button>
-  );
-}
+/** Until the bag reaches the warehouse, everyone sees the order's two confirmations (later: whoever handles money / the split). */
+const EARLY = [S.PENDING, S.REJECTED, S.PAYMENT_VERIFIED, S.ORDERED];
 
 /**
  * The top of the page: the order's code with its stage, the customer's name right under it, and — before anything
  * else, above the payment check — «تقسيم المنتجات» (the order split into what to buy).
  */
 function OrderHeading({ order, onSplit, canSplit, onViewReceipt }) {
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
   const count = order.products.length;
   return (
     <header className="mb-6 space-y-3">
@@ -123,7 +96,7 @@ function OrderHeading({ order, onSplit, canSplit, onViewReceipt }) {
         <ArrowRight className="size-4" aria-hidden />
         الطلبات
       </Link>
-      <div className="flex items-start gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
             <h1 className="text-xl font-extrabold tracking-tight text-ink sm:text-2xl lg:text-[28px]">
@@ -155,7 +128,7 @@ function OrderHeading({ order, onSplit, canSplit, onViewReceipt }) {
             اتطلب {formatDateTime(order.createdAt)} · آخر تحديث {formatRelative(order.updatedAt)}
           </p>
         </div>
-        {can(P.FINANCE_READ) && <ReceiptChip order={order} onView={onViewReceipt} />}
+        {(canSeeReceipt(permissions) || EARLY.includes(order.status)) && <ConfirmationsPanel order={order} onViewReceipt={onViewReceipt} />}
       </div>
       {canSplit && (
         <Button size="lg" variant={count ? 'secondary' : 'dark'} icon={Split} onClick={onSplit} className="w-full sm:w-auto">

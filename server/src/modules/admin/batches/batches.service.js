@@ -1,4 +1,4 @@
-import { ACTIVITY, BATCH_STAGE, ORDER_STATUS as S } from '@3allmoda/shared';
+import { ACTIVITY, BATCH_STAGE, ORDER_STATUS as S, isSplitConfirmed } from '@3allmoda/shared';
 import { Batch } from '../../../models/Batch.js';
 import { Order } from '../../../models/Order.js';
 import { ApiError } from '../../../core/ApiError.js';
@@ -8,7 +8,8 @@ import { assertTransition, transitionMany } from '../../orders/order.service.js'
 /**
  * GSH (shared batches.js): paid orders bought on SHEIN as one order (under one or several SHEIN numbers), then one bag
  * on its way here: its tracking number → Saudi Arabia → our warehouse, each step after the one before it.
- * Orders enter a GSH only from «تم التحقق من الدفع» and move to «اتطلب من شين»; taking one out (or deleting the GSH)
+ * Orders enter a GSH only from «تم التحقق من الدفع» with their split confirmed by «مسؤول التقسيم» (and not edited since),
+ * and move to «اتطلب من شين»; taking one out (or deleting the GSH)
  * before the bag arrives puts it back where it was. The bag arriving moves all of its orders to «وصل المخزن».
  */
 
@@ -31,28 +32,42 @@ export async function findBatch(id) {
   return batch;
 }
 
-/** Each order must still be «تم التحقق من الدفع» and in no GSH — the others are named. */
-async function assertOrdersReady(orderIds) {
-  const orders = await Order.find({ _id: { $in: orderIds } }).select('code status batch').lean();
-  const found = new Map(orders.map((order) => [String(order._id), order]));
-  const blocked = orderIds.map((id) => found.get(id) ?? null).filter((order) => !order || order.status !== S.PAYMENT_VERIFIED || order.batch);
-  if (!blocked.length) return;
+/** isSplitConfirmed (shared) as one query condition: the move itself never takes an order that lost its OK meanwhile. */
+const SPLIT_CONFIRMED = { 'split.confirmedAt': { $exists: true }, $expr: { $eq: ['$split.rev', { $ifNull: ['$productsRev', 0] }] } };
 
-  const codes = blocked.filter(Boolean).map((order) => order.code);
-  throw ApiError.conflict(
-    codes.length
-      ? `الطلبات دي مينفعش تدخل GSH — لازم تكون «تم التحقق من الدفع» ومش في GSH تانية: ${codes.join('، ')}`
-      : 'في طلب مبقاش موجود — حدّث الصفحة وجرب تاني',
-    undefined,
-    'ORDERS_NOT_READY',
-  );
+/**
+ * Each order must still be «تم التحقق من الدفع», in no GSH, and its split confirmed — the others are named (the split
+ * ones apart: they wait for «مسؤول التقسيم», not for a refresh).
+ */
+async function assertOrdersReady(orderIds) {
+  const orders = await Order.find({ _id: { $in: orderIds } }).select('code status batch split productsRev').lean();
+  const found = new Map(orders.map((order) => [String(order._id), order]));
+  const list = orderIds.map((id) => found.get(id) ?? null);
+  if (list.some((order) => !order)) throw ApiError.conflict('في طلب مبقاش موجود — حدّث الصفحة وجرب تاني', undefined, 'ORDERS_NOT_READY');
+
+  const notReady = list.filter((order) => order.status !== S.PAYMENT_VERIFIED || order.batch).map((order) => order.code);
+  if (notReady.length) {
+    throw ApiError.conflict(
+      `الطلبات دي مينفعش تدخل GSH — لازم تكون «تم التحقق من الدفع» ومش في GSH تانية: ${notReady.join('، ')}`,
+      undefined,
+      'ORDERS_NOT_READY',
+    );
+  }
+  const notSplit = list.filter((order) => !isSplitConfirmed(order)).map((order) => order.code);
+  if (notSplit.length) {
+    throw ApiError.conflict(
+      `الطلبات دي لسه مسؤول التقسيم مأكدش تقسيمها — مينفعش تتطلب قبل ما ياخدوا الأوكي: ${notSplit.join('، ')}`,
+      undefined,
+      'ORDERS_NOT_SPLIT',
+    );
+  }
 }
 
 /** Moves the ready orders into the GSH (one write), counts them on it and logs who did it on every order. */
 async function moveIntoBatch(batch, orderIds, admin) {
   const { moved, skipped } = await transitionMany(orderIds, S.ORDERED, {
     admin,
-    filter: { batch: { $exists: false } },
+    filter: { batch: { $exists: false }, ...SPLIT_CONFIRMED },
     set: { batch: batch._id },
   });
   if (moved.length) await Batch.updateOne({ _id: batch._id }, { $inc: { ordersCount: moved.length } });

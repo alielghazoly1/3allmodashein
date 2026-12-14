@@ -22,10 +22,14 @@ describe('admin dashboard', () => {
 
     const verified = await accountant
       .post(`/api/admin/orders/${orderId}/verify-payment`)
-      .send({ receivedAmount: '1,500', orderPriceSar: '٣٥٠', sarRate: '13' }); // the price on SHEIN, in riyals (Arabic digits are fine), and its rate
+      .send({ receivedAmount: '1,500' }); // the amount only — the price is the splitter's
     expect(verified.status).toBe(200);
     expect(verified.body.order.status).toBe('payment_verified');
-    expect(verified.body.order.payment).toMatchObject({ receivedAmount: 1500, orderPriceSar: 350 });
+    expect(verified.body.order.payment).toMatchObject({ receivedAmount: 1500, orderPriceSar: null });
+    // the price in riyals (Arabic digits are fine) and its rate: the owner can, the payment reviewer can't
+    expect((await accountant.put(`/api/admin/orders/${orderId}/pricing`).send({ orderPriceSar: '350', sarRate: '13' })).status).toBe(403);
+    const priced = await owner.put(`/api/admin/orders/${orderId}/pricing`).send({ orderPriceSar: '٣٥٠', sarRate: '13' });
+    expect(priced.body.order.payment).toMatchObject({ orderPriceSar: 350, sarRate: 13 });
 
     // Not bought on SHEIN yet: the warehouse can't receive it, and only the GSH team can buy it.
     expect((await warehouse.post(`/api/admin/orders/${orderId}/status`).send({ status: 'in_warehouse' })).status).toBe(409);
@@ -137,7 +141,8 @@ describe('admin dashboard', () => {
     const owner = await adminClient(['owner']);
     const accountant = await adminClient(['accountant']);
 
-    await accountant.post(`/api/admin/orders/${orderId}/verify-payment`).send({ receivedAmount: 2000, orderPriceSar: 450.5, sarRate: 13 });
+    await accountant.post(`/api/admin/orders/${orderId}/verify-payment`).send({ receivedAmount: 2000 });
+    await owner.put(`/api/admin/orders/${orderId}/pricing`).send({ orderPriceSar: 450.5, sarRate: 13 });
 
     expect((await accountant.get('/api/admin/stats/overview')).status).toBe(403);
     const res = await owner.get('/api/admin/stats/overview?days=7');

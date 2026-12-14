@@ -4,9 +4,11 @@ import {
   PRODUCTS_EDIT_PERMISSIONS,
   UPLOAD_LIMITS,
   bulkStatusSchema,
+  orderPricingSchema,
   orderProductsSchema,
   rejectPaymentSchema,
   requestImageLinkSchema,
+  splitConfirmSchema,
   shipmentInfoSchema,
   shortageResolveSchema,
   shortageSchema,
@@ -30,7 +32,7 @@ router.use(requirePermission(P.ORDERS_READ));
 router.get('/', validate({ query: orders.ordersQuery }), orders.listOrders);
 router.get('/summary', orders.ordersSummary);
 // the riyal rates to offer while confirming a payment
-router.get('/sar-rates', requirePermission(P.PAYMENTS_REVIEW), orders.sarRates);
+router.get('/sar-rates', requireAnyPermission(...PRODUCTS_EDIT_PERMISSIONS), orders.sarRates);
 
 // Many orders, one step (permission depends on the step — checked by the order state machine).
 router.post('/bulk/status', validate({ body: bulkStatusSchema }), orders.bulkUpdateStatus);
@@ -63,6 +65,18 @@ router.put(
   validate({ ...byId, body: orderProductsSchema }),
   orders.updateProducts,
 );
+
+// The order's price in riyals and its riyal rate — by whoever splits it (the payment reviewer writes the amount only).
+router.put('/:id/pricing', requireAnyPermission(...PRODUCTS_EDIT_PERMISSIONS), validate({ ...byId, body: orderPricingSchema }), orders.setPricing);
+
+// «تأكيد التقسيم»: its own step, by whoever splits (apart from confirming the money) — and taken back.
+router.post(
+  '/:id/split/confirm',
+  requireAnyPermission(...PRODUCTS_EDIT_PERMISSIONS),
+  validate({ ...byId, body: splitConfirmSchema }),
+  orders.confirmOrderSplit,
+);
+router.delete('/:id/split/confirm', requireAnyPermission(...PRODUCTS_EDIT_PERMISSIONS), validate(byId), orders.unconfirmOrderSplit);
 
 // A customer's photo tied to the SHEIN link of the product it shows (whoever splits the order into products).
 router.patch(

@@ -1,4 +1,4 @@
-import { PERMISSIONS } from '@3allmoda/shared';
+import { canSeeReceipt } from '@3allmoda/shared';
 import { Activity } from '../models/Activity.js';
 import { logger } from '../config/logger.js';
 
@@ -72,7 +72,8 @@ export const toActivity = (row) => ({
 
 /** Same entry, without the amounts if `admin` can't see money. */
 export function toActivityFor(entry, admin) {
-  if (!entry.details || admin.permissions.includes(PERMISSIONS.FINANCE_READ)) return entry;
+  // the amounts: for whoever sees money, and whoever splits (they price the orders)
+  if (!entry.details || canSeeReceipt(admin.permissions)) return entry;
   const details = Object.fromEntries(Object.entries(entry.details).filter(([key]) => !FINANCE_KEYS.includes(key)));
   return { ...entry, details: Object.keys(details).length ? details : null };
 }

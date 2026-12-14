@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RATE_NEEDED, formatRate, orderBalance, previewBalance, updatePaymentSchema, verifyPaymentSchema } from '../src/index.js';
+import { formatRate, orderBalance, orderPricingSchema, previewBalance, updatePaymentSchema, verifyPaymentSchema } from '../src/index.js';
 
 describe('the order balance', () => {
   it('total = price × rate (whole pounds), the deposit share and what is left for delivery', () => {
@@ -24,15 +24,16 @@ describe('the order balance', () => {
     expect(previewBalance({ receivedAmount: '1500', orderPriceSar: '250', sarRate: '500' })).toBeNull();
   });
 
-  it('a price in riyals needs its rate', () => {
-    expect(verifyPaymentSchema.parse({ receivedAmount: '1500', orderPriceSar: '', sarRate: '' })).toEqual({ receivedAmount: 1500 });
-    expect(verifyPaymentSchema.parse({ receivedAmount: '1500', orderPriceSar: '250', sarRate: '13.5' })).toEqual({ receivedAmount: 1500, orderPriceSar: 250, sarRate: 13.5 });
-    const missing = verifyPaymentSchema.safeParse({ receivedAmount: '1500', orderPriceSar: '250' });
-    expect(missing.error.issues[0]).toMatchObject({ path: ['sarRate'], message: RATE_NEEDED });
-    expect(verifyPaymentSchema.safeParse({ receivedAmount: '1500', sarRate: '0.5' }).success).toBe(false);
-    expect(updatePaymentSchema.parse({ sarRate: '14' })).toEqual({ sarRate: 14 });
-    expect(updatePaymentSchema.safeParse({ orderPriceSar: '300' }).success).toBe(false);
-    expect(updatePaymentSchema.safeParse({}).success).toBe(false);
+  it('the payment reviewer writes the amount only; the splitter the price and its rate — both required', () => {
+    expect(verifyPaymentSchema.parse({ receivedAmount: '١٬٥٠٠' })).toEqual({ receivedAmount: 1500 });
+    expect(verifyPaymentSchema.safeParse({ receivedAmount: '1500', orderPriceSar: '250' }).success).toBe(false);
+    expect(updatePaymentSchema.parse({ receivedAmount: '1600' })).toEqual({ receivedAmount: 1600 });
+    expect(updatePaymentSchema.safeParse({ sarRate: '14' }).success).toBe(false);
+    expect(orderPricingSchema.parse({ orderPriceSar: '٢٥٠', sarRate: '١٣٫٥' })).toEqual({ orderPriceSar: 250, sarRate: 13.5 });
+    const noRate = orderPricingSchema.safeParse({ orderPriceSar: '250', sarRate: '' });
+    expect(noRate.error.issues[0].path).toEqual(['sarRate']);
+    expect(orderPricingSchema.safeParse({ orderPriceSar: '0', sarRate: '13' }).success).toBe(false);
+    expect(orderPricingSchema.safeParse({ orderPriceSar: '250', sarRate: '0.5' }).success).toBe(false);
   });
 
   it('formats a rate', () => {

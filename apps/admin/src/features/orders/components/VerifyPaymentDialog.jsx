@@ -5,27 +5,26 @@ import { BadgeCheck, Check, ZoomIn } from 'lucide-react';
 import { verifyPaymentSchema } from '@3allmoda/shared';
 import { Button, Modal, RemoteImage, applyServerErrors, notifyError } from '@3allmoda/ui';
 import { useVerifyPaymentMutation } from '../ordersApi';
-import { PaymentFields } from '../payment/PaymentFields';
+import { ReceivedAmountField } from '../payment/ReceivedAmountField';
 
-const FIELDS = ['receivedAmount', 'orderPriceSar', 'sarRate'];
+const FIELDS = ['receivedAmount'];
 
 /**
- * The payment reviewer confirms the money arrived: the amount received (EGP), the order's price on SHEIN (SAR) and
- * this order's riyal rate — the deposit and what is left to pay on delivery are shown as they type.
+ * The payment reviewer confirms the money arrived, and how much (EGP) — that is all: the order's price and its riyal
+ * rate are «مسؤول التقسيم»'s, while splitting it.
  */
 export function VerifyPaymentDialog({ order, open, onClose, onViewReceipt }) {
   const [verifyPayment] = useVerifyPaymentMutation();
   const {
     register,
     control,
-    setValue,
     handleSubmit,
     reset,
     setError,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(verifyPaymentSchema),
-    defaultValues: { receivedAmount: '', orderPriceSar: '', sarRate: '' },
+    defaultValues: { receivedAmount: '' },
   });
 
   const close = () => {
@@ -76,7 +75,7 @@ export function VerifyPaymentDialog({ order, open, onClose, onViewReceipt }) {
           </button>
         )}
 
-        <PaymentFields register={register} control={control} setValue={setValue} errors={errors} idPrefix="verify" autoFocus />
+        <ReceivedAmountField register={register} control={control} errors={errors} payment={order.payment} idPrefix="verify" autoFocus />
       </form>
     </Modal>
   );

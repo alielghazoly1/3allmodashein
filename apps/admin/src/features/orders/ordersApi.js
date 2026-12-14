@@ -43,13 +43,18 @@ export const ordersApi = api.injectEndpoints({
     /** The riyal rates to offer while confirming a payment → { current (the owner's), recent: [rates used last] } */
     getSarRates: build.query({ query: () => '/orders/sar-rates', providesTags: ['SarRates'] }),
 
-    // the amount received, the price in riyals and its rate (the balance is worked out by the server)
-    verifyPayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/verify-payment`, method: 'POST', body }), ['SarRates']),
+    // the payment reviewer: the money arrived, and how much
+    verifyPayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/verify-payment`, method: 'POST', body })),
     rejectPayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/reject`, method: 'POST', body })),
-    updatePayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/payment`, method: 'PATCH', body }), ['SarRates']),
+    updatePayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/payment`, method: 'PATCH', body })),
+    // «مسؤول التقسيم»: the order's price in riyals and its riyal rate (the balance is worked out by the server)
+    setPricing: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/pricing`, method: 'PUT', body }), ['SarRates']),
     updateStatus: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/status`, method: 'POST', body }), ['Batch']),
     // what to buy: links, photos and notes (team only) — the whole list, from the version the editor opened
     updateProducts: orderAction(build, ({ id, rev, products }) => ({ url: `/orders/${id}/products`, method: 'PUT', body: { rev, products } })),
+    // «تأكيد التقسيم»: its own step (the list as seen at `rev`), apart from confirming the money — and taken back
+    confirmSplit: orderAction(build, ({ id, rev }) => ({ url: `/orders/${id}/split/confirm`, method: 'POST', body: { rev } })),
+    unconfirmSplit: orderAction(build, (id) => ({ url: `/orders/${id}/split/confirm`, method: 'DELETE' })),
     // uploadId → live upload progress of the photos (useUploadProgress)
     sortOrder: orderAction(build, ({ id, formData, uploadId }) => ({ url: `/orders/${id}/sort`, method: 'POST', body: formData, uploadId })),
     // the waybill photo (بوليصة الشحن): a new one replaces the old one
@@ -88,8 +93,11 @@ export const {
   useVerifyPaymentMutation,
   useRejectPaymentMutation,
   useUpdatePaymentMutation,
+  useSetPricingMutation,
   useUpdateStatusMutation,
   useUpdateProductsMutation,
+  useConfirmSplitMutation,
+  useUnconfirmSplitMutation,
   useSortOrderMutation,
   useSetWaybillMutation,
   useRemoveWaybillMutation,

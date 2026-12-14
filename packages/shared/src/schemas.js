@@ -287,6 +287,14 @@ export const requestImageLinkSchema = z.strictObject({
 });
 
 /**
+ * POST /admin/orders/:id/split/confirm — «تأكيد التقسيم»: the split, as seen at version `rev`, is what to buy (its own
+ * step, by whoever splits — after the payment reviewer confirmed the money).
+ */
+export const splitConfirmSchema = z.strictObject({
+  rev: z.number({ error: 'حدّث الصفحة وجرب تاني' }).int().min(0),
+});
+
+/**
  * PUT /admin/orders/:id/products — the whole list, as the editor shows it. `rev` is the version the editor started
  * from: if someone saved in between, nothing is overwritten (409 — refresh and edit the latest list).
  */

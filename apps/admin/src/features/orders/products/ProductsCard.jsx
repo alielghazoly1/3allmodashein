@@ -1,7 +1,9 @@
-import { Check, Copy, ExternalLink, ImageIcon, Info, PackageOpen, Split, StickyNote } from 'lucide-react';
+import { BadgeCheck, Check, Copy, ExternalLink, ImageIcon, Info, PackageOpen, Split, StickyNote, TriangleAlert, Undo2 } from 'lucide-react';
 import { PIECES, PRODUCTS, describeSheinLink, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
 import { Avatar, Button, Card, CardBody, CopyButton, RemoteImage, cn, useClipboard } from '@3allmoda/ui';
 import { useCanSplitProducts } from './useCanSplitProducts';
+import { useSplitConfirmation } from './useSplitConfirmation';
+import { PricingForm } from '../payment/PricingForm';
 
 const pieceCount = (products) => products.reduce((sum, product) => sum + (product.qty ?? 1), 0);
 
@@ -94,6 +96,58 @@ function ProductTile({ product, number, onViewImages }) {
 }
 
 /**
+ * «تأكيد التقسيم» under the list — its own step, apart from confirming the money: who confirmed it and when, a
+ * warning when the list was saved again after, or the button for whoever splits.
+ */
+function SplitConfirmation({ order }) {
+  const split = useSplitConfirmation(order);
+  const confirmed = order.split;
+  if (!confirmed && !split.canConfirm) return null;
+
+  if (confirmed && !confirmed.edited) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-emerald-50 px-3 py-2.5 text-sm ring-1 ring-emerald-200">
+        <BadgeCheck className="size-4 shrink-0 text-emerald-600" aria-hidden />
+        <span className="font-bold text-emerald-900" title={formatDateTime(confirmed.at)}>
+          التقسيم متأكد · {confirmed.by ?? 'عضو اتشال'}
+          <span className="font-normal text-emerald-800/70"> · {formatRelative(confirmed.at)}</span>
+        </span>
+        {split.canConfirm && (
+          <Button size="sm" variant="ghost" icon={Undo2} loading={split.busy} onClick={split.undo} className="ms-auto">
+            إلغاء التأكيد
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  if (!split.priced) {
+    return (
+      <p className="flex items-center gap-2 rounded-2xl bg-cream-50 px-3 py-2.5 text-sm font-semibold text-ink-soft ring-1 ring-line">
+        <Split className="size-4 shrink-0 text-ink-muted" aria-hidden /> اكتب سعر الأوردر وسعر الريال فوق واحفظ، وبعدين أكّد التقسيم.
+      </p>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-2 rounded-2xl px-3 py-2.5 text-sm ring-1',
+        confirmed ? 'bg-amber-50 ring-amber-200' : 'bg-cream-50 ring-line',
+      )}
+    >
+      {confirmed ? <TriangleAlert className="size-4 shrink-0 text-amber-600" aria-hidden /> : <Split className="size-4 shrink-0 text-ink-muted" aria-hidden />}
+      <span className={cn('min-w-0 flex-1 font-semibold', confirmed ? 'text-amber-900' : 'text-ink-soft')}>
+        {confirmed ? `المنتجات اتعدّلت بعد ما ${confirmed.by ?? 'عضو'} أكّد التقسيم — راجعها وأكّد تاني` : 'راجعت المنتجات مع طلب العميل؟ أكّد التقسيم عشان تبقى جاهزة تتطلب.'}
+      </span>
+      <Button size="sm" variant="success" icon={BadgeCheck} loading={split.confirming} onClick={split.confirm}>
+        تأكيد التقسيم
+      </Button>
+    </div>
+  );
+}
+
+/**
  * What to buy for this order, as the team split it (team only — the customer keeps seeing what they sent): each
  * product a SHEIN link, photos and/or a note. Opened for editing from «تقسيم المنتجات» (`onEdit`).
  */
@@ -173,6 +227,10 @@ export function ProductsCard({ order, onViewImages, onEdit }) {
             {order.productsAt && ` · ${formatRelative(order.productsAt)}`}
           </p>
         )}
+
+        {/* the splitter's job, after the list: price the order, then confirm the split */}
+        {canSplit && order.payment && products.length > 0 && <PricingForm order={order} />}
+        {products.length > 0 && !order.productsLegacy && <SplitConfirmation order={order} />}
       </CardBody>
     </Card>
   );

@@ -3,12 +3,10 @@ import { parseAmount } from './schemas.js';
 import { SAR_RATE_LIMITS } from './shein.js';
 
 /**
- * An order's money (team: payment reviewer · customer: what is left to pay).
- *
- * When the payment is confirmed, the reviewer writes three numbers:
- *   receivedAmount — the pounds that really arrived (the deposit)
- *   orderPriceSar  — the order's price on SHEIN, in Saudi riyals
- *   sarRate        — the pounds of one riyal for this order (the reviewer's own number: 12.5, 13, 14…)
+ * An order's money (team · customer: what is left to pay). Three numbers, by two people:
+ *   receivedAmount — the pounds that really arrived (the deposit): the payment reviewer, confirming the money
+ *   orderPriceSar  — the order's price on SHEIN, in Saudi riyals    ┐ «مسؤول التقسيم», while splitting the order
+ *   sarRate        — the pounds of one riyal for this order          ┘ (their own number: 12.5, 13, 14…)
  * Everything else is worked out from them, here only, the same way on the server, the dashboard and the customer's
  * page: the order's total in pounds, the share paid as a deposit, and what is left to pay when the order is delivered.
  * Only the three numbers are stored — a corrected rate or price corrects every figure at once.
@@ -26,45 +24,32 @@ const amountNumber = (label) =>
 const requiredPositiveAmount = (label) =>
   z.preprocess(parseAmount, amountNumber(label).gt(0, `${label} لازم يكون أكبر من صفر`)).transform(round2);
 
-const optionalAmount = (label) => z.preprocess(parseAmount, amountNumber(label).optional()).transform(round2);
-
 /** One riyal in pounds, for one order (Arabic digits and «١٣٫٥» welcome). */
-const optionalRate = z
+const rateSchema = z
   .preprocess(
     parseAmount,
     z
       .number({ error: 'اكتب سعر الريال بالأرقام' })
       .min(SAR_RATE_LIMITS.min, `سعر الريال لازم يكون ${SAR_RATE_LIMITS.min} جنيه أو أكتر`)
-      .max(SAR_RATE_LIMITS.max, `سعر الريال كبير جداً — اكتب سعر الريال الواحد بالجنيه (أقل من ${SAR_RATE_LIMITS.max})`)
-      .optional(),
+      .max(SAR_RATE_LIMITS.max, `سعر الريال كبير جداً — اكتب سعر الريال الواحد بالجنيه (أقل من ${SAR_RATE_LIMITS.max})`),
   )
   .transform(round2);
 
-export const RATE_NEEDED = 'اكتب سعر الريال عشان نحسب الديبوزيت والباقي';
+/** POST /admin/orders/:id/verify-payment — the payment reviewer: the money arrived, and how much. */
+export const verifyPaymentSchema = z.strictObject({
+  receivedAmount: requiredPositiveAmount('المبلغ اللي وصل'),
+});
 
-/** A price in riyals means nothing in pounds without its rate. */
-const priceNeedsRate = (data, ctx) => {
-  if (data.orderPriceSar !== undefined && data.sarRate === undefined) ctx.addIssue({ code: 'custom', path: ['sarRate'], message: RATE_NEEDED });
-};
+/** PATCH /admin/orders/:id/payment — the amount received, corrected. */
+export const updatePaymentSchema = z.strictObject({
+  receivedAmount: requiredPositiveAmount('المبلغ اللي وصل'),
+});
 
-/** POST /admin/orders/:id/verify-payment */
-export const verifyPaymentSchema = z
-  .strictObject({
-    receivedAmount: requiredPositiveAmount('المبلغ الواصل'),
-    orderPriceSar: optionalAmount('سعر الأوردر'),
-    sarRate: optionalRate,
-  })
-  .superRefine(priceNeedsRate);
-
-/** PATCH /admin/orders/:id/payment — what changed (a field left out stays as it is). */
-export const updatePaymentSchema = z
-  .strictObject({
-    receivedAmount: optionalAmount('المبلغ الواصل').refine((v) => v === undefined || v > 0, 'المبلغ الواصل لازم يكون أكبر من صفر'),
-    orderPriceSar: optionalAmount('سعر الأوردر'),
-    sarRate: optionalRate,
-  })
-  .refine((data) => Object.values(data).some((value) => value !== undefined), { error: 'اكتب المبلغ الواصل أو سعر الأوردر' })
-  .superRefine(priceNeedsRate);
+/** PUT /admin/orders/:id/pricing — «مسؤول التقسيم»: the order's price in riyals and this order's riyal rate. */
+export const orderPricingSchema = z.strictObject({
+  orderPriceSar: requiredPositiveAmount('سعر الأوردر بالريال'),
+  sarRate: rateSchema,
+});
 
 /**
  * The order's balance, from its three numbers (null until all three are known):

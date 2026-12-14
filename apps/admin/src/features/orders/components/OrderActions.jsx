@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BadgeCheck, Boxes, CircleCheckBig, CircleX, Hourglass, House, PackageCheck, PackageOpen, PackagePlus, Truck, Warehouse } from 'lucide-react';
+import { BadgeCheck, Boxes, CircleCheckBig, CircleX, Hourglass, House, PackageCheck, PackageOpen, PackagePlus, Split, Truck, Warehouse } from 'lucide-react';
 import { ORDER_STATUS as S, PERMISSIONS as P, availableTransitions, canEditProducts, nextResponsiblePermission } from '@3allmoda/shared';
 import { Button, Card, CardBody, CardHeader } from '@3allmoda/ui';
 import { usePermissions } from '../../auth/useAuth';
@@ -42,6 +42,8 @@ export function OrderActions({ order, onViewReceipt }) {
   const productsMissing = canEditProducts(permissions) && !order.products?.length && [S.PENDING, S.PAYMENT_VERIFIED].includes(order.status);
   const close = () => setDialog(null);
   const idle = idleMessage(order.status);
+  // no GSH before «مسؤول التقسيم» gives the order its OK (and again after the list is edited)
+  const splitReady = Boolean(order.split) && !order.split.edited;
 
   return (
     <Card className="border-blush-200/80">
@@ -49,7 +51,14 @@ export function OrderActions({ order, onViewReceipt }) {
       <CardBody className="space-y-2.5">
         {actions.length > 0 ? (
           actions.map((status) =>
-            status === S.ORDERED ? (
+            status === S.ORDERED && !splitReady ? (
+              <p key={status} className="flex items-center gap-2.5 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
+                <Split className="size-5 shrink-0 text-amber-600" aria-hidden />
+                {order.split?.edited
+                  ? 'التقسيم اتعدّل بعد التأكيد — مستني مسؤول التقسيم يأكده تاني قبل ما يتطلب في GSH.'
+                  : 'مستني مسؤول التقسيم يقسّم الطلب ويأكده — ومينفعش يتطلب في GSH قبلها.'}
+              </p>
+            ) : status === S.ORDERED ? (
               // bought on SHEIN: in a new GSH (its SHEIN order number), or one made already
               <div key={status} className="space-y-2">
                 <Button size="lg" icon={Boxes} fullWidth onClick={() => setDialog('new-gsh')}>

@@ -103,11 +103,34 @@ export function createOrderFromOlderPage(c, { links = [SHEIN_LINK], note, addres
 let gshCount = 0;
 export const newGshNumber = () => `GSH5Y8K2000${String((gshCount += 1)).padStart(4, '0')}`;
 
+let splitters = 0;
+
 /**
- * Paid orders bought on SHEIN as one GSH (they move to «ordered») — `buyer` holds batches:manage.
- * Resolves with the API's answer ({ batch, … }).
+ * «مسؤول التقسيم» gives paid orders their OK — what an order needs before it can be bought on SHEIN: its products (one
+ * is added if it has none), its price and riyal rate (if not priced yet), then the split confirmed.
  */
-export function orderInGsh(buyer, orderIds, details = {}) {
+export async function splitOrders(orderIds) {
+  splitters += 1;
+  const splitter = await adminClient(['splitter'], `splitter-${splitters}`, 'Salma Splitter');
+  for (const id of orderIds) {
+    let { order } = (await splitter.get(`/api/admin/orders/${id}`)).body;
+    if (!order.products.length) {
+      const saved = await splitter.put(`/api/admin/orders/${id}/products`).send({ rev: order.productsRev, products: [{ link: 'https://ar.shein.com/A-p-11112222.html' }] });
+      if (saved.status !== 200) throw new Error(`Split failed: ${saved.status} ${JSON.stringify(saved.body)}`);
+      order = saved.body.order;
+    }
+    if (order.payment?.orderPriceSar == null) await splitter.put(`/api/admin/orders/${id}/pricing`).send({ orderPriceSar: 100, sarRate: 13 });
+    const ok = await splitter.post(`/api/admin/orders/${id}/split/confirm`).send({ rev: order.productsRev });
+    if (ok.status !== 200) throw new Error(`Split confirm failed: ${ok.status} ${JSON.stringify(ok.body)}`);
+  }
+}
+
+/**
+ * Paid orders bought on SHEIN as one GSH (they move to «ordered») — `buyer` holds batches:manage. Each is split and
+ * confirmed first (`{ split: false }` skips it, to see the GSH refuse them). Resolves with the API's answer ({ batch, … }).
+ */
+export async function orderInGsh(buyer, orderIds, { split = true, ...details } = {}) {
+  if (split) await splitOrders(orderIds);
   return buyer.post('/api/admin/batches').send({ numbers: [newGshNumber()], orderIds, ...details });
 }
 

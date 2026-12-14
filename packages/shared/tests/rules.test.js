@@ -3,6 +3,7 @@ import {
   ACTIVITY_GROUPS,
   ACTIVITY_LIST,
   ACTIVITY_META,
+  isSplitConfirmed,
   activitiesOfGroup,
   describeSheinLink,
   settingsSchema,
@@ -251,12 +252,8 @@ describe('validation schemas', () => {
   });
 
   it('payment amounts accept Arabic digits and must be positive', () => {
-    // the amount received (EGP), the order's price on SHEIN in riyals and its rate — no cost, no note
-    expect(verifyPaymentSchema.parse({ receivedAmount: '٢٬٥٠٠', orderPriceSar: '350.555', sarRate: '١٣٫٥' })).toEqual({
-      receivedAmount: 2500,
-      orderPriceSar: 350.56,
-      sarRate: 13.5,
-    });
+    // the amount received (EGP) only — the price and its rate are the splitter's; no cost, no note
+    expect(verifyPaymentSchema.parse({ receivedAmount: '٢٬٥٠٠٫٥' })).toEqual({ receivedAmount: 2500.5 });
     expect(verifyPaymentSchema.safeParse({ receivedAmount: 100, orderCost: 50 }).success).toBe(false);
     expect(verifyPaymentSchema.safeParse({ receivedAmount: 100, note: 'رسالة' }).success).toBe(false);
     expect(verifyPaymentSchema.safeParse({ receivedAmount: '0' }).success).toBe(false);
@@ -335,8 +332,11 @@ describe('splitting a bag link into products', () => {
     expect(orderProductsSchema.safeParse({ products: [] }).success).toBe(false); // the version is required
     expect(orderProductsSchema.parse({ rev: 0, products: [] }).products).toEqual([]); // a list can be emptied
 
-    expect(canEditProducts(permissionsForRoles(['accountant']))).toBe(true);
-    expect(canEditProducts(permissionsForRoles(['purchasing']))).toBe(true);
+    // one person's job: «مسؤول التقسيم» (and the owner) — the payment reviewer and the GSH buyer no longer split
+    expect(canEditProducts(permissionsForRoles(['splitter']))).toBe(true);
+    expect(canEditProducts(permissionsForRoles(['owner']))).toBe(true);
+    expect(canEditProducts(permissionsForRoles(['accountant']))).toBe(false);
+    expect(canEditProducts(permissionsForRoles(['purchasing']))).toBe(false);
     expect(canEditProducts(permissionsForRoles(['warehouse']))).toBe(false);
   });
 });
@@ -682,5 +682,14 @@ describe('late orders and conversations', () => {
     expect([1, 2, 3, 100].map((n) => formatCount(n, PRODUCTS))).toEqual(['منتج واحد', 'منتجين', '3 منتجات', '100 منتج']);
     expect([0, 1, 2, 10, 11].map((n) => formatCount(n, PHOTOS))).toEqual(['مفيش صور', 'صورة واحدة', 'صورتين', '10 صور', '11 صورة']);
     expect([1, 2, 7].map((n) => formatCount(n, LINKS))).toEqual(['لينك واحد', 'لينكين', '7 لينكات']);
+  });
+});
+
+describe('isSplitConfirmed — may the order enter a GSH', () => {
+  it('only with the OK of «مسؤول التقسيم», on the list as it is now', () => {
+    expect(isSplitConfirmed({})).toBe(false);
+    expect(isSplitConfirmed({ productsRev: 2, split: { confirmedAt: new Date(), rev: 2 } })).toBe(true);
+    expect(isSplitConfirmed({ productsRev: 3, split: { confirmedAt: new Date(), rev: 2 } })).toBe(false); // edited after
+    expect(isSplitConfirmed({ productsRev: 2, split: { rev: 2 } })).toBe(false);
   });
 });

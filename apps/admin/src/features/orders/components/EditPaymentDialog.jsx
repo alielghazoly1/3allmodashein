@@ -5,31 +5,30 @@ import { PencilLine, Save } from 'lucide-react';
 import { updatePaymentSchema } from '@3allmoda/shared';
 import { Button, Modal, applyServerErrors, notifyError } from '@3allmoda/ui';
 import { useUpdatePaymentMutation } from '../ordersApi';
-import { PaymentFields } from '../payment/PaymentFields';
+import { ReceivedAmountField } from '../payment/ReceivedAmountField';
 
-const FIELDS = ['receivedAmount', 'orderPriceSar', 'sarRate'];
+const FIELDS = ['receivedAmount'];
 const asText = (value) => (value == null ? '' : String(value));
 
-/** Correcting an order's amounts: the same three numbers as the confirmation, the balance worked out again live. */
+/** The payment reviewer corrects the amount received (the price and its rate are the splitter's). */
 export function EditPaymentDialog({ order, open, onClose }) {
   const [updatePayment] = useUpdatePaymentMutation();
   const payment = order.payment ?? {};
   const {
     register,
     control,
-    setValue,
     handleSubmit,
     setError,
     formState: { errors, isSubmitting, isDirty },
   } = useForm({
     resolver: zodResolver(updatePaymentSchema),
-    values: { receivedAmount: asText(payment.receivedAmount), orderPriceSar: asText(payment.orderPriceSar), sarRate: asText(payment.sarRate) },
+    values: { receivedAmount: asText(payment.receivedAmount) },
   });
 
   const onSubmit = handleSubmit(async (values) => {
     try {
       await updatePayment({ id: order.id, ...values }).unwrap();
-      toast.success('اتحفظت المبالغ — والباقي اتحسب تاني');
+      toast.success('اتحفظ المبلغ اللي وصل — والباقي اتحسب تاني');
       onClose();
     } catch (err) {
       if (!applyServerErrors(err, setError, FIELDS)) notifyError(err);
@@ -41,7 +40,7 @@ export function EditPaymentDialog({ order, open, onClose }) {
       open={open}
       onClose={onClose}
       icon={PencilLine}
-      title="تعديل مبالغ الطلب"
+      title="تعديل المبلغ اللي وصل"
       description={`طلب ${order.code}`}
       footer={
         <>
@@ -55,7 +54,7 @@ export function EditPaymentDialog({ order, open, onClose }) {
       }
     >
       <form id="edit-payment-form" onSubmit={onSubmit} noValidate>
-        <PaymentFields register={register} control={control} setValue={setValue} errors={errors} idPrefix="edit-payment" />
+        <ReceivedAmountField register={register} control={control} errors={errors} payment={payment} idPrefix="edit-payment" />
       </form>
     </Modal>
   );

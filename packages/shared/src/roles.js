@@ -25,6 +25,11 @@ export const PERMISSIONS = Object.freeze({
   BATCHES_MANAGE: 'batches:manage',
   TRACKING_MANAGE: 'tracking:manage',
   SAUDI_RECEIVE: 'saudi:receive',
+  /**
+   * «تقسيم المنتجات»: split an order into what to buy, price it (the order in riyals and its riyal rate — which
+   * gives what is left to pay on delivery) and confirm the split. One person's job, apart from confirming the money.
+   */
+  PRODUCTS_SPLIT: 'products:split',
   /** «تسعير شي إن»: read a SHEIN product / bag link from the Saudi store and price it in pounds (shein.js). */
   SHEIN_LOOKUP: 'shein:lookup',
 });
@@ -33,6 +38,7 @@ export const ROLES = Object.freeze({
   OWNER: 'owner',
   ACCOUNTANT: 'accountant',
   PURCHASING: 'purchasing',
+  SPLITTER: 'splitter',
   TRACKING: 'tracking',
   SAUDI: 'saudi',
   WAREHOUSE: 'warehouse',
@@ -50,12 +56,17 @@ export const ROLE_META = Object.freeze({
   },
   [ROLES.ACCOUNTANT]: {
     label: 'مراجع المدفوعات',
-    description: 'مراجعة الوصولات، تأكيد أو رفض الدفع وتسجيل المبلغ الواصل',
+    description: 'مراجعة الوصولات، تأكيد أو رفض الدفع وتسجيل المبلغ اللي وصل',
     permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.FINANCE_READ, P.PAYMENTS_REVIEW],
+  },
+  [ROLES.SPLITTER]: {
+    label: 'مسؤول التقسيم',
+    description: 'تقسيم طلب العميل لمنتجات، كتابة سعر الأوردر بالريال وسعر الريال (والباقي بيتحسب)، وتأكيد التقسيم',
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.PRODUCTS_SPLIT],
   },
   [ROLES.PURCHASING]: {
     label: 'مسؤول الـ GSH',
-    description: 'طلب الأوردرات المدفوعة من شين وتجميعها في GSH، وتجهيز منتجات كل طلب',
+    description: 'طلب الأوردرات المتقسمة من شين وتجميعها في GSH',
     permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.BATCHES_READ, P.BATCHES_MANAGE],
   },
   [ROLES.TRACKING]: {
@@ -96,7 +107,16 @@ export function rolesHavePermission(roles, permission) {
   return roles.some((role) => ROLE_META[role]?.permissions.includes(permission));
 }
 
-/** Who prepares an order's product list (links, photos and notes — team only): the payment reviewer and the GSH buyer. */
-export const PRODUCTS_EDIT_PERMISSIONS = Object.freeze([P.PAYMENTS_REVIEW, P.BATCHES_MANAGE]);
+/**
+ * Who splits an order (its product list — links, photos, notes —, its price in riyals and riyal rate, and the split's
+ * confirmation): «مسؤول التقسيم» (and the owner). The payment reviewer only confirms the money and its amount.
+ */
+export const PRODUCTS_EDIT_PERMISSIONS = Object.freeze([P.PRODUCTS_SPLIT]);
 
 export const canEditProducts = (permissions = []) => PRODUCTS_EDIT_PERMISSIONS.some((permission) => permissions.includes(permission));
+
+/**
+ * Who sees the order's payment (the receipt photo, the amount received, the price and the balance): whoever sees money,
+ * and whoever splits it (they price it and work out what is left). Money stats stay with FINANCE_READ.
+ */
+export const canSeeReceipt = (permissions = []) => permissions.includes(P.FINANCE_READ) || canEditProducts(permissions);

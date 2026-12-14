@@ -1,4 +1,13 @@
-import { ORDER_STATUS, PERMISSIONS, canCustomerEditAddress, canCustomerEditRequest, customerStatus, orderBalance } from '@3allmoda/shared';
+import {
+  ORDER_STATUS,
+  PERMISSIONS,
+  canCustomerEditAddress,
+  canCustomerEditRequest,
+  canSeeReceipt,
+  customerStatus,
+  isSplitConfirmed,
+  orderBalance,
+} from '@3allmoda/shared';
 import { audioUrl, imageUrl } from '../services/storage.js';
 import { imageRef } from '../services/requestImages.js';
 
@@ -174,6 +183,7 @@ export const toAdminOrderRow = (order, admin) => ({
   waybill: toWaybill(order.shipment?.waybill),
   shipment: toShipmentInfo(order.shipment),
   openShortages: order.openShortages ?? 0,
+  splitConfirmed: isSplitConfirmed(order), // may it enter a GSH
   receivedAmount: canSeeFinance(admin) ? (order.payment?.receivedAmount ?? null) : undefined,
   lastStep: lastStep(order.timeline),
   steps: staffSteps(order.timeline),
@@ -244,6 +254,17 @@ const toShortage = (shortage) => ({
   resolvedAt: shortage.resolvedAt ?? null,
 });
 
+/**
+ * The order's two confirmations, each its own step and person: the money arrived (the payment reviewer) and the
+ * split is what to buy (whoever splits). `edited`: the list was saved again after it was confirmed.
+ */
+const toConfirmations = (order) => ({
+  paymentCheck: order.payment?.verifiedAt ? { at: order.payment.verifiedAt, by: order.payment.verifiedBy?.name ?? null } : null,
+  split: order.split?.confirmedAt
+    ? { at: order.split.confirmedAt, by: order.split.confirmedBy?.name ?? null, edited: (order.productsRev ?? 0) > (order.split.rev ?? 0) }
+    : null,
+});
+
 export const toAdminOrder = (order, admin) => {
   const finance = canSeeFinance(admin);
   return {
@@ -278,8 +299,10 @@ export const toAdminOrder = (order, admin) => {
       at: entry.at,
       by: entry.by ? { id: idOf(entry.by), name: entry.by.name ?? null } : null,
     })),
-    payment: finance ? toPayment(order.payment) : null,
-    receipt: finance ? toImage(order.receipt) : null,
+    ...toConfirmations(order),
+    // the money of the order: whoever sees money, and whoever splits it (they price it and see what is left)
+    payment: canSeeReceipt(admin.permissions) ? toPayment(order.payment) : null,
+    receipt: canSeeReceipt(admin.permissions) ? toImage(order.receipt) : null,
     previousReceipts: finance ? (order.previousReceipts ?? []).map(toImage) : [],
     createdAt: order.createdAt,
     updatedAt: order.updatedAt,
