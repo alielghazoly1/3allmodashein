@@ -13,6 +13,7 @@ const resolve = (doc) => ({
   supportInstagram: doc?.supportInstagram || env.SUPPORT_INSTAGRAM,
   autoReplyEnabled: doc?.autoReplyEnabled ?? true,
   autoReplyMessage: doc?.autoReplyMessage || DEFAULT_AUTO_REPLY,
+  sarRate: doc?.sarRate ?? null,
   updatedAt: doc?.updatedAt ?? null,
   updatedBy: doc?.updatedBy?.name ?? null,
 });

@@ -20,7 +20,7 @@ import {
 import { useUpdateProductsMutation } from '../ordersApi';
 import { allImages, editorProblems, editorReducer, initialEditor, piecesOf, serverProblems, toPayload } from './productsEditor';
 import { useProductPhotos } from './useProductPhotos';
-import { QtyStepper } from './QtyStepper';
+import { QtyStepper } from '../../../components/QtyStepper';
 
 const IMAGE_ACCEPT = 'image/*,.heic,.heif';
 const MAX = ORDER_LIMITS.maxProducts;

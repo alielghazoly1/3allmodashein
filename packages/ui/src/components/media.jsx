@@ -8,10 +8,11 @@ const RETRY_DELAYS = [1200, 3500];
  * An image from the server with a professional loading state:
  * a shimmering placeholder until it arrives, a soft fade-in, automatic retries on a
  * shaky connection, and a clear fallback if it still can't load.
- * The wrapper gets the size (className); the image fills it.
+ * The wrapper gets the size (className); the image fills it. srcSet / sizes: the same photo in several widths, the
+ * browser takes the one the screen needs.
  *   <RemoteImage src={photo.thumbUrl} className="aspect-square rounded-2xl" />
  */
-export function RemoteImage({ src, alt = '', fit = 'cover', className, imgClassName, loading = 'lazy', style }) {
+export function RemoteImage({ src, srcSet, sizes, alt = '', fit = 'cover', className, imgClassName, loading = 'lazy', style }) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState({ key: null, status: 'loading' });
   const key = `${src}#${attempt}`;
@@ -38,6 +39,8 @@ export function RemoteImage({ src, alt = '', fit = 'cover', className, imgClassN
         <img
           key={key}
           src={src}
+          srcSet={srcSet}
+          sizes={sizes}
           alt={alt}
           loading={loading}
           decoding="async"

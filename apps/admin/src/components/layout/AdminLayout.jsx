@@ -1,6 +1,6 @@
 import { Suspense, useMemo } from 'react';
 import { NavLink, Outlet } from 'react-router';
-import { Boxes, Headset, History, LayoutDashboard, LogOut, Menu, Package, Radar, Settings2, Truck, UserCog, UserRound, Users, X } from 'lucide-react';
+import { Boxes, Calculator, Headset, History, LayoutDashboard, LogOut, Menu, Package, Radar, Settings2, Truck, UserCog, UserRound, Users, X } from 'lucide-react';
 import { BATCH_STAGE, ORDER_STATUS, ORDER_STATUS_LIST, PERMISSIONS as P, ROLE_META, availableTransitions } from '@3allmoda/shared';
 import { Avatar, BrandName, LogoMark, PageLoader, cn, useDisclosure } from '@3allmoda/ui';
 import { useAuth, useLogout, usePermissions } from '../../features/auth/useAuth';
@@ -17,6 +17,7 @@ const NAV = [
   { to: '/gsh', label: 'GSH', icon: Boxes, permission: P.BATCHES_READ },
   { to: '/tracking', label: 'التراك', icon: Radar, permission: P.BATCHES_READ, badge: 'tracking' },
   { to: '/shipping', label: 'الشحن', icon: Truck, permission: P.SHIPPING_MANAGE, badge: 'shipping' },
+  { to: '/shein', label: 'تسعير شي إن', icon: Calculator, permission: P.SHEIN_LOOKUP },
   { to: '/support', label: 'الدعم', icon: Headset, permission: P.SUPPORT_MANAGE, badge: 'support' },
   { to: '/customers', label: 'العملاء', icon: Users, permission: P.CUSTOMERS_READ },
   { to: '/team', label: 'الفريق والصلاحيات', icon: UserCog, permission: P.ADMINS_MANAGE },

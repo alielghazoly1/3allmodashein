@@ -120,4 +120,6 @@ export const SETTINGS_LABELS = Object.freeze({
   supportInstagram: 'لينك إنستجرام',
   autoReplyEnabled: 'تشغيل الرد التلقائي',
   autoReplyMessage: 'رسالة الرد التلقائي',
+  sarRate: 'سعر الريال السعودي',
+  sheinApiKey: 'مفتاح خدمة شي إن',
 });

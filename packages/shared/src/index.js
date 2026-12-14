@@ -12,3 +12,4 @@ export * from './address.js';
 export * from './batches.js';
 export * from './password.js';
 export * from './schemas.js';
+export * from './shein.js';

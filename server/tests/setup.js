@@ -12,6 +12,7 @@ import '../src/models/Visit.js';
 import '../src/models/RateLimitCounter.js';
 import '../src/models/Batch.js';
 import '../src/models/StaffUpload.js';
+import '../src/models/SheinCache.js';
 import { clearSettingsCache } from '../src/services/settings.js';
 
 /* Cloudinary is replaced by an in-memory fake — tests never touch the network. */

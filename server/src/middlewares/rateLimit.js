@@ -74,6 +74,17 @@ export const staffUploadLimiter = limiter('staff-upload', {
   message: 'رفعت صور كتير في وقت قصير — استنى شوية وجرب تاني',
 });
 
+/**
+ * «تسعير شي إن» lookups, per team member. Each one may cost a call of the provider's monthly plan (the same link
+ * again is free — services/shein keeps the answer), so a stuck page or a script can't spend the plan.
+ */
+export const sheinLookupLimiter = limiter('shein', {
+  minutes: 10,
+  limit: 60,
+  keyGenerator: (req) => `admin:${req.admin._id}`,
+  message: 'فتحت لينكات كتير في وقت قصير — استنى كام دقيقة وجرب تاني',
+});
+
 /** Support messages, per signed-in customer. */
 export const supportLimiter = limiter('support', {
   minutes: 15,

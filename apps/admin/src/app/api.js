@@ -25,6 +25,7 @@ export const api = createApi({
     'Session',
     'Batch',
     'BatchSummary',
+    'SheinStatus',
   ],
   refetchOnFocus: true,
   refetchOnReconnect: true,

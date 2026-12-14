@@ -25,6 +25,8 @@ export const PERMISSIONS = Object.freeze({
   BATCHES_MANAGE: 'batches:manage',
   TRACKING_MANAGE: 'tracking:manage',
   SAUDI_RECEIVE: 'saudi:receive',
+  /** «تسعير شي إن»: read a SHEIN product / bag link from the Saudi store and price it in pounds (shein.js). */
+  SHEIN_LOOKUP: 'shein:lookup',
 });
 
 export const ROLES = Object.freeze({

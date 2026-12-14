@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { SUPPORT_LIMITS } from '@3allmoda/shared';
+import { SAR_RATE_LIMITS, SUPPORT_LIMITS } from '@3allmoda/shared';
 
 /** Site-wide settings the owner edits from the dashboard (a single document). */
 const settingsSchema = new mongoose.Schema(
@@ -9,6 +9,8 @@ const settingsSchema = new mongoose.Schema(
     supportInstagram: { type: String, maxlength: 300 },
     autoReplyEnabled: { type: Boolean, default: true },
     autoReplyMessage: { type: String, maxlength: SUPPORT_LIMITS.maxAutoReplyLength },
+    /** One Saudi riyal in Egyptian pounds — SHEIN prices (riyals) are shown to us in pounds with it. */
+    sarRate: { type: Number, min: SAR_RATE_LIMITS.min, max: SAR_RATE_LIMITS.max },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
   },
   { timestamps: true },

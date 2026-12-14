@@ -24,6 +24,8 @@ const SupportInboxPage = lazy(() => import('./features/support/pages/SupportInbo
 const SupportTicketPage = lazy(() => import('./features/support/pages/SupportTicketPage'));
 const ActivityPage = lazy(() => import('./features/activity/ActivityPage'));
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage'));
+const SheinPage = lazy(() => import('./features/shein/SheinPage'));
+const SheinCustomerPage = lazy(() => import('./features/shein/SheinCustomerPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
 function PrivateRoutes() {
@@ -60,6 +62,8 @@ export const router = createBrowserRouter([
               { path: 'gsh/:id', element: guard(P.BATCHES_READ, <BatchDetailsPage />) },
               { path: 'tracking', element: guard(P.BATCHES_READ, <TrackingPage />) },
               { path: 'shipping', element: guard(P.SHIPPING_MANAGE, <ShippingPage />) },
+              { path: 'shein', element: guard(P.SHEIN_LOOKUP, <SheinPage />) },
+              { path: 'shein/customer', element: guard(P.SHEIN_LOOKUP, <SheinCustomerPage />) },
               { path: 'customers', element: guard(P.CUSTOMERS_READ, <CustomersPage />) },
               { path: 'customers/:id', element: guard(P.CUSTOMERS_READ, <CustomerDetailsPage />) },
               { path: 'support', element: guard(P.SUPPORT_MANAGE, <SupportInboxPage />) },

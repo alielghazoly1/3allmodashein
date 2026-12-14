@@ -18,6 +18,7 @@ export default defineConfig({
       CLOUDINARY_API_KEY: '000000000000000',
       CLOUDINARY_API_SECRET: 'test-cloudinary-secret',
       TRUST_GEO_HEADERS: 'true', // tests send Vercel's city / country headers themselves
+      SHEIN_API_KEY: 'test-shein-key-0123456789', // «تسعير شي إن»: the provider is faked (tests/shein.test.js)
     },
   },
 });
