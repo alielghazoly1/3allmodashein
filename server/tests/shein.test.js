@@ -141,9 +141,17 @@ describe('«تسعير شي إن» — reading a SHEIN product', () => {
     expect(res.body).toEqual({
       connected: true,
       rate: null,
+      plans: [],
       store: { country: 'SA', currency: 'SAR', label: 'شي إن السعودية' },
       key: { hint: '••••4c0d', updatedAt: expect.any(String), unreadable: false },
     });
+
+    // «خطط الديبوزيت» come with the rate: the quotes show the total under each
+    await owner.put('/api/admin/orders/deposit-plans').send({ plans: [{ percent: 75, rate: 13 }, { percent: 50, rate: 14 }] });
+    expect((await owner.get('/api/admin/shein')).body.plans).toEqual([
+      { percent: 50, rate: 14 },
+      { percent: 75, rate: 13 },
+    ]);
   });
 
   it('reads a product from the message the SHEIN app shares: in riyals, every size in order, its Arabic name', async () => {

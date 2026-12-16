@@ -3,6 +3,7 @@ import {
   PERMISSIONS as P,
   UPLOAD_LIMITS,
   bulkStatusSchema,
+  depositPlansSchema,
   orderPricingSchema,
   rejectPaymentSchema,
   shipmentInfoSchema,
@@ -27,8 +28,9 @@ router.use(requirePermission(P.ORDERS_READ));
 
 router.get('/', validate({ query: orders.ordersQuery }), orders.listOrders);
 router.get('/summary', orders.ordersSummary);
-// the riyal rates to offer while confirming a payment
+// the riyal rates to offer while pricing an order, and «خطط الديبوزيت» («مسؤول التسعير» writes them)
 router.get('/sar-rates', requirePermission(P.ORDERS_PRICE), orders.sarRates);
+router.put('/deposit-plans', requirePermission(P.ORDERS_PRICE), validate({ body: depositPlansSchema }), orders.setDepositPlans);
 
 // Many orders, one step (permission depends on the step — checked by the order state machine).
 router.post('/bulk/status', validate({ body: bulkStatusSchema }), orders.bulkUpdateStatus);

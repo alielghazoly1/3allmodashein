@@ -16,6 +16,7 @@ export default function SheinCustomerPage() {
   const { user } = useAuth();
   const status = useGetSheinStatusQuery();
   const rate = status.data?.rate ?? null;
+  const plans = status.data?.plans;
   const [sent, setSent] = useState(null); // { picks, clear } while the dialog is open
 
   return (
@@ -41,13 +42,14 @@ export default function SheinCustomerPage() {
           جربها من موبايلك — هي معمولة للموبايل الأول.
         </p>
 
-        <ProductPicker key={user.id} owner={user.id} rate={rate} onSend={(picks, clear) => setSent({ picks, clear })} teamNotes />
+        <ProductPicker key={user.id} owner={user.id} rate={rate} plans={plans} onSend={(picks, clear) => setSent({ picks, clear })} teamNotes />
       </div>
 
       <TrialSendDialog
         open={Boolean(sent)}
         picks={sent?.picks ?? []}
         rate={rate}
+        plans={plans}
         onClose={() => setSent(null)}
         onClear={() => {
           sent?.clear();

@@ -7,6 +7,7 @@ import { useSheinReading } from '../hooks/useSheinReading';
 import { useProductChoice } from '../hooks/useProductChoice';
 import { keepsDiscount, productSummary, shownAmount, sizePriceRange } from '../pricing';
 import { CopySummaryButton } from './CopySummaryButton';
+import { PlanQuotes } from './PlanQuotes';
 import { PriceTag } from './PriceTag';
 import { ProductGallery } from './ProductGallery';
 import { ReadingError } from './ReadingError';
@@ -104,7 +105,7 @@ function ColorReading({ color, reading, onBack, children }) {
 }
 
 /** One product as chosen: size, quantity, total, and the summary for the customer. */
-function ProductDetails({ product, rate, colorsSlot }) {
+function ProductDetails({ product, rate, plans, colorsSlot }) {
   const choice = useProductChoice(product, rate);
   const [triedCopy, setTriedCopy] = useState(false);
   // sizes priced differently and none picked: the cheapest, as «يبدأ من» — never one size's price as if it were all
@@ -182,11 +183,12 @@ function ProductDetails({ product, rate, colorsSlot }) {
               <p className="text-2xl font-extrabold text-ink tabular-nums">{choice.unit == null ? '—' : shownAmount(choice.total)}</p>
             )}
           </div>
+          {!fromPrice && choice.unit != null && <PlanQuotes sar={choice.total.sar} plans={plans} className="w-full" />}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <CopySummaryButton
-            text={() => productSummary({ product, size: choice.size, qty: choice.qty, rate })}
+            text={() => productSummary({ product, size: choice.size, qty: choice.qty, rate, plans })}
             ready={!choice.needsSize}
             onNotReady={() => setTriedCopy(true)}
             disabled={choice.unit == null}
@@ -212,7 +214,7 @@ function ProductDetails({ product, rate, colorsSlot }) {
  * A product read from SHEIN, with its colours. Another colour is read by its id (about a minute the first time, then
  * kept half an hour); until it is read, its sizes and price are not shown — never the last colour's by mistake.
  */
-export function ProductResult({ product, rate }) {
+export function ProductResult({ product, rate, plans }) {
   const [goodsId, setGoodsId] = useState(product.goodsId);
   const original = goodsId === product.goodsId;
   const other = useSheinReading(original ? null : { goodsId });
@@ -222,7 +224,7 @@ export function ProductResult({ product, rate }) {
   return (
     <Card className="overflow-hidden">
       {shown ? (
-        <ProductDetails key={shown.goodsId} product={shown} rate={rate} colorsSlot={choices} />
+        <ProductDetails key={shown.goodsId} product={shown} rate={rate} plans={plans} colorsSlot={choices} />
       ) : (
         <ColorReading color={product.colors.find((color) => color.goodsId === goodsId)} reading={other} onBack={() => setGoodsId(product.goodsId)}>
           {choices}

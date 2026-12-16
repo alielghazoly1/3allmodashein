@@ -40,8 +40,33 @@ export const ordersApi = api.injectEndpoints({
       providesTags: (_result, _error, id) => [{ type: 'Order', id }],
     }),
 
-    /** The riyal rates to offer while confirming a payment → { current (the owner's), recent: [rates used last] } */
+    /**
+     * The riyal rates to offer while pricing → { current (the owner's), recent: [rates used last],
+     * depositPlans: { plans: [{ percent, rate }], updatedBy, updatedAt } }
+     */
     getSarRates: build.query({ query: () => '/orders/sar-rates', providesTags: ['SarRates'] }),
+    /** «خطط الديبوزيت» — the whole list; shown at once, put back if the server refuses it. */
+    setDepositPlans: build.mutation({
+      query: (body) => ({ url: '/orders/deposit-plans', method: 'PUT', body }),
+      async onQueryStarted({ plans }, { dispatch, queryFulfilled }) {
+        const patch = dispatch(
+          ordersApi.util.updateQueryData('getSarRates', undefined, (draft) => {
+            draft.depositPlans = { ...draft.depositPlans, plans: [...plans].sort((a, b) => a.percent - b.percent) };
+          }),
+        );
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(
+            ordersApi.util.updateQueryData('getSarRates', undefined, (draft) => {
+              draft.depositPlans = data;
+            }),
+          );
+        } catch {
+          patch.undo();
+        }
+      },
+      invalidatesTags: ['Activity', 'SheinStatus'],
+    }),
 
     // the payment reviewer: the money arrived, and how much
     verifyPayment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/verify-payment`, method: 'POST', body })),
@@ -76,6 +101,7 @@ export const {
   useGetOrdersSummaryQuery,
   useGetOrderQuery,
   useGetSarRatesQuery,
+  useSetDepositPlansMutation,
   useVerifyPaymentMutation,
   useRejectPaymentMutation,
   useUpdatePaymentMutation,

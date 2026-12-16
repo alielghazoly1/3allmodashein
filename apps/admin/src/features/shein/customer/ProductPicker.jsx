@@ -72,11 +72,12 @@ function LinkBar({ link, onOther, picksCount, onShowOrder }) {
  * price, colours and sizes straight from SHEIN (the photo and name show at once) → pick → «أضف للطلب», as many
  * products as wanted → «ابعت الطلب». Products only: a bag link is refused before anything is spent. Everything comes
  * in props, so it can move to the customers' site as it is.
- *   <ProductPicker owner={user.id} rate={rate} onSend={(picks, clear) => …} />
+ *   <ProductPicker owner={user.id} rate={rate} plans={plans} onSend={(picks, clear) => …} />
+ * plans: «خطط الديبوزيت» — the order's total under each (what is paid first, what is left on delivery).
  * teamNotes: the dashboard's trial shows the real reason of our own failures (a customer never sees them).
  * barClassName: where «أضف للطلب» sits on the customers' site (above its bottom navigation).
  */
-export function ProductPicker({ owner, rate, onSend, teamNotes = false, barClassName }) {
+export function ProductPicker({ owner, rate, plans, onSend, teamNotes = false, barClassName }) {
   const [link, setLink] = useLinkParam();
   const reading = useSheinReading(link ? { link } : null);
   const order = usePicks(owner);
@@ -138,7 +139,15 @@ export function ProductPicker({ owner, rate, onSend, teamNotes = false, barClass
       {body}
       {!link && !order.picks.length && <HowItWorks />}
 
-      <PicksList ref={orderCard} picks={order.picks} rate={rate} onQty={order.setQty} onRemove={remove} onSend={() => onSend(order.picks, order.clear)} />
+      <PicksList
+        ref={orderCard}
+        picks={order.picks}
+        rate={rate}
+        plans={plans}
+        onQty={order.setQty}
+        onRemove={remove}
+        onSend={() => onSend(order.picks, order.clear)}
+      />
     </div>
   );
 }

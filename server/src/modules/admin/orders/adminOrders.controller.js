@@ -20,7 +20,7 @@ import { orderSearchFilter } from '../../../services/search.js';
 import { countByStatus } from '../../../services/counts.js';
 import { logActivities, logActivity, recentActivity, toActivityFor } from '../../../services/activity.js';
 import { toAdminOrder, toAdminOrderRow } from '../../../serializers/order.serializer.js';
-import { getSettings } from '../../../services/settings.js';
+import { getSettings, setDepositPlans as saveDepositPlans } from '../../../services/settings.js';
 import { assertTransition, settlePriced, transitionMany, transitionOrder } from '../../orders/order.service.js';
 import { addShortage, removeShortage, resolveShortage } from './shortages.service.js';
 
@@ -231,9 +231,16 @@ export async function setPricing(req, res) {
   await sendOrder(res, id, req.admin);
 }
 
+/** «خطط الديبوزيت» as the pricing form shows them: the plans, who changed them last and when. */
+const toDepositPlans = (settings) => ({
+  plans: settings.depositPlans,
+  updatedBy: settings.depositPlansUpdatedBy,
+  updatedAt: settings.depositPlansUpdatedAt,
+});
+
 /**
- * The riyal rates to offer when an order is priced: the owner's rate («تسعير شي إن») and the last ones used (each
- * once, newest first) — «مسؤول التسعير» still writes the one of this order.
+ * The riyal rates to offer when an order is priced: «خطط الديبوزيت» (50% → 14, 75% → 13…), the owner's rate
+ * («تسعير شي إن») and the last ones used (each once, newest first) — «مسؤول التسعير» still writes the one of this order.
  */
 export async function sarRates(_req, res) {
   const [settings, recent] = await Promise.all([
@@ -245,7 +252,22 @@ export async function sarRates(_req, res) {
       .lean(),
   ]);
   const rates = [...new Set(recent.map((order) => order.payment.sarRate))].slice(0, 4);
-  res.json({ current: settings.sarRate ?? null, recent: rates });
+  res.json({ current: settings.sarRate ?? null, recent: rates, depositPlans: toDepositPlans(settings) });
+}
+
+/**
+ * PUT /admin/orders/deposit-plans { plans } — «مسؤول التسعير» (and the owner) write the whole list. Logged with what
+ * changed; an order keeps the rate it was priced with.
+ */
+export async function setDepositPlans(req, res) {
+  const before = await getSettings();
+  const { plans } = req.validated.body;
+  const same = JSON.stringify(before.depositPlans) === JSON.stringify(plans);
+  const settings = same ? before : await saveDepositPlans(plans, req.admin._id);
+  if (!same) {
+    await logActivity(req.admin, ACTIVITY.SETTINGS_UPDATED, { details: { changed: ['depositPlans'], plans: plans.map((plan) => `${plan.percent}% → ${plan.rate}`) } });
+  }
+  res.json(toDepositPlans(settings));
 }
 
 

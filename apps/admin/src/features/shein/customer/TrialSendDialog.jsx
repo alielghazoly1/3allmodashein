@@ -7,10 +7,10 @@ import { picksSummary } from '../pricing';
 /**
  * The dashboard's trial of «ابعت الطلب»: what the team will receive, ready to copy. On the customers' site the button
  * sends the order itself.
- *   <TrialSendDialog open picks={picks} rate={rate} onClose={…} onClear={…} />
+ *   <TrialSendDialog open picks={picks} rate={rate} plans={plans} onClose={…} onClear={…} />
  */
-export function TrialSendDialog({ open, picks, rate, onClose, onClear }) {
-  const text = useMemo(() => picksSummary(picks, rate), [picks, rate]);
+export function TrialSendDialog({ open, picks, rate, plans, onClose, onClear }) {
+  const text = useMemo(() => picksSummary(picks, rate, plans), [picks, rate, plans]);
   const { copy, copied } = useClipboard();
 
   return (

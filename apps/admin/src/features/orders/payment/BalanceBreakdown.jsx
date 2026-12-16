@@ -6,8 +6,9 @@ import { cn } from '@3allmoda/ui';
  * An order's money, worked out (shared/payment.js orderBalance): the total in pounds (price × rate), the deposit and
  * its share, and — the number that matters — what is left to pay on delivery. `balance` null → the hint.
  *   compact — inside a card (no outer frame) · hint — what is still missing to work it out
+ *   plan    — the deposit plan of this rate («خطط الديبوزيت»), named under the total
  */
-export function BalanceBreakdown({ balance, priceSar, rate, hint, compact = false, className }) {
+export function BalanceBreakdown({ balance, priceSar, rate, plan, hint, compact = false, className }) {
   if (!balance) {
     return hint ? (
       <p className={cn('flex items-start gap-2 rounded-2xl bg-cream-100 px-3.5 py-3 text-xs leading-relaxed text-ink-soft', className)}>
@@ -28,6 +29,7 @@ export function BalanceBreakdown({ balance, priceSar, rate, hint, compact = fals
           <span className="block text-[11px] text-ink-muted tabular-nums">
             {formatSar(priceSar)} × {formatRate(rate)}
           </span>
+          {plan && <span className="block text-[11px] font-bold text-violet-700">خطة ديبوزيت {plan.percent}%</span>}
         </span>
       </div>
 

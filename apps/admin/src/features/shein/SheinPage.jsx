@@ -8,6 +8,7 @@ import { useSheinReading } from './hooks/useSheinReading';
 import { LookupForm } from './components/LookupForm';
 import { SheinTabs } from './components/SheinTabs';
 import { RateCard } from './components/RateCard';
+import { PlansCard } from './components/PlansCard';
 import { ApiKeyCard } from './components/ApiKeyCard';
 import { ProductResult } from './components/ProductResult';
 import { ReadingProgress } from './components/ReadingProgress';
@@ -120,7 +121,7 @@ export default function SheinPage() {
               {state === 'failed' && <ReadingError error={reading.error} onRetry={reading.retry} />}
               <ResultMeta result={result} onRefresh={reading.refresh} busy={updating || reading.refreshing} />
               <div className={cn('transition-opacity', updating && 'pointer-events-none opacity-60')}>
-                <ProductResult key={`${result.product.goodsId}-${result.fetchedAt}`} product={result.product} rate={rate} />
+                <ProductResult key={`${result.product.goodsId}-${result.fetchedAt}`} product={result.product} rate={rate} plans={status.data?.plans} />
               </div>
             </>
           )}
@@ -133,6 +134,7 @@ export default function SheinPage() {
             status.data && (
               <>
                 <RateCard rate={rate} canEdit={can(P.SETTINGS_MANAGE)} />
+                <PlansCard plans={status.data.plans} canEdit={can(P.ORDERS_PRICE)} />
                 {can(P.SETTINGS_MANAGE) && <ApiKeyCard keyInfo={status.data.key} />}
               </>
             )

@@ -63,6 +63,7 @@ function describe({ action, details }) {
   if (details.changed?.length) {
     const names = action === A.SETTINGS_UPDATED ? SETTINGS_LABELS : action === A.BATCH_UPDATED ? BATCH_FIELD_LABELS : MEMBER_FIELDS;
     lines.push(`اللي اتغير: ${details.changed.map((key) => names[key] ?? key).join('، ')}`);
+    if (Array.isArray(details.plans)) lines.push(details.plans.length ? `الخطط دلوقتي: ${details.plans.join('، ')}` : 'مبقاش فيه خطط');
   }
   if (details.roles?.length) lines.push(`الأدوار: ${details.roles.map((role) => ROLE_META[role]?.label ?? role).join('، ')}`);
   return lines;

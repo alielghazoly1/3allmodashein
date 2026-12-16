@@ -2,12 +2,14 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { Save } from 'lucide-react';
-import { ORDER_STATUS as S, formatMoney, orderPricingSchema, parseAmount, previewBalance } from '@3allmoda/shared';
+import { ORDER_STATUS as S, formatMoney, orderPricingSchema, parseAmount, planOfRate, previewBalance } from '@3allmoda/shared';
 import { Button, Field, Input, applyServerErrors, notifyError } from '@3allmoda/ui';
 import { MoneyInput } from '../../../components/MoneyInput';
 import { useSetPricingMutation } from '../ordersApi';
 import { BalanceBreakdown } from './BalanceBreakdown';
 import { RateChoices } from './RateChoices';
+import { PlanChoices } from './DepositPlans';
+import { useDepositPlans } from './useDepositPlans';
 
 const FIELDS = ['orderPriceSar', 'sarRate', 'itemsCount'];
 const asText = (value) => (value == null ? '' : String(value));
@@ -27,6 +29,7 @@ function savedMessage(before, after) {
 }
 export function PricingForm({ order }) {
   const [setPricing] = useSetPricingMutation();
+  const { plans } = useDepositPlans();
   const payment = order.payment ?? {};
   const {
     register,
@@ -44,6 +47,7 @@ export function PricingForm({ order }) {
   const rate = parseAmount(sarRate);
   const balance = previewBalance({ receivedAmount: payment.receivedAmount, orderPriceSar, sarRate });
   const total = Number.isFinite(price) && Number.isFinite(rate) && price > 0 && rate > 0 ? Math.round(price * rate) : null;
+  const pickRate = (value) => setValue('sarRate', String(value), { shouldValidate: true, shouldDirty: true });
 
   const hint =
     payment.receivedAmount == null
@@ -72,8 +76,15 @@ export function PricingForm({ order }) {
           <Input id={`pricing-count-${order.id}`} inputMode="numeric" dir="ltr" placeholder="3" invalid={Boolean(errors.itemsCount)} {...register('itemsCount')} />
         </Field>
       </div>
-      <RateChoices value={rate} onPick={(value) => setValue('sarRate', String(value), { shouldValidate: true, shouldDirty: true })} />
-      <BalanceBreakdown balance={balance} priceSar={price} rate={rate} hint={hint} />
+      <PlanChoices
+        plans={plans}
+        priceSar={Number.isFinite(price) && price > 0 ? price : null}
+        received={payment.receivedAmount ?? null}
+        rate={rate}
+        onPick={pickRate}
+      />
+      <RateChoices value={rate} onPick={pickRate} exclude={plans.map((plan) => plan.rate)} label={plans.length ? 'أسعار تانية:' : undefined} />
+      <BalanceBreakdown balance={balance} priceSar={price} rate={rate} plan={planOfRate(plans, rate)} hint={hint} />
       <div className="flex justify-end">
         <Button type="submit" icon={Save} loading={isSubmitting} disabled={!isDirty}>
           حفظ التسعير

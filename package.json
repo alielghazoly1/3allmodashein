@@ -21,7 +21,7 @@
     "build": "npm run build -w apps/client && npm run build -w apps/admin",
     "build:vercel": "node scripts/build-vercel.mjs",
     "start": "npm run start -w server",
-    "test": "npm run test -w packages/shared && npm run test -w server",
+    "test": "npm run test -w packages/shared && npm run test -w apps/admin && npm run test -w server",
     "lint": "eslint .",
     "create-owner": "npm run create-owner -w server --",
     "db:local": "npm run db:local -w server",

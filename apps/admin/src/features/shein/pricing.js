@@ -1,4 +1,4 @@
-import { formatCount, formatMoney, formatNumber, formatSar, sarToEgp } from '@3allmoda/shared';
+import { formatCount, formatMoney, formatNumber, formatRate, formatSar, planQuote, sarToEgp } from '@3allmoda/shared';
 
 /**
  * «تسعير شي إن» — the numbers of the page, in one place (no React here).
@@ -69,17 +69,19 @@ export function totalsOf(lines, rate) {
 /** { sar, egp } (a line or the totals) → its pounds when known, else its riyals. */
 export const shownAmount = ({ sar, egp }) => (egp != null ? formatMoney(egp) : formatSar(sar));
 
-/** The summary of one product as chosen: name, colour / size, quantity, price and total. */
-export function productSummary({ product, size, qty, rate }) {
+/** The summary of one product as chosen: name, colour / size, quantity, price and total — and its deposit plans. */
+export function productSummary({ product, size, qty, rate, plans = [] }) {
   const unit = unitSar(product.price, size);
   const total = lineTotal(unit, qty, rate);
   const details = [product.color && `اللون: ${product.color}`, size && `المقاس: ${size.label}`, `الكمية: ${formatNumber(qty)}`].filter(Boolean);
+  const options = planLines(total.sar, plans);
   return [
     product.name,
     details.join(' — '),
     `سعر القطعة: ${shownPrice(unit, rate)}`,
     qty > 1 && `الإجمالي: ${shownAmount(total)}`,
     product.link,
+    options.length && ['', 'طرق الدفع:', ...options].join('\n'),
   ]
     .filter(Boolean)
     .join('\n');
@@ -94,10 +96,25 @@ const riyalsAndPounds = (sar, rate) => {
 };
 
 /**
- * What a customer sends: one block per product (name, colour / size / quantity, prices, link), then the total.
- *   picksSummary([{ name, color, size: { label }, qty, sar, link }], 13.25)
+ * The riyals of an order under each deposit plan: what it comes to, what is paid first and what is left on delivery.
+ *   planLines(100, [{ percent: 50, rate: 14 }]) → ['مقدم 50% (الريال بـ 14 ج.م): الإجمالي 1,400 ج.م — تدفع 700 ج.م دلوقتي و700 ج.م عند الاستلام']
  */
-export function picksSummary(picks, rate) {
+export function planLines(sar, plans = []) {
+  return plans
+    .map((plan) => ({ plan, quote: planQuote(sar, plan) }))
+    .filter(({ quote }) => quote)
+    .map(
+      ({ plan, quote }) =>
+        `مقدم ${plan.percent}% (الريال بـ ${formatRate(plan.rate)}): الإجمالي ${formatMoney(quote.total)} — تدفع ${formatMoney(quote.deposit)} دلوقتي${quote.remaining > 0 ? ` و${formatMoney(quote.remaining)} عند الاستلام` : ''}`,
+    );
+}
+
+/**
+ * What a customer sends: one block per product (name, colour / size / quantity, prices, link), then the total — and,
+ * with deposit plans, what it comes to under each of them.
+ *   picksSummary([{ name, color, size: { label }, qty, sar, link }], 13.25, [{ percent: 50, rate: 14 }])
+ */
+export function picksSummary(picks, rate, plans = []) {
   const totals = totalsOf(picks, rate);
   const blocks = picks.map((pick, index) => {
     const details = [pick.color && `اللون: ${pick.color}`, pick.size && `المقاس: ${pick.size.label}`, `الكمية: ${formatNumber(pick.qty)}`].filter(Boolean);
@@ -112,5 +129,6 @@ export function picksSummary(picks, rate) {
       .join('\n');
   });
   const total = `الإجمالي (${formatCount(totals.pieces, PIECES)}): ${formatSar(totals.sar)}${totals.egp != null ? ` = ${formatMoney(totals.egp)}` : ''}`;
-  return [...blocks, total].join('\n\n');
+  const options = planLines(totals.sar, plans);
+  return [...blocks, total, ...(options.length ? [['طرق الدفع:', ...options].join('\n')] : [])].join('\n\n');
 }

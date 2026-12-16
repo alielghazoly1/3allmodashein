@@ -3,6 +3,7 @@ import { formatCount, formatNumber, formatSar } from '@3allmoda/shared';
 import { Button, Card, RemoteImage } from '@3allmoda/ui';
 import { QtyStepper } from '../../../components/QtyStepper';
 import { PIECES, lineTotal, shownAmount, totalsOf } from '../pricing';
+import { PlanQuotes } from '../components/PlanQuotes';
 
 /** One product of the order: its photo, colour / size, quantity and price; removed with one tap (the page offers undo). */
 function PickRow({ pick, rate, onQty, onRemove }) {
@@ -34,9 +35,10 @@ function PickRow({ pick, rate, onQty, onRemove }) {
 
 /**
  * «طلبك» — the products picked so far, their total, and «ابعت الطلب».
- *   <PicksList ref={orderRef} picks={order.picks} rate={rate} onQty={order.setQty} onRemove={remove} onSend={send} />
+ *   <PicksList ref={orderRef} picks={order.picks} rate={rate} plans={plans} onQty={order.setQty} onRemove={remove} onSend={send} />
+ * plans: «خطط الديبوزيت» — the total under each of them, under the order's total.
  */
-export function PicksList({ ref, picks, rate, onQty, onRemove, onSend }) {
+export function PicksList({ ref, picks, rate, plans, onQty, onRemove, onSend }) {
   if (!picks.length) return null;
   const totals = totalsOf(picks, rate);
 
@@ -68,6 +70,7 @@ export function PicksList({ ref, picks, rate, onQty, onRemove, onSend }) {
         {totals.missing > 0 && (
           <p className="text-xs font-semibold text-amber-800">{formatNumber(totals.missing)} منتج سعره مش ظاهر في شي إن — هنأكده معاك.</p>
         )}
+        <PlanQuotes sar={totals.sar} plans={plans} />
         <Button size="lg" icon={Send} onClick={onSend} className="w-full">
           ابعت الطلب لينا
         </Button>

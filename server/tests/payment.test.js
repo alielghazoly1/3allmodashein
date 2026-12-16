@@ -28,7 +28,11 @@ describe('the money of an order — two people, two steps', () => {
     expect((await accountant.patch(`/api/admin/orders/${order.id}/payment`).send({ sarRate: 14 })).status).toBe(422);
 
     // the rates to offer: for whoever prices — the owner's, nothing used yet
-    expect((await pricer.get('/api/admin/orders/sar-rates')).body).toEqual({ current: 13, recent: [] });
+    expect((await pricer.get('/api/admin/orders/sar-rates')).body).toEqual({
+      current: 13,
+      recent: [],
+      depositPlans: { plans: [], updatedBy: null, updatedAt: null },
+    });
     expect((await accountant.get('/api/admin/orders/sar-rates')).status).toBe(403);
 
     // «مسؤول التسعير» sees the payment (photo, amount) to price the order — and prices it
@@ -53,7 +57,7 @@ describe('the money of an order — two people, two steps', () => {
     const corrected = await pricer.put(pricing).send({ orderPriceSar: '250', sarRate: '14', itemsCount: 3 });
     expect(corrected.body.order.payment.balance).toMatchObject({ total: 3500, remaining: 2000 });
     expect(corrected.body.activity[0].details).toEqual({ sarRate: { from: 13.5, to: 14 } });
-    expect((await pricer.get('/api/admin/orders/sar-rates')).body).toEqual({ current: 13, recent: [14] });
+    expect((await pricer.get('/api/admin/orders/sar-rates')).body).toMatchObject({ current: 13, recent: [14] });
 
     // the customer: what they paid, the total and what is left on delivery — never the riyal price nor the rate
     const mine = (await customer.get(`/api/orders/${order.id}`)).body.order;
@@ -93,5 +97,53 @@ describe('who did what before the order is bought — the money, then the pricin
     // the whole team sees who did each step and how many products — never the amounts
     const seen = (await sorter.get(`/api/admin/orders/${order.id}`)).body.order;
     expect(seen).toMatchObject({ paymentCheck: { by: 'Mariam' }, pricing: { by: 'Salma Pricing' }, readyToBuy: true, itemsCount: 3, payment: null });
+  });
+});
+
+describe('«خطط الديبوزيت» — paying more first buys a better rate', () => {
+  it('«مسؤول التسعير» writes the plans; they come with the rates offered while pricing — and an order keeps its rate', async () => {
+    const { order, accountant, pricer, buyer, owner } = await team();
+    const url = '/api/admin/orders/deposit-plans';
+
+    // not the payment reviewer's, nor the GSH buyer's
+    expect((await accountant.put(url).send({ plans: [{ percent: 50, rate: 14 }] })).status).toBe(403);
+    expect((await buyer.put(url).send({ plans: [{ percent: 50, rate: 14 }] })).status).toBe(403);
+    expect((await buyer.get('/api/admin/orders/sar-rates')).status).toBe(403);
+    expect((await pricer.get('/api/admin/orders/sar-rates')).body.depositPlans).toEqual({ plans: [], updatedBy: null, updatedAt: null });
+
+    // each percent once — the field that is wrong is named
+    const twice = await pricer.put(url).send({ plans: [{ percent: 50, rate: 14 }, { percent: '50', rate: 13 }] });
+    expect(twice.status).toBe(422);
+    expect(twice.body.errors).toEqual([{ field: 'plans.1.percent', message: 'نسبة 50% مكتوبة مرتين' }]);
+
+    const saved = await pricer.put(url).send({ plans: [{ percent: '٧٥', rate: '١٣' }, { percent: 50, rate: 14 }] });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual({
+      plans: [
+        { percent: 50, rate: 14 },
+        { percent: 75, rate: 13 },
+      ],
+      updatedBy: 'Salma Pricing',
+      updatedAt: expect.any(String),
+    });
+    expect((await owner.get('/api/admin/orders/sar-rates')).body.depositPlans.plans).toHaveLength(2);
+
+    // logged with what the plans are now — for whoever sees money
+    const log = (await owner.get('/api/admin/activity')).body.items.filter((entry) => entry.action === 'settings.updated');
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ actor: { name: 'Salma Pricing' }, details: { changed: ['depositPlans'], plans: ['50% → 14', '75% → 13'] } });
+    // the same list again: nothing saved, nothing logged
+    await pricer.put(url).send({ plans: [{ percent: 50, rate: 14 }, { percent: 75, rate: 13 }] });
+    expect((await owner.get('/api/admin/activity')).body.items.filter((entry) => entry.action === 'settings.updated')).toHaveLength(1);
+
+    // an order priced with a plan's rate keeps it when the plan changes
+    await accountant.post(`/api/admin/orders/${order.id}/verify-payment`).send({ receivedAmount: 1000 });
+    const priced = await pricer.put(`/api/admin/orders/${order.id}/pricing`).send({ orderPriceSar: 100, sarRate: 13, itemsCount: 2 });
+    expect(priced.body.order.payment.balance).toMatchObject({ total: 1300, paid: 1000, depositPercent: 77, remaining: 300 });
+    await pricer.put(url).send({ plans: [{ percent: 75, rate: 12.5 }] });
+    expect((await pricer.get(`/api/admin/orders/${order.id}`)).body.order.payment).toMatchObject({ sarRate: 13, balance: { total: 1300 } });
+
+    // all of them removed: the rates are typed again
+    expect((await owner.put(url).send({ plans: [] })).body.plans).toEqual([]);
   });
 });

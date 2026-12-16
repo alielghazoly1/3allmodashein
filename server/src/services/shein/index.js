@@ -177,6 +177,8 @@ export async function sheinStatus({ withKey = false } = {}) {
   return {
     connected: Boolean(key.key),
     rate: settings.sarRate,
+    /** «خطط الديبوزيت»: the deposit asked first → its riyal rate (the quotes show the total under each). */
+    plans: settings.depositPlans,
     store: SHEIN_STORE,
     // for the owner: the key's last characters — never the key itself
     ...(withKey && { key: { hint: key.hint, updatedAt: key.updatedAt, unreadable: key.unreadable } }),
