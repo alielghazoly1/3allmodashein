@@ -30,12 +30,25 @@ export const batchesApi = api.injectEndpoints({
       providesTags: (_result, _error, id) => [{ type: 'Batch', id }],
     }),
 
-    /** { number, orderIds, shippingMethod, note, pieces, amountPaid, amountRemaining } */
+    /** { orderIds, purchases: [{ number, amountSar, card }], shippingMethod, note } */
     createBatch: batchAction(build, (body) => ({ url: '/batches', method: 'POST', body })),
+    /** { id, purchases: [{ id, number, amountSar, card }], shippingMethod, note, rev } — rev: the version the form opened */
     updateBatch: batchAction(build, ({ id, ...body }) => ({ url: `/batches/${id}`, method: 'PUT', body })),
     addBatchOrders: batchAction(build, ({ id, orderIds }) => ({ url: `/batches/${id}/orders`, method: 'POST', body: { orderIds } })),
     removeBatchOrder: batchAction(build, ({ id, orderId }) => ({ url: `/batches/${id}/orders/${orderId}`, method: 'DELETE' })),
-    setBatchTracking: batchAction(build, ({ id, ...body }) => ({ url: `/batches/${id}/tracking`, method: 'PUT', body })),
+    /** { id, numbers: [..], note } — one tracking number or several at once */
+    addBatchTrackings: batchAction(build, ({ id, ...body }) => ({ url: `/batches/${id}/trackings`, method: 'POST', body })),
+    updateBatchTracking: batchAction(build, ({ id, trackingId, ...body }) => ({ url: `/batches/${id}/trackings/${trackingId}`, method: 'PUT', body })),
+    removeBatchTracking: batchAction(build, ({ id, trackingId }) => ({ url: `/batches/${id}/trackings/${trackingId}`, method: 'DELETE' })),
+    /**
+     * The gift cards a GSH was paid with, readable → [{ id, number, card }]. Never cached (each reveal is logged on the
+     * GSH, whose log refreshes).
+     */
+    revealBatchCards: build.mutation({
+      query: (id) => ({ url: `/batches/${id}/cards`, method: 'POST' }),
+      transformResponse: (response) => response.cards ?? [],
+      invalidatesTags: (_result, _error, id) => [{ type: 'Batch', id }, 'Activity'],
+    }),
     markBatchInSaudi: batchAction(build, (id) => ({ url: `/batches/${id}/saudi`, method: 'POST' })),
     markBatchArrived: batchAction(build, ({ id, ...body }) => ({ url: `/batches/${id}/arrive`, method: 'POST', body })),
     deleteBatch: build.mutation({
@@ -53,7 +66,10 @@ export const {
   useUpdateBatchMutation,
   useAddBatchOrdersMutation,
   useRemoveBatchOrderMutation,
-  useSetBatchTrackingMutation,
+  useAddBatchTrackingsMutation,
+  useUpdateBatchTrackingMutation,
+  useRemoveBatchTrackingMutation,
+  useRevealBatchCardsMutation,
   useMarkBatchInSaudiMutation,
   useMarkBatchArrivedMutation,
   useDeleteBatchMutation,

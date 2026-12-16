@@ -9,7 +9,6 @@ import { StatusDialog } from './StatusDialog';
 import { SortDialog } from './SortDialog';
 import { BatchFormDialog } from '../../batches/components/BatchFormDialog';
 import { AddToBatchDialog } from '../../batches/components/BatchDialogs';
-import { canSeeBatchMoney } from '../../batches/money';
 
 const BUTTONS = {
   [S.PAYMENT_VERIFIED]: { label: 'تأكيد الدفع', icon: BadgeCheck, variant: 'success' },
@@ -100,7 +99,7 @@ export function OrderActions({ order, onViewReceipt }) {
         <StatusDialog key={status} order={order} status={status} open={dialog === status} onClose={close} />
       ))}
       {dialog === 'new-gsh' && (
-        <BatchFormDialog orders={[{ id: order.id, itemsCount: order.itemsCount }]} canSeeMoney={canSeeBatchMoney(permissions)} onClose={close} />
+        <BatchFormDialog orders={[{ id: order.id, itemsCount: order.itemsCount }]} onClose={close} />
       )}
       {dialog === 'add-gsh' && <AddToBatchDialog orderIds={[order.id]} onClose={close} />}
     </Card>

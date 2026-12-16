@@ -11,10 +11,17 @@ import {
   ADDRESS_MISSING,
   EG_GOVERNORATES,
   formatAddress,
+  addTrackingsSchema,
   batchDetailsSchema,
   batchTrackingSchema,
   bulkStatusSchema,
   createBatchSchema,
+  updateBatchSchema,
+  purchaseSarSchema,
+  giftCardSchema,
+  normalizeGiftCard,
+  giftCardHint,
+  purchasesTotalSar,
   normalizeGshNumber,
   previousStatus,
   trackingDue,
@@ -365,24 +372,72 @@ describe('GSH', () => {
     expect(normalizeGshNumber('GSH5Y8K<script>')).toBeNull();
   });
 
-  it('a GSH is made of paid orders, with optional details — a field left empty is cleared', () => {
-    expect(createBatchSchema.parse({ numbers: ['gsh123456'], orderIds: [id, id], pieces: '١٢', amountPaid: '1,500.5', shippingMethod: 'sea' })).toEqual({
-      numbers: ['GSH123456'],
-      orderIds: [id],
-      pieces: 12,
-      amountPaid: 1500.5,
-      shippingMethod: 'sea',
+  it('a GSH is made of priced orders: each SHEIN number with its riyals and gift card — a field left empty is cleared', () => {
+    expect(
+      createBatchSchema.parse({
+        purchases: [{ number: 'gsh123456', amountSar: '١٬٢٥٠٫٥', card: ' 1234-5678 abcd ' }],
+        orderIds: [id, id],
+        shippingMethod: 'sea',
+      }),
+    ).toEqual({ purchases: [{ number: 'GSH123456', amountSar: 1250.5, card: '12345678ABCD' }], orderIds: [id], shippingMethod: 'sea' });
+    expect(batchDetailsSchema.parse({ purchases: [{ id: '', number: 'GSH123456', amountSar: 99, card: '' }], shippingMethod: '', note: '  ' })).toEqual({
+      purchases: [{ number: 'GSH123456', amountSar: 99 }],
     });
-    expect(batchDetailsSchema.parse({ numbers: ['GSH123456'], shippingMethod: '', note: '  ', pieces: '', amountRemaining: '' })).toEqual({ numbers: ['GSH123456'] });
-    // SHEIN split one purchase: several numbers — boxes, lines or spaces, each kept once, empty boxes skipped
-    expect(batchDetailsSchema.parse({ numbers: ['gsh111111', '', 'gsh222222\ngsh333333', 'GSH111111'] }).numbers).toEqual(['GSH111111', 'GSH222222', 'GSH333333']);
-    expect(batchDetailsSchema.parse({ numbers: 'gsh111111 gsh222222' }).numbers).toEqual(['GSH111111', 'GSH222222']);
+    // card: null takes the saved one off; left out, the saved one stays
+    expect(updateBatchSchema.parse({ purchases: [{ id, number: 'GSH123456', amountSar: 1, card: null }], rev: 3 })).toEqual({
+      purchases: [{ id, number: 'GSH123456', amountSar: 1, card: null }],
+      rev: 3,
+    });
+    expect(updateBatchSchema.safeParse({ purchases: [{ number: 'GSH123456', amountSar: 1 }] }).success).toBe(false); // which version it edits
+
     const fields = (data) => createBatchSchema.safeParse(data).error?.issues.map((issue) => issue.path.join('.'));
-    expect(fields({ numbers: [''], orderIds: [] })).toEqual(['numbers', 'orderIds']);
-    expect(fields({ numbers: ['GSH123456', 'x!'], orderIds: [id] })).toEqual(['numbers.1']);
-    expect(fields({ numbers: Array.from({ length: 11 }, (_, i) => `GSH10000${i}`), orderIds: [id] })).toEqual(['numbers']);
-    expect(fields({ numbers: ['GSH123456'], orderIds: [id], shippingMethod: 'air', pieces: 1.5, amountPaid: -1 })).toEqual(['shippingMethod', 'pieces', 'amountPaid']);
-    expect(fields({ numbers: ['GSH123456'], orderIds: Array.from({ length: 201 }, (_, i) => String(i).padStart(24, '0')) })).toEqual(['orderIds']);
+    const row = (number, extra) => ({ number, amountSar: 10, ...extra });
+    expect(fields({ purchases: [], orderIds: [] })).toEqual(['purchases', 'orderIds']);
+    expect(fields({ purchases: [row('GSH123456'), row('x!')], orderIds: [id] })).toEqual(['purchases.1.number']);
+    expect(fields({ purchases: [row('GSH123456'), row('gsh 123456')], orderIds: [id] })).toEqual(['purchases.1.number']); // twice
+    expect(fields({ purchases: Array.from({ length: 11 }, (_, i) => row(`GSH10000${i}`)), orderIds: [id] })).toEqual(['purchases']);
+    expect(fields({ purchases: [row('GSH123456', { pieces: 3 })], orderIds: [id] })).toEqual(['purchases.0']); // nothing else
+    expect(fields({ purchases: [row('GSH123456')], orderIds: [id], shippingMethod: 'air', amountPaid: 1 })).toEqual(['shippingMethod', '']);
+    expect(fields({ purchases: [row('GSH123456')], orderIds: Array.from({ length: 201 }, (_, i) => String(i).padStart(24, '0')) })).toEqual(['orderIds']);
+  });
+
+  it('the riyals of a SHEIN number are written exactly: above zero, halalas at most, never rounded', () => {
+    const amount = (value) => purchaseSarSchema.safeParse(value);
+    expect(amount('1,250.75').data).toBe(1250.75);
+    expect(amount('٩٩٫٩').data).toBe(99.9);
+    expect(amount(0.1 + 0.2).data).toBe(0.3); // kept to the halala, never 0.30000000000000004
+    expect(amount('10.005').error.issues[0].message).toContain('رقمين بعد العلامة');
+    expect(amount('0').success).toBe(false);
+    expect(amount('-5').success).toBe(false);
+    expect(amount('').success).toBe(false);
+    expect(amount('abc').success).toBe(false);
+    expect(amount(1_000_001).success).toBe(false);
+    expect(amount(Infinity).success).toBe(false);
+  });
+
+  it('a gift card number: letters and digits only, its PIN never — only its last 4 show', () => {
+    expect(normalizeGiftCard(' ١٢٣٤ 5678-abcd ')).toBe('12345678ABCD');
+    expect(normalizeGiftCard('123')).toBeNull();
+    expect(normalizeGiftCard('1234<script>')).toBeNull();
+    expect(normalizeGiftCard('1'.repeat(41))).toBeNull();
+    expect(giftCardSchema.safeParse('12/34').success).toBe(false);
+    expect(giftCardHint('12345678ABCD')).toBe('••••ABCD');
+  });
+
+  it('what a GSH cost in riyals is the sum of its numbers, in halalas — never drifts', () => {
+    expect(purchasesTotalSar([{ amountSar: 0.1 }, { amountSar: 0.2 }])).toBe(0.3);
+    expect(purchasesTotalSar([{ amountSar: 1250.5 }, { amountSar: null }, { number: 'GSH2' }, { amountSar: 99.99 }])).toBe(1350.49);
+    expect(purchasesTotalSar([{ number: 'GSH1' }])).toBeNull();
+    expect(purchasesTotalSar()).toBeNull();
+  });
+
+  it('tracking numbers: one or several at once, each once — one corrected on its own', () => {
+    expect(addTrackingsSchema.parse({ numbers: [' ١٢٣ abc\n9 ', 'XY-55'], note: ' بالطيارة ' })).toEqual({ numbers: ['123 ABC 9', 'XY-55'], note: 'بالطيارة' });
+    const fields = (data) => addTrackingsSchema.safeParse(data).error?.issues.map((issue) => issue.path.join('.'));
+    expect(fields({ numbers: [] })).toEqual(['numbers']);
+    expect(fields({ numbers: ['AB1234', 'ab1234'] })).toEqual(['numbers.1']);
+    expect(fields({ numbers: ['ok123', ' '] })).toEqual(['numbers.1']);
+    expect(fields({ numbers: Array.from({ length: 21 }, (_, i) => `TRK${i}00`) })).toEqual(['numbers']);
     expect(batchTrackingSchema.parse({ number: ' ١٢٣ ABC\n9 ' })).toEqual({ number: '123 ABC 9' });
     expect(batchTrackingSchema.safeParse({ number: ' ' }).error.issues.map((issue) => issue.message)).toEqual(['اكتب رقم التراك']);
   });

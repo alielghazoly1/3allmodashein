@@ -21,6 +21,9 @@ export default defineConfig({
     channel: 'chrome',
     locale: 'ar-EG',
     timezoneId: 'Africa/Cairo',
+    // a step that can't happen fails within seconds, not at the end of the whole scenario
+    actionTimeout: 20_000,
+    navigationTimeout: 30_000,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
     // voice notes: Chrome's built-in fake microphone (plays a test tone), no permission popup

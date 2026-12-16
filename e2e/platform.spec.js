@@ -226,7 +226,7 @@ test('the team sees where each customer came from, who is on the site right now,
 });
 
 test('a customer confirms an order and follows it until delivery', async ({ browser }) => {
-  // seven people work this order end to end (customer, payments, GSH, tracking, Saudi, warehouse, shipping):
+  // eight people work this order end to end (customer, payments, pricing, GSH, tracking, Saudi, warehouse, shipping):
   // ~1–2 min on a free machine, close to 3 when it is busy — so more room than the 3-minute default
   test.setTimeout(300_000);
   const errors = [];
@@ -258,52 +258,84 @@ test('a customer confirms an order and follows it until delivery', async ({ brow
   const accountant = await adminLogin(browser, 'accountant', errors);
   await openOrderFromSearch(accountant, code);
   await accountant.getByRole('button', { name: 'تأكيد الدفع' }).click();
-  await accountant.fill('#receivedAmount', '٢٬٥٠٠');
-  await accountant.fill('#orderPriceSar', '350'); // the order's price on SHEIN, in riyals
+  await accountant.getByLabel('المبلغ اللي وصل فعلاً').fill('٢٬٥٠٠');
   await expect(accountant.getByText('رسالة للعميل')).toHaveCount(0);
   await accountant.locator('form#verify-payment-form').evaluate((form) => form.requestSubmit());
-  await expect(accountant.getByText('تم التحقق من الدفع').first()).toBeVisible();
-  // the payment card and the order's log, in riyals (a no-break space before the currency)
-  await expect(accountant.getByText(/350\.00\s*ر\.س/)).toHaveCount(2);
+  await expect(accountant.getByText('في انتظار التسعير').first()).toBeVisible(); // the team's name of the step
 
-  // GSH team: picks the paid order on the orders page and buys it on SHEIN as one GSH
+  // «مسؤول التسعير»: the order's price on SHEIN in riyals, its rate and how many products — then it waits for SHEIN
+  const pricer = await adminLogin(browser, 'pricer', errors);
+  await openOrderFromSearch(pricer, code);
+  await pricer.getByLabel('سعر الأوردر بالريال').fill('350');
+  await pricer.getByLabel('سعر الريال (بالجنيه)').fill('13');
+  await pricer.getByLabel('عدد المنتجات').fill('١');
+  await pricer.getByRole('button', { name: 'حفظ التسعير' }).click();
+  await expect(pricer.getByText('في انتظار الطلب من شي إن').first()).toBeVisible();
+  await expect(pricer.getByText(/350\.00\s*ر\.س/).first()).toBeVisible(); // in riyals (a no-break space before the currency)
+
+  // GSH team: picks the priced order on the orders page and buys it on SHEIN as one GSH
   const buyer = await adminLogin(browser, 'purchaser', errors);
   await buyer.getByRole('link', { name: 'GSH', exact: true }).click();
   await buyer.getByRole('link', { name: 'GSH جديدة' }).click();
-  await expect(buyer.getByRole('tab', { name: /تم التحقق من الدفع/ })).toHaveAttribute('aria-selected', 'true');
-  // a look inside the order before picking it: its request, picked from the window
+  await expect(buyer.getByRole('tab', { name: /في انتظار الطلب من شي إن/ })).toHaveAttribute('aria-selected', 'true');
+  // a look inside the order before picking it: the bag link on top (open in SHEIN, copy), then the request
   await buyer.getByRole('button', { name: `عرض طلب ${code}` }).click();
   const preview = buyer.getByRole('dialog');
   await expect(preview.getByRole('heading', { name: 'طلب العميل' })).toBeVisible();
+  // the share link (a bag, often) before the product link — though the customer wrote it second
+  const bag = preview.getByRole('link', { name: 'افتح في شي إن (1)' });
+  await expect(bag).toHaveAttribute('href', 'https://onelink.shein.com/14/abc123');
+  await expect(preview.getByRole('link', { name: 'افتح في شي إن (2)' })).toHaveAttribute('href', /Floral-Dress-p-12345678/);
+  await expect(bag).toHaveAttribute('rel', /noopener/);
   await expect(preview.getByText('الغربية — مركز طنطا')).toBeVisible();
   await preview.getByRole('button', { name: 'تحديد الطلب' }).click();
   await buyer.keyboard.press('Escape'); // closes the window
   await expect(buyer.getByRole('checkbox', { name: `تحديد طلب ${code}` })).toBeChecked();
   await buyer.getByRole('button', { name: /عمل GSH \(1\)/ }).click();
-  // SHEIN split the purchase: the second number goes on the next line (Enter)
-  await buyer.fill('#gshNumber', 'gsh5y8k20000abc');
-  await buyer.locator('#gshNumber').press('Enter');
-  await buyer.getByLabel('رقم الـ GSH 2', { exact: true }).fill('gsh7777777');
+  // each SHEIN number with its riyals and the gift card it was paid with — SHEIN split this one: a second row
+  const form = buyer.getByRole('dialog');
+  await buyer.fill('#gshNumber-0', 'gsh5y8k20000abc');
+  await buyer.fill('#gshAmount-0', '١٬٢٥٠٫٥');
+  await buyer.fill('#gshCard-0', '1111 2222 3333 4444');
+  await form.getByRole('button', { name: /رقم GSH تاني/ }).click();
+  await buyer.fill('#gshNumber-1', 'gsh7777777');
+  await buyer.fill('#gshAmount-1', '99.99');
   await buyer.getByRole('radio', { name: 'بحري' }).click();
-  await buyer.fill('#gshPieces', '3');
-  await buyer.fill('#gshPaid', '1500');
-  await buyer.fill('#gshRemaining', '500');
+  await expect(form.getByText('قطعة واحدة')).toBeVisible(); // the pieces: from the pricing, never typed
+  await expect(form.getByText(/1,350\.49\s*ر\.س/)).toBeVisible(); // «المبلغ المدفوع بالريال»: the sum, to the halala
+  await expect(form.getByText('حساب الـ GSH')).toHaveCount(0); // no account in pounds any more
   await buyer.fill('#gshNote', 'باج الأسبوع ده');
-  await buyer.getByRole('dialog').getByRole('button', { name: /عمل GSH بـ طلب واحد/ }).click();
+  await form.getByRole('button', { name: /عمل GSH بـ طلب واحد/ }).click();
   await expect(buyer.getByRole('heading', { name: /GSH5Y8K20000ABC/ })).toBeVisible();
-  await expect(buyer.getByText('شين قسمت الأوردر ده على رقمين:')).toBeVisible();
-  await expect(buyer.getByText('GSH7777777')).toBeVisible();
-  await expect(buyer.getByText('اتطلب من شين').first()).toBeVisible();
+  await expect(buyer.getByText('شي إن قسمت الأوردر ده على رقمين:')).toBeVisible();
+  await expect(buyer.getByText('GSH7777777').first()).toBeVisible();
+  await expect(buyer.getByText('اتطلب من شي إن').first()).toBeVisible();
   await expect(buyer.getByRole('link', { name: code }).first()).toBeVisible(); // in the GSH's orders (and its log)
   await expect(buyer.getByText('بواسطة Abdelrahman Purchasing').first()).toBeVisible();
+  // what it cost: the card's last 4 — the whole number on request (logged)
+  await expect(buyer.getByText('••••4444')).toBeVisible();
+  await expect(buyer.getByText('1111 2222 3333 4444')).toHaveCount(0);
+  await buyer.getByRole('button', { name: 'إظهار البطايق' }).click();
+  await expect(buyer.getByText('1111 2222 3333 4444')).toBeVisible();
+  await expect(buyer.getByRole('heading', { name: 'المدفوع على الـ GSH' })).toBeVisible();
+  await expect(buyer.getByText(/1,350\.49\s*ر\.س/).first()).toBeVisible();
+  await expect(buyer.getByText('شاف رقم بطاقة الهدية')).toBeVisible(); // in the GSH's log, with who saw it
+  await buyer.getByRole('button', { name: 'إخفاء البطايق' }).click();
+  await expect(buyer.getByText('1111 2222 3333 4444')).toHaveCount(0);
 
-  // Tracking: the GSH waits on the tracking page until its tracking number is added
+  // Tracking: the GSH waits on the tracking page until its tracking numbers are added (two boxes: two numbers)
   const tracker = await adminLogin(browser, 'tracker', errors);
   await tracker.getByRole('link', { name: /^التراك/ }).click(); // the menu (its badge counts the GSH waiting)
   await tracker.getByRole('listitem').filter({ hasText: 'GSH5Y8K20000ABC' }).getByRole('button', { name: 'إضافة تراك' }).click();
   await tracker.fill('#trackingNumber', 'EG 778899');
-  await tracker.getByRole('dialog').getByRole('button', { name: 'حفظ التراك' }).click();
+  await tracker.locator('#trackingNumber').press('Enter'); // the next number goes under it
+  await tracker.getByLabel('رقم التراك 2', { exact: true }).fill('sa-1234');
+  await tracker.getByRole('dialog').getByRole('button', { name: 'حفظ 2 أرقام' }).click();
   await expect(tracker.getByText('كل الـ GSH ليها تراك 👌')).toBeVisible();
+  await tracker.getByRole('tab', { name: /في الطريق للسعودية/ }).click();
+  const tracked = tracker.getByRole('listitem').filter({ hasText: 'GSH5Y8K20000ABC' });
+  await expect(tracked.getByText('EG 778899')).toBeVisible();
+  await expect(tracked.getByTitle('SA-1234')).toHaveText(/\+1/); // and one more tracking number
   await expect(tracker.getByText('المدفوع')).toHaveCount(0); // the money of a GSH isn't theirs
 
   // Saudi Arabia: confirmed by its own member, once the bag has its tracking number
@@ -319,6 +351,8 @@ test('a customer confirms an order and follows it until delivery', async ({ brow
   await sorter.goto(`${ADMIN}/gsh`);
   await sorter.getByRole('link', { name: 'GSH GSH5Y8K20000ABC' }).click();
   await expect(sorter.getByText('EG 778899').first()).toBeVisible();
+  await expect(sorter.getByText('SA-1234').first()).toBeVisible(); // every tracking number of the bag
+  await expect(sorter.getByRole('heading', { name: 'المدفوع على الـ GSH' })).toHaveCount(0);
   await expect(sorter.getByText(/وصلت السعودية .* — أكدها Khaled Saudi/)).toBeVisible();
   await sorter.getByRole('button', { name: 'الباج وصلت' }).click();
   await sorter.getByRole('dialog').getByRole('button', { name: 'تأكيد الوصول' }).click();
@@ -476,9 +510,9 @@ test('the customer changes what they asked for and where to ship it — the team
 
   // the payment is confirmed: the request is final — the address can still change until the warehouse
   await accountant.getByRole('button', { name: 'تأكيد الدفع' }).click();
-  await accountant.fill('#receivedAmount', '900');
+  await accountant.getByLabel('المبلغ اللي وصل فعلاً').fill('900');
   await accountant.locator('form#verify-payment-form').evaluate((form) => form.requestSubmit());
-  await expect(accountant.getByText('تم التحقق من الدفع').first()).toBeVisible();
+  await expect(accountant.getByText('في انتظار التسعير').first()).toBeVisible();
   await customer.reload();
   await expect(customer.getByRole('heading', { name: 'طلبك' })).toBeVisible();
   await expect(customer.getByRole('button', { name: 'تعديل' })).toHaveCount(1); // the address only

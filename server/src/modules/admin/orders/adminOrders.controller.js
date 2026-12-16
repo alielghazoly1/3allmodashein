@@ -88,7 +88,7 @@ const DETAIL_POPULATE = [
   { path: 'timeline.by', select: 'name' },
   { path: 'payment.verifiedBy', select: 'name' },
   { path: 'photos.uploadedBy', select: 'name' },
-  { path: 'batch', select: 'number stage shippingMethod tracking.number' },
+  { path: 'batch', select: 'number stage shippingMethod trackings.number tracking.number' },
   { path: 'shipment.waybill.uploadedBy', select: 'name' },
   { path: 'shipment.updatedBy', select: 'name' },
   { path: 'payment.pricedBy', select: 'name' },

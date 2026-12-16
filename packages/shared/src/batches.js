@@ -8,7 +8,8 @@ import { toLatinDigits } from './phone.js';
  *   ordered ──(tracking number)──► in_transit ──(reached Saudi Arabia)──► in_saudi ──(reached our warehouse)──► arrived
  *
  * Each step needs the one before it. SHEIN sometimes splits one purchase into several order numbers: a GSH keeps
- * them all (`numbers`, the first one is its main number).
+ * them all, each with what it cost in riyals and the gift card it was paid with (`purchases`; the first number is the
+ * GSH's main number). The bag may get several tracking numbers (`trackings`).
  */
 
 export const GSH = Object.freeze({
@@ -20,9 +21,15 @@ export const GSH = Object.freeze({
   /** Orders in one GSH. */
   maxOrders: 200,
   maxPieces: 100_000,
+  /** What one SHEIN order number may cost, in riyals. */
+  maxPurchaseSar: 1_000_000,
+  giftCardMinLength: 4,
+  giftCardMaxLength: 40,
   trackingMinLength: 3,
   trackingMaxLength: 60,
   maxTrackingNoteLength: 300,
+  /** Tracking numbers on one GSH (one per box, or one per leg of the way). */
+  maxTrackings: 20,
   /** The forwarder gives the tracking number a few days after the SHEIN order: older than this without one → flagged. */
   trackingDueDays: 3,
 });
@@ -77,6 +84,39 @@ export function splitGshNumbers(text) {
     .split(/[\s,،;]+/)
     .map((part) => part.trim())
     .filter(Boolean);
+}
+
+const GIFT_CARD_PATTERN = new RegExp(`^[A-Z0-9]{${GSH.giftCardMinLength},${GSH.giftCardMaxLength}}$`);
+
+/**
+ * The number of the gift card a SHEIN order was paid with, as typed ("1234 5678-90ab", Arabic digits)
+ * → "1234567890AB", or null when it can't be one (letters and digits only). Never its PIN: that is not stored.
+ */
+export function normalizeGiftCard(value) {
+  const raw = toLatinDigits(String(value ?? ''))
+    .toUpperCase()
+    .replace(/[\s-]+/g, '');
+  return GIFT_CARD_PATTERN.test(raw) ? raw : null;
+}
+
+/** Only its last 4 characters show: "1234567890AB" → "••••90AB". */
+export const giftCardHint = (card) => `••••${String(card).slice(-4)}`;
+
+/**
+ * What a GSH cost in riyals: the sum of its SHEIN numbers' amounts, counted in halalas as integers (never drifts),
+ * or null while none is written.
+ *   purchasesTotalSar([{ amountSar: 100.1 }, { amountSar: 200.2 }]) → 300.3
+ */
+export function purchasesTotalSar(purchases = []) {
+  let halalas = 0;
+  let any = false;
+  for (const purchase of purchases) {
+    const amount = Number(purchase?.amountSar);
+    if (purchase?.amountSar == null || !Number.isFinite(amount)) continue;
+    halalas += Math.round(amount * 100);
+    any = true;
+  }
+  return any ? halalas / 100 : null;
 }
 
 /**

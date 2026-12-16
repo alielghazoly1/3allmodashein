@@ -1,6 +1,6 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
+import { SECRET, open, seal } from '../../core/secrets.js';
 import { ProviderKey } from '../../models/ProviderKey.js';
 
 /**
@@ -15,21 +15,9 @@ const REMEMBER_MS = env.isTest ? 0 : 30_000;
 
 const remembered = new Map(); // provider → { at, value }
 
-const cipherKey = () => Buffer.from(hkdfSync('sha256', env.JWT_ADMIN_SECRET, 'shein-provider-key', '3allmoda provider keys v1', 32));
 export const keyHint = (key) => `••••${key.slice(-4)}`;
-
-function encrypt(key) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', cipherKey(), iv);
-  const data = Buffer.concat([cipher.update(key, 'utf8'), cipher.final()]);
-  return { iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') };
-}
-
-function decrypt({ iv, tag, data }) {
-  const decipher = createDecipheriv('aes-256-gcm', cipherKey(), Buffer.from(iv, 'base64'));
-  decipher.setAuthTag(Buffer.from(tag, 'base64'));
-  return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
-}
+const encrypt = (key) => seal(key, SECRET.providerKey);
+const decrypt = (saved) => open(saved, SECRET.providerKey);
 
 /** A provider's key ({ key: null } when none is set). */
 export async function providerKey(provider) {

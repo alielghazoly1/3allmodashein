@@ -9,7 +9,7 @@ import { findOrderLinks, firstSheinLink, MAX_LINK_LENGTH } from './links.js';
 import { sanitizeText } from './text.js';
 import { ORDER_LIMITS, ORDER_UPLOADS, PASSWORD_RULES, SUPPORT_LIMITS } from './constants.js';
 import { ADDRESS_LIMITS, EG_GOVERNORATES } from './address.js';
-import { GSH, SHIPPING_METHOD_LIST, normalizeGshNumber, splitGshNumbers } from './batches.js';
+import { GSH, SHIPPING_METHOD_LIST, normalizeGiftCard, normalizeGshNumber } from './batches.js';
 import { ROLE_LIST } from './roles.js';
 import { SIMPLE_STATUS_TARGETS } from './orderStatus.js';
 import { SUPPORT_TOPIC_LIST } from './support.js';
@@ -79,18 +79,6 @@ export function parseAmount(value) {
   if (typeof value !== 'string') return value;
   return Number(toLatinDigits(value).replace(ARABIC_THOUSANDS, '').replace(ARABIC_DECIMAL, '.'));
 }
-const toNumber = parseAmount;
-const round2 = (value) => (value == null ? value : Math.round(value * 100) / 100);
-const MAX_AMOUNT = 100_000_000;
-
-const amountSchema = (label) =>
-  z
-    .number({ error: `اكتب ${label} بالأرقام` })
-    .min(0, `${label} لازم يكون صفر أو أكتر`)
-    .max(MAX_AMOUNT, `${label} كبير جداً`);
-
-const optionalAmount = (label) => z.preprocess(toNumber, amountSchema(label).optional()).transform(round2);
-
 const parseJson = (value) => {
   if (typeof value !== 'string') return value;
   try {
@@ -402,69 +390,124 @@ export const gshNumberSchema = z
   .refine((value) => normalizeGshNumber(value) !== null, 'رقم الـ GSH غير صحيح — حروف إنجليزي وأرقام بس، زي GSH5Y8K20000ABC')
   .transform(normalizeGshNumber);
 
-/**
- * The SHEIN order numbers of one GSH (SHEIN sometimes splits one purchase into several): a list, or one text with
- * several numbers (one per line / separated by spaces). Empty boxes are skipped, each number is kept once.
- */
-export const gshNumbersSchema = z.preprocess(
-  (value) => (Array.isArray(value) ? value.flatMap(splitGshNumbers) : typeof value === 'string' ? splitGshNumbers(value) : value),
-  z
-    .array(gshNumberSchema, { error: 'اكتب رقم الـ GSH' })
-    .min(1, 'اكتب رقم الـ GSH')
-    .max(GSH.maxNumbers, `أقصى عدد ${GSH.maxNumbers} أرقام GSH في نفس الأوردر`)
-    .transform(unique),
-);
-
 const batchOrderIdsSchema = z
   .array(objectIdSchema, { error: 'اختار الطلبات' })
   .min(1, 'اختار طلب واحد على الأقل')
   .max(GSH.maxOrders, `أقصى عدد ${GSH.maxOrders} طلب في الـ GSH الواحدة`)
   .transform(unique);
 
-const optionalCount = (label, max) =>
-  z.preprocess(
-    parseAmount,
-    z
-      .number({ error: `اكتب ${label} بالأرقام` })
-      .int(`${label} لازم يكون رقم صحيح`)
-      .min(0, `${label} لازم يكون صفر أو أكتر`)
-      .max(max, `${label} كبير جداً`)
-      .optional(),
-  );
+/** Halalas are the smallest riyal: 2 digits after the point at most — never rounded behind the writer's back. */
+const hasHalalasOnly = (value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
 
 /**
- * A GSH's details — always sent together by the form: a field left empty is cleared.
- *   numbers — the SHEIN order numbers (the first one is the GSH's main number)
+ * What one SHEIN order number cost, in riyals (Arabic digits and «١٬٢٥٠٫٥» welcome). A third digit after the point is
+ * refused; what is kept is the amount to the halala (0.1 + 0.2 → 0.3, never 0.30000000000000004).
+ */
+export const purchaseSarSchema = z
+  .preprocess(
+    parseAmount,
+    z
+      .number({ error: 'اكتب المبلغ بالريال بالأرقام' })
+      .gt(0, 'المبلغ بالريال لازم يكون أكبر من صفر')
+      .max(GSH.maxPurchaseSar, 'المبلغ بالريال كبير جداً')
+      .refine(hasHalalasOnly, 'المبلغ بالريال أقصاه رقمين بعد العلامة (هللات)'),
+  )
+  .transform((value) => Math.round(value * 100) / 100);
+
+/** The gift card a SHEIN order was paid with: its number only (never the PIN). */
+export const giftCardSchema = z
+  .string({ error: 'اكتب رقم بطاقة الهدية' })
+  .max(GSH.giftCardMaxLength + 20, { error: 'رقم بطاقة الهدية طويل جداً', abort: true })
+  .refine((value) => normalizeGiftCard(value) !== null, `رقم بطاقة الهدية غير صحيح — من ${GSH.giftCardMinLength} لـ ${GSH.giftCardMaxLength} حرف إنجليزي ورقم`)
+  .transform(normalizeGiftCard);
+
+/**
+ * One SHEIN order number of a GSH, what it cost in riyals and the gift card it was paid with.
+ *   id   — the row as the GSH has it (editing; a row without one is new)
+ *   card — a number: saved (encrypted) · null: taken off · left out / empty: the saved one stays as it is
+ */
+export const gshPurchaseSchema = z.strictObject({
+  id: z.preprocess(emptyToUndefined, objectIdSchema.optional()),
+  number: gshNumberSchema,
+  amountSar: purchaseSarSchema,
+  card: z.preprocess(emptyToUndefined, z.union([z.null(), giftCardSchema]).optional()),
+});
+
+/** Every SHEIN number of a GSH (SHEIN sometimes splits one purchase): each once, the first is the main one. */
+export const gshPurchasesSchema = z
+  .array(gshPurchaseSchema, { error: 'اكتب رقم الـ GSH' })
+  .min(1, 'اكتب رقم الـ GSH')
+  .max(GSH.maxNumbers, `أقصى عدد ${GSH.maxNumbers} أرقام GSH في نفس الأوردر`)
+  .superRefine((rows, ctx) => {
+    const numbers = new Map();
+    const ids = new Set();
+    rows.forEach((row, index) => {
+      if (numbers.has(row.number)) {
+        ctx.addIssue({ code: 'custom', path: [index, 'number'], message: `الرقم ده مكتوب مرتين — هو هو رقم ${numbers.get(row.number) + 1}` });
+      } else numbers.set(row.number, index);
+      if (row.id && ids.has(row.id)) ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'الصف ده متكرر — حدّث الصفحة وجرب تاني' });
+      if (row.id) ids.add(row.id);
+    });
+  });
+
+/**
+ * A GSH's details — always sent together by the form: a field left empty is cleared. Its pieces are not written:
+ * they are its orders' products, from the pricing.
+ *   purchases — the SHEIN numbers, each with its riyals and gift card (the paid total is their sum)
  */
 export const batchDetailsSchema = z.strictObject({
-  numbers: gshNumbersSchema,
+  purchases: gshPurchasesSchema,
   shippingMethod: z.preprocess(emptyToUndefined, z.enum(SHIPPING_METHOD_LIST, { error: 'اختار بري أو بحري' }).optional()),
   note: optionalText(GSH.maxNoteLength, `الملاحظة أقصى حد ${GSH.maxNoteLength} حرف`),
-  pieces: optionalCount('عدد القطع', GSH.maxPieces),
-  amountPaid: optionalAmount('المدفوع'),
-  amountRemaining: optionalAmount('الباقي'),
 });
 
-/** POST /admin/batches — a new GSH made of paid orders (they move to «اتطلب من شي إن»). */
+/** POST /admin/batches — a new GSH made of priced orders (they move to «اتطلب من شي إن»). */
 export const createBatchSchema = batchDetailsSchema.extend({ orderIds: batchOrderIdsSchema });
 
-/** POST /admin/batches/:id/orders — more paid orders into a GSH that hasn't arrived yet. */
+/**
+ * PUT /admin/batches/:id — its details, from the version the form started from (`rev`): someone else's change in
+ * the meantime is never overwritten.
+ */
+export const updateBatchSchema = batchDetailsSchema.extend({
+  rev: z.number({ error: 'حدّث الصفحة وجرب تاني' }).int().min(0),
+});
+
+/** POST /admin/batches/:id/orders — more priced orders into a GSH that hasn't arrived yet. */
 export const batchOrdersSchema = z.strictObject({ orderIds: batchOrderIdsSchema });
 
-export const batchTrackingSchema = z.strictObject({
-  number: z
-    .string({ error: 'اكتب رقم التراك' })
-    .max(GSH.trackingMaxLength * 2, `رقم التراك أقصى حد ${GSH.trackingMaxLength} حرف`)
-    .transform((value) => toLatinDigits(oneLine(value)))
-    .pipe(
-      z
-        .string()
-        .min(1, { error: 'اكتب رقم التراك', abort: true })
-        .min(GSH.trackingMinLength, 'رقم التراك قصير جداً')
-        .max(GSH.trackingMaxLength, `رقم التراك أقصى حد ${GSH.trackingMaxLength} حرف`),
-    ),
-  note: optionalText(GSH.maxTrackingNoteLength, `الملاحظة أقصى حد ${GSH.maxTrackingNoteLength} حرف`),
+/** A forwarder's tracking number, as typed (one line, Arabic digits welcome) — kept in capitals: «eg12» is «EG12». */
+export const trackingNumberSchema = z
+  .string({ error: 'اكتب رقم التراك' })
+  .max(GSH.trackingMaxLength * 2, `رقم التراك أقصى حد ${GSH.trackingMaxLength} حرف`)
+  .transform((value) => toLatinDigits(oneLine(value)).toUpperCase())
+  .pipe(
+    z
+      .string()
+      .min(1, { error: 'اكتب رقم التراك', abort: true })
+      .min(GSH.trackingMinLength, 'رقم التراك قصير جداً')
+      .max(GSH.trackingMaxLength, `رقم التراك أقصى حد ${GSH.trackingMaxLength} حرف`),
+  );
+
+const trackingNoteSchema = optionalText(GSH.maxTrackingNoteLength, `الملاحظة أقصى حد ${GSH.maxTrackingNoteLength} حرف`);
+
+/** POST /admin/batches/:id/trackings — one tracking number or several at once (with one note for them). */
+export const addTrackingsSchema = z.strictObject({
+  numbers: z
+    .array(trackingNumberSchema, { error: 'اكتب رقم التراك' })
+    .min(1, 'اكتب رقم التراك')
+    .max(GSH.maxTrackings, `أقصى عدد ${GSH.maxTrackings} رقم تراك في الـ GSH الواحدة`)
+    .superRefine((numbers, ctx) => {
+      const seen = new Map();
+      numbers.forEach((number, index) => {
+        if (seen.has(number)) ctx.addIssue({ code: 'custom', path: [index], message: `الرقم ده مكتوب مرتين — هو هو رقم ${seen.get(number) + 1}` });
+        else seen.set(number, index);
+      });
+    }),
+  note: trackingNoteSchema,
 });
+
+/** PUT /admin/batches/:id/trackings/:trackingId — one tracking number corrected. */
+export const batchTrackingSchema = z.strictObject({ number: trackingNumberSchema, note: trackingNoteSchema });
 
 /** The shipping team's own reference of a shipment: the courier's number, a note (team only — never the customer's). */
 export const shipmentInfoSchema = z.strictObject({

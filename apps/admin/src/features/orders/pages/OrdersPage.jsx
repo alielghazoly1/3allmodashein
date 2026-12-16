@@ -12,7 +12,6 @@ import { MemberSelect } from '../../team/components/MemberSelect';
 import { BatchFormDialog } from '../../batches/components/BatchFormDialog';
 import { AddToBatchDialog } from '../../batches/components/BatchDialogs';
 import { useAddBatchOrdersMutation, useGetBatchQuery } from '../../batches/batchesApi';
-import { canSeeBatchMoney } from '../../batches/money';
 import { useUrlState } from '../../../hooks/useUrlState';
 import { useSelection } from '../../../hooks/useSelection';
 import { usePermissions } from '../../auth/useAuth';
@@ -90,7 +89,7 @@ function SelectionBar({ selection, targetBatch, onAction, adding }) {
 export default function OrdersPage() {
   useDocumentTitle('الطلبات');
   const navigate = useNavigate();
-  const { can, permissions } = usePermissions();
+  const { can } = usePermissions();
   const [filters, setFilters] = useUrlState(DEFAULT_FILTERS);
   const selection = useSelection();
   const [dialog, setDialog] = useState(null); // 'new-gsh' | 'add-gsh' | a status (bulk step)
@@ -280,7 +279,6 @@ export default function OrdersPage() {
       {dialog === 'new-gsh' && (
         <BatchFormDialog
           orders={selection.rows}
-          canSeeMoney={canSeeBatchMoney(permissions)}
           onClose={() => setDialog(null)}
           onDone={(batch) => {
             done();

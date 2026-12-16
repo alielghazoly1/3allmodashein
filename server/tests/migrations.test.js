@@ -4,6 +4,8 @@ import { Order } from '../src/models/Order.js';
 import { Admin } from '../src/models/Admin.js';
 import { runMigrations } from '../src/migrations/index.js';
 import pricedStage from '../src/migrations/2026-12-17-priced-stage.js';
+import gshPurchases from '../src/migrations/2026-12-17-gsh-purchases.js';
+import { Batch } from '../src/models/Batch.js';
 import { adminClient, client, createOrder, orderInGsh, registerCustomer } from './helpers.js';
 
 const records = () => mongoose.connection.db.collection('migrations');
@@ -44,7 +46,7 @@ describe('data changes a new version needs (migrations)', () => {
     const buyer = await adminClient(['purchasing'], 'abdelrahman');
     expect((await orderInGsh(buyer, [alreadyOrdered])).status).toBe(201);
 
-    expect(await runMigrations()).toEqual(['2026-12-17-priced-stage']);
+    expect(await runMigrations()).toEqual(['2026-12-17-priced-stage', '2026-12-17-gsh-purchases']);
 
     const after = Object.fromEntries((await Order.find().select('status timeline payment').lean()).map((order) => [String(order._id), order]));
     expect(after[pending].status).toBe('pending');
@@ -63,6 +65,47 @@ describe('data changes a new version needs (migrations)', () => {
     expect(await runMigrations()).toEqual([]);
     expect(await pricedStage.up()).toEqual({ orders: 0 });
     expect((await Order.findById(priced).lean()).timeline.filter((entry) => entry.status === 'priced')).toHaveLength(1);
+  });
+
+  it('a GSH of before gets a row for each SHEIN number and its one tracking number as the first of a list — nothing lost', async () => {
+    const [, id] = await paidOrders(2);
+    const buyer = await adminClient(['purchasing'], 'abdelrahman', 'Abdelrahman Buyer');
+    const tracker = await adminClient(['tracking'], 'mohamed', 'Mohamed Tracking');
+    const mohamed = await Admin.findOne({ username: 'mohamed' }).lean();
+    const { batch } = (await orderInGsh(buyer, [id])).body;
+    const at = new Date('2026-12-10T10:00:00Z');
+    // as the code of before left it: numbers only, one tracking number, an account in pounds, no version
+    await Batch.collection.updateOne(
+      { _id: new mongoose.Types.ObjectId(batch.id) },
+      {
+        $set: { numbers: [batch.number, 'GSH9999999'], tracking: { number: 'OLD-TRK-1', note: 'بحري', by: mohamed._id, at }, amountPaid: 500, pieces: 7 },
+        $unset: { purchases: 1, trackings: 1, rev: 1 },
+      },
+    );
+
+    expect(await gshPurchases.up()).toEqual({ batches: 1 });
+    const saved = await Batch.collection.findOne({ _id: new mongoose.Types.ObjectId(batch.id) });
+    expect(saved.purchases.map((row) => [row.number, row._id instanceof mongoose.Types.ObjectId])).toEqual([
+      [batch.number, true],
+      ['GSH9999999', true],
+    ]);
+    expect(saved.trackings).toEqual([{ _id: expect.any(mongoose.Types.ObjectId), number: 'OLD-TRK-1', note: 'بحري', by: mohamed._id, at }]);
+    expect(saved).not.toHaveProperty('tracking');
+    expect(saved).toMatchObject({ amountPaid: 500, pieces: 7 }); // left in the database, no longer read
+
+    // the dashboard reads it as any GSH: the tracking number with who added it, its version 0, its pieces counted
+    const read = (await buyer.get(`/api/admin/batches/${batch.id}`)).body.batch;
+    expect(read).toMatchObject({ numbers: [batch.number, 'GSH9999999'], trackings: [{ number: 'OLD-TRK-1', by: 'Mohamed Tracking' }], rev: 0, pieces: 3 });
+    expect(read.purchases.map((row) => row.amountSar)).toEqual([null, null]);
+    expect((await buyer.get('/api/admin/batches?q=OLD-TRK')).body.items).toHaveLength(1);
+    const edited = await buyer.put(`/api/admin/batches/${batch.id}`).send({
+      purchases: read.purchases.map((row, index) => ({ id: row.id, number: row.number, amountSar: 10 * (index + 1) })),
+      rev: 0,
+    });
+    expect(edited.body.batch).toMatchObject({ totalSar: 30, rev: 1 });
+    expect((await tracker.delete(`/api/admin/batches/${batch.id}/trackings/${read.trackings[0].id}`)).status).toBe(200);
+
+    expect(await gshPurchases.up()).toEqual({ batches: 0 }); // again: nothing more to change
   });
 
   it('two servers starting together: one of them runs it', async () => {

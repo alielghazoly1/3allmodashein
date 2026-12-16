@@ -52,7 +52,7 @@ export function OrderLinks({ links, className }) {
         )}
       </div>
       <ol className="space-y-2">
-        {entries.map(({ link, index, info }) => (
+        {entries.map(({ link, index, info }, position) => (
           <li key={`${index}-${link}`} className="rounded-xl bg-white p-2.5 ring-1 ring-violet-200/60">
             <div className="flex min-w-0 items-center gap-2">
               <LinkKindBadge kind={info.kind} />
@@ -69,9 +69,9 @@ export function OrderLinks({ links, className }) {
                 className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 text-sm font-bold text-white transition hover:bg-violet-700 focus-visible:ring-4 focus-visible:ring-violet-200 focus-visible:outline-none"
               >
                 <ExternalLink className="size-4 shrink-0" aria-hidden />
-                <span className="truncate">افتح في شي إن{entries.length > 1 ? ` (${index + 1})` : ''}</span>
+                <span className="truncate">افتح في شي إن{entries.length > 1 ? ` (${position + 1})` : ''}</span>
               </a>
-              <CopyButton value={link} label={`نسخ اللينك ${index + 1}`} className="size-11 shrink-0 rounded-xl bg-white ring-1 ring-violet-200" />
+              <CopyButton value={link} label={`نسخ اللينك ${position + 1}`} className="size-11 shrink-0 rounded-xl bg-white ring-1 ring-violet-200" />
             </div>
           </li>
         ))}

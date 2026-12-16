@@ -1,7 +1,9 @@
-import { ACTIVITY, BATCH_STAGE, ORDER_STATUS as S } from '@3allmoda/shared';
+import mongoose from 'mongoose';
+import { ACTIVITY, BATCH_STAGE, GSH, ORDER_STATUS as S, giftCardHint, purchasesTotalSar } from '@3allmoda/shared';
 import { Batch } from '../../../models/Batch.js';
 import { Order } from '../../../models/Order.js';
 import { ApiError } from '../../../core/ApiError.js';
+import { SECRET, lookup, seal, tryOpen } from '../../../core/secrets.js';
 import { logActivities, logActivity } from '../../../services/activity.js';
 import { PRICED_FIELDS, assertTransition, transitionMany } from '../../orders/order.service.js';
 
@@ -13,7 +15,9 @@ import { PRICED_FIELDS, assertTransition, transitionMany } from '../../orders/or
  * bag arriving moves all of its orders to «في انتظار الفرز».
  */
 
-const DETAIL_FIELDS = ['shippingMethod', 'note', 'pieces', 'amountPaid', 'amountRemaining'];
+const DETAIL_FIELDS = ['shippingMethod', 'note'];
+const STALE_FORM = 'حد عدّل الـ GSH دي من شوية — حدّث الصفحة وجرب تاني';
+const { ObjectId } = mongoose.Types;
 
 /** The details as the form sent them: a field left empty is cleared. */
 function detailsUpdate(details) {
@@ -24,6 +28,53 @@ function detailsUpdate(details) {
     else set[key] = details[key];
   }
   return { set, unset };
+}
+
+/** The SHEIN numbers of a GSH, each with its riyals and card (one made before them: its numbers alone). */
+export const purchasesOf = (batch) =>
+  batch.purchases?.length ? batch.purchases : (batch.numbers?.length ? batch.numbers : [batch.number]).map((number) => ({ number }));
+
+/** A gift card as kept: sealed, its last 4 to show, its fingerprint to find it by. */
+const cardFields = (card) => ({ card: seal(card, SECRET.giftCard), cardHint: giftCardHint(card), cardLookup: lookup(card, SECRET.giftCardLookup) });
+
+/**
+ * The rows as the form sent them → as kept. A row of the GSH (`id`) keeps its card unless another is written (or
+ * null: taken off). An id the GSH doesn't have means the form is older than the GSH → 409.
+ */
+function toPurchases(rows, saved = []) {
+  const byId = new Map(saved.filter((row) => row._id).map((row) => [String(row._id), row]));
+  return rows.map((row) => {
+    const before = row.id ? byId.get(row.id) : null;
+    if (row.id && !before) throw ApiError.conflict(STALE_FORM, undefined, 'BATCH_CHANGED');
+    const keep = before?.card && row.card === undefined;
+    return {
+      _id: before?._id ?? new ObjectId(),
+      number: row.number,
+      amountSar: row.amountSar,
+      ...(keep && { card: before.card, cardHint: before.cardHint, cardLookup: before.cardLookup }),
+      ...(row.card && cardFields(row.card)),
+    };
+  });
+}
+
+/** Did the numbers, their riyals or their cards change? (a card retyped the same is no change) */
+const purchasesChanged = (before, after) =>
+  before.length !== after.length ||
+  before.some(
+    (row, index) => row.number !== after[index].number || (row.amountSar ?? null) !== (after[index].amountSar ?? null) || (row.cardLookup ?? null) !== (after[index].cardLookup ?? null),
+  );
+
+/** Each SHEIN number belongs to one GSH: the rows whose number another GSH has → 409, each on its row. */
+async function assertNumbersFree(numbers, batchId) {
+  const others = await Batch.find({ numbers: { $in: numbers }, ...(batchId && { _id: { $ne: batchId } }) })
+    .select('number numbers')
+    .lean();
+  if (!others.length) return;
+  const owner = new Map(others.flatMap((other) => (other.numbers?.length ? other.numbers : [other.number]).map((number) => [number, other.number])));
+  const details = numbers
+    .map((number, index) => (owner.has(number) ? { field: `purchases.${index}.number`, message: `الرقم ده متسجل في GSH ${owner.get(number)}` } : null))
+    .filter(Boolean);
+  throw ApiError.conflict(details[0].message, details, 'DUPLICATE');
 }
 
 export async function findBatch(id) {
@@ -80,20 +131,26 @@ async function moveIntoBatch(batch, orderIds, admin) {
 
 const CHANGED_MEANWHILE = 'الطلبات دي اتغيرت حالتها من شوية — حدّث الصفحة وجرب تاني';
 
-/** A new GSH from paid orders. A number already in another GSH → 409 (models/Batch.js keeps each one unique). */
-export async function createBatch(admin, { orderIds, numbers, ...details }) {
+/**
+ * A new GSH from priced orders: its SHEIN numbers, each with its riyals and gift card. A number already in another
+ * GSH → 409 on its row (models/Batch.js keeps each one unique, even when two are made at the same moment).
+ */
+export async function createBatch(admin, { orderIds, purchases: rows, ...details }) {
   assertTransition(S.PRICED, S.ORDERED, admin);
   await assertOrdersReady(orderIds);
+  const purchases = toPurchases(rows.map((row) => ({ ...row, id: undefined })));
+  const numbers = purchases.map((row) => row.number);
+  await assertNumbersFree(numbers);
 
   const { set } = detailsUpdate(details);
-  const batch = await Batch.create({ numbers, number: numbers[0], ...set, createdBy: admin._id, updatedBy: admin._id });
+  const batch = await Batch.create({ purchases, numbers, number: numbers[0], ...set, rev: 0, createdBy: admin._id, updatedBy: admin._id });
   const { moved, skipped } = await moveIntoBatch(batch, orderIds, admin);
   if (!moved.length) {
     await Batch.deleteOne({ _id: batch._id });
     throw ApiError.conflict(CHANGED_MEANWHILE, undefined, 'ORDERS_NOT_READY');
   }
 
-  await logActivity(admin, ACTIVITY.BATCH_CREATED, { batch, details: { gsh: batch.number, orders: moved.length } });
+  await logActivity(admin, ACTIVITY.BATCH_CREATED, { batch, details: { gsh: batch.number, orders: moved.length, sar: purchasesTotalSar(purchases) } });
   return { batch, moved, skipped };
 }
 
@@ -127,49 +184,175 @@ export async function removeOrder(admin, batchId, orderId) {
   await logActivity(admin, ACTIVITY.ORDER_UNBATCHED, { order, customer: order.customer, batch, details: { gsh: batch.number } });
 }
 
-/** The SHEIN numbers of a GSH made before it could have several. */
-const numbersOf = (batch) => (batch.numbers?.length ? batch.numbers : [batch.number]);
+/** The version a form started from, as a filter (a GSH made before versions counts as 0). */
+const atRev = (rev) => (rev === 0 ? { $or: [{ rev: 0 }, { rev: { $exists: false } }] } : { rev });
 
-/** The GSH's numbers and details (a field sent empty is cleared). Only the names of the changed fields are logged. */
-export async function updateBatch(admin, batchId, { numbers, ...details }) {
+/**
+ * The GSH's numbers, their riyals and cards, and its details (a field sent empty is cleared) — only from the version
+ * the form started from (`rev`): someone else's save in the meantime → 409, never overwritten. The log names the
+ * changed fields, with the paid riyals when they changed (for the people who see money).
+ */
+export async function updateBatch(admin, batchId, { purchases: rows, rev, ...details }) {
   const batch = await findBatch(batchId);
+  if ((batch.rev ?? 0) !== rev) throw ApiError.conflict(STALE_FORM, undefined, 'BATCH_CHANGED');
+  const before = purchasesOf(batch);
+  const purchases = toPurchases(rows, batch.purchases ?? []);
+  const numbers = purchases.map((row) => row.number);
   const { set, unset } = detailsUpdate(details);
 
   const changed = [];
-  if (numbers.join(' ') !== numbersOf(batch).join(' ')) changed.push('numbers');
+  if (purchasesChanged(before, purchases)) changed.push('purchases');
   for (const key of DETAIL_FIELDS) if ((set[key] ?? null) !== (batch[key] ?? null)) changed.push(key);
   if (!changed.length) return;
+  await assertNumbersFree(numbers, batch._id);
 
-  await Batch.updateOne(
-    { _id: batch._id },
-    { $set: { numbers, number: numbers[0], ...set, updatedBy: admin._id }, ...(Object.keys(unset).length && { $unset: unset }) },
-    { runValidators: true },
-  );
-  await logActivity(admin, ACTIVITY.BATCH_UPDATED, { batch, details: { gsh: numbers[0], changed } });
-}
-
-/** The forwarder's tracking number (added a few days after the SHEIN order) — the bag is on its way. */
-export async function setTracking(admin, batchId, { number, note }) {
-  const batch = await findBatch(batchId);
-  if (batch.stage === BATCH_STAGE.ARRIVED) throw ApiError.conflict('الباج دي وصلت المخزن خلاص');
-  await Batch.updateOne(
-    { _id: batch._id },
+  const result = await Batch.updateOne(
+    { _id: batch._id, ...atRev(rev) },
     {
-      $set: {
-        tracking: { number, ...(note && { note }), by: admin._id, at: new Date() },
-        updatedBy: admin._id,
-        ...(batch.stage === BATCH_STAGE.ORDERED && { stage: BATCH_STAGE.IN_TRANSIT }),
-      },
+      $set: { purchases, numbers, number: numbers[0], ...set, updatedBy: admin._id },
+      $inc: { rev: 1 },
+      ...(Object.keys(unset).length && { $unset: unset }),
     },
     { runValidators: true },
   );
-  await logActivity(admin, ACTIVITY.BATCH_TRACKING, {
+  if (!result.matchedCount) throw ApiError.conflict(STALE_FORM, undefined, 'BATCH_CHANGED');
+
+  const [sarBefore, sar] = [purchasesTotalSar(before), purchasesTotalSar(purchases)];
+  await logActivity(admin, ACTIVITY.BATCH_UPDATED, {
     batch,
-    details: { gsh: batch.number, tracking: number, ...(batch.tracking?.number && { edited: true }) },
+    details: { gsh: numbers[0], changed, ...(sar !== sarBefore && { sar, sarBefore }) },
   });
 }
 
-/** The bag reached Saudi Arabia — only once it has its tracking number. */
+/**
+ * The gift cards of a GSH, readable — for the GSH team and the people who see money, and logged each time (who saw
+ * them, when). A card saved before JWT_ADMIN_SECRET changed can't be read any more: `card` null.
+ */
+export async function revealCards(admin, batchId) {
+  const batch = await findBatch(batchId);
+  const cards = purchasesOf(batch)
+    .filter((row) => row.card)
+    .map((row) => ({ id: String(row._id), number: row.number, card: tryOpen(row.card, SECRET.giftCard) }));
+  if (cards.length) await logActivity(admin, ACTIVITY.GIFT_CARD_REVEALED, { batch, details: { gsh: batch.number, cards: cards.length } });
+  return cards;
+}
+
+/* ───────── tracking numbers: several per GSH (one per box, or per leg of the way) ───────── */
+
+const trackingsOf = (batch) => batch.trackings ?? [];
+const ARRIVED_ALREADY = 'الباج دي وصلت المخزن خلاص — التراك بتاعها بيفضل زي ما هو في السجل';
+
+/** Numbers this GSH already has → 422 on their rows (the form shows each one where it was typed). */
+function assertNewTrackings(batch, numbers, field = (index) => `numbers.${index}`, except = null) {
+  const have = new Set(trackingsOf(batch).filter((entry) => String(entry._id) !== except).map((entry) => entry.number));
+  const details = numbers
+    .map((number, index) => (have.has(number) ? { field: field(index), message: 'الرقم ده متسجل على الـ GSH دي خلاص' } : null))
+    .filter(Boolean);
+  if (details.length) throw ApiError.unprocessable(details[0].message, details);
+}
+
+/** The first tracking number puts the bag on its way (only if it still has one when this runs). */
+const startJourney = (batchId) =>
+  Batch.updateOne({ _id: batchId, stage: BATCH_STAGE.ORDERED, 'trackings.0': { $exists: true } }, { $set: { stage: BATCH_STAGE.IN_TRANSIT } });
+
+/**
+ * One tracking number or several from the forwarder — until the bag reaches our warehouse. The first one puts it on
+ * its way. Added in one write that checks again what was checked before (two people adding at once never makes a
+ * number twice, or more than GSH.maxTrackings).
+ */
+export async function addTrackings(admin, batchId, { numbers, note }) {
+  const batch = await findBatch(batchId);
+  if (batch.stage === BATCH_STAGE.ARRIVED) throw ApiError.conflict(ARRIVED_ALREADY);
+  assertNewTrackings(batch, numbers);
+  if (trackingsOf(batch).length + numbers.length > GSH.maxTrackings) {
+    throw ApiError.unprocessable(`أقصى عدد ${GSH.maxTrackings} رقم تراك في الـ GSH الواحدة`, [{ field: 'numbers', message: `أقصى عدد ${GSH.maxTrackings} رقم تراك` }]);
+  }
+
+  const at = new Date();
+  const entries = numbers.map((number) => ({ _id: new ObjectId(), number, ...(note && { note }), by: admin._id, at }));
+  const result = await Batch.updateOne(
+    {
+      _id: batch._id,
+      stage: { $ne: BATCH_STAGE.ARRIVED },
+      'trackings.number': { $nin: numbers },
+      [`trackings.${GSH.maxTrackings - numbers.length}`]: { $exists: false },
+    },
+    { $push: { trackings: { $each: entries } }, $set: { updatedBy: admin._id } },
+    { runValidators: true },
+  );
+  if (!result.matchedCount) throw ApiError.conflict(STALE_FORM, undefined, 'BATCH_CHANGED');
+  await startJourney(batch._id);
+
+  await logActivity(admin, ACTIVITY.BATCH_TRACKING, { batch, details: { gsh: batch.number, tracking: numbers.join('، ') } });
+}
+
+function findTracking(batch, trackingId) {
+  const entry = trackingsOf(batch).find((row) => String(row._id) === trackingId);
+  if (!entry) throw ApiError.notFound('رقم التراك ده مبقاش موجود — حدّث الصفحة');
+  return entry;
+}
+
+/** One tracking number corrected (its number or note) — who corrected it is kept on it. */
+export async function updateTracking(admin, batchId, trackingId, { number, note }) {
+  const batch = await findBatch(batchId);
+  const entry = findTracking(batch, trackingId);
+  if (batch.stage === BATCH_STAGE.ARRIVED) throw ApiError.conflict(ARRIVED_ALREADY);
+  assertNewTrackings(batch, [number], () => 'number', trackingId);
+  if (entry.number === number && (entry.note ?? '') === (note ?? '')) return;
+
+  const result = await Batch.updateOne(
+    {
+      _id: batch._id,
+      stage: { $ne: BATCH_STAGE.ARRIVED },
+      $and: [{ trackings: { $elemMatch: { _id: entry._id } } }, { trackings: { $not: { $elemMatch: { number, _id: { $ne: entry._id } } } } }],
+    },
+    {
+      $set: {
+        'trackings.$[entry].number': number,
+        'trackings.$[entry].editedBy': admin._id,
+        'trackings.$[entry].editedAt': new Date(),
+        ...(note && { 'trackings.$[entry].note': note }),
+        updatedBy: admin._id,
+      },
+      ...(!note && { $unset: { 'trackings.$[entry].note': 1 } }),
+    },
+    { arrayFilters: [{ 'entry._id': entry._id }] },
+  );
+  if (!result.matchedCount) throw ApiError.conflict(STALE_FORM, undefined, 'BATCH_CHANGED');
+
+  await logActivity(admin, ACTIVITY.BATCH_TRACKING, {
+    batch,
+    details: { gsh: batch.number, tracking: number, edited: true, ...(entry.number !== number && { was: entry.number }) },
+  });
+}
+
+/**
+ * A tracking number written by mistake, off the GSH. A bag in Saudi Arabia keeps one at least; one still on its way
+ * that loses its last one waits for a tracking number again.
+ */
+export async function removeTracking(admin, batchId, trackingId) {
+  const batch = await findBatch(batchId);
+  const entry = findTracking(batch, trackingId);
+  if (batch.stage === BATCH_STAGE.ARRIVED) throw ApiError.conflict(ARRIVED_ALREADY);
+  if (batch.stage === BATCH_STAGE.IN_SAUDI && trackingsOf(batch).length < 2) {
+    throw ApiError.conflict('الباج وصلت السعودية — لازم يفضل ليها رقم تراك واحد على الأقل', undefined, 'LAST_TRACKING');
+  }
+
+  const result = await Batch.updateOne(
+    {
+      _id: batch._id,
+      'trackings._id': entry._id,
+      $or: [{ stage: { $in: [BATCH_STAGE.ORDERED, BATCH_STAGE.IN_TRANSIT] } }, { stage: BATCH_STAGE.IN_SAUDI, 'trackings.1': { $exists: true } }],
+    },
+    { $pull: { trackings: { _id: entry._id } }, $set: { updatedBy: admin._id } },
+  );
+  if (!result.matchedCount) throw ApiError.conflict(STALE_FORM, undefined, 'BATCH_CHANGED');
+  await Batch.updateOne({ _id: batch._id, stage: BATCH_STAGE.IN_TRANSIT, 'trackings.0': { $exists: false } }, { $set: { stage: BATCH_STAGE.ORDERED } });
+
+  await logActivity(admin, ACTIVITY.BATCH_TRACKING, { batch, details: { gsh: batch.number, tracking: entry.number, removed: true } });
+}
+
+/** The bag reached Saudi Arabia — only once it has a tracking number. */
 export async function markInSaudi(admin, batchId) {
   const batch = await findBatch(batchId);
   if (batch.stage === BATCH_STAGE.ORDERED) throw ApiError.conflict('لازم الـ GSH ياخد رقم تراك الأول، وبعدين توصل السعودية', undefined, 'TRACKING_FIRST');

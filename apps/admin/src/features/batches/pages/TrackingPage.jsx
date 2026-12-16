@@ -4,7 +4,7 @@ import { BATCH_STAGE, BATCH_STAGE_META, DAYS, GSH, PERMISSIONS as P, formatCount
 import { ErrorAlert, FilterTabs, LoadMore, PageHeader, SearchInput, cn, useDocumentTitle, useInfiniteList } from '@3allmoda/ui';
 import { useGetBatchesListInfiniteQuery, useGetBatchesSummaryQuery } from '../batchesApi';
 import { BatchList } from '../components/BatchList';
-import { SaudiDialog, TrackingDialog } from '../components/BatchDialogs';
+import { AddTrackingsDialog, SaudiDialog } from '../components/BatchDialogs';
 import { useUrlState } from '../../../hooks/useUrlState';
 import { usePermissions } from '../../auth/useAuth';
 
@@ -35,7 +35,7 @@ export default function TrackingPage() {
     <>
       <PageHeader
         title="التراك"
-        description={`كل GSH بياخد رقم تراك بعد حوالي ${formatCount(GSH.trackingDueDays, DAYS)} من طلبها من شين، وبعدها بتوصل السعودية ثم مخازننا — كل خطوة بتتسجل هنا عشان الكل يعرف الباج فين.`}
+        description={`كل GSH بياخد رقم تراك بعد حوالي ${formatCount(GSH.trackingDueDays, DAYS)} من طلبها من شي إن، وبعدها بتوصل السعودية ثم مخازننا — كل خطوة بتتسجل هنا عشان الكل يعرف الباج فين.`}
         actions={<SearchInput defaultValue={filters.q} onSearch={(q) => setFilters({ q })} placeholder="رقم الـ GSH أو التراك" className="w-full sm:w-72" />}
       />
 
@@ -73,7 +73,7 @@ export default function TrackingPage() {
         </p>
       )}
 
-      {tracking && <TrackingDialog batch={tracking} onClose={() => setTracking(null)} />}
+      {tracking && <AddTrackingsDialog batch={tracking} onClose={() => setTracking(null)} />}
       {saudi && <SaudiDialog batch={saudi} onClose={() => setSaudi(null)} />}
     </>
   );

@@ -1,9 +1,12 @@
 import { canSeeReceipt } from '@3allmoda/shared';
 import { Activity } from '../models/Activity.js';
 import { logger } from '../config/logger.js';
+import { canSeeBatchMoney } from '../serializers/batch.serializer.js';
 
 /** Money facts in `details` — hidden from team members without finance access (e.g. sorting). */
 const FINANCE_KEYS = ['receivedAmount', 'orderCost', 'orderPriceSar', 'sarRate', 'plans'];
+/** What a GSH cost in riyals: for the GSH team and the people who see money (as the GSH itself). */
+const BATCH_MONEY_KEYS = ['sar', 'sarBefore'];
 
 /**
  * Records that a team member did something. Never breaks the request it belongs to:
@@ -70,11 +73,13 @@ export const toActivity = (row) => ({
   details: row.details ?? null,
 });
 
-/** Same entry, without the amounts if `admin` can't see money. */
+/** Same entry, without the amounts `admin` can't see. */
 export function toActivityFor(entry, admin) {
-  // the amounts: for whoever sees money, and whoever splits (they price the orders)
-  if (!entry.details || canSeeReceipt(admin.permissions)) return entry;
-  const details = Object.fromEntries(Object.entries(entry.details).filter(([key]) => !FINANCE_KEYS.includes(key)));
+  if (!entry.details) return entry;
+  // the orders' amounts: for whoever sees money, and whoever prices; a GSH's riyals: as the GSH itself
+  const hidden = [...(canSeeReceipt(admin.permissions) ? [] : FINANCE_KEYS), ...(canSeeBatchMoney(admin) ? [] : BATCH_MONEY_KEYS)];
+  if (!hidden.length) return entry;
+  const details = Object.fromEntries(Object.entries(entry.details).filter(([key]) => !hidden.includes(key)));
   return { ...entry, details: Object.keys(details).length ? details : null };
 }
 

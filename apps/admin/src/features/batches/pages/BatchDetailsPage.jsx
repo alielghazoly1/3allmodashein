@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { Boxes, History, NotebookPen, PackagePlus, PencilLine, PlaneLanding, Radar, Rows3, SearchX, Trash2, Warehouse, X } from 'lucide-react';
+import { Boxes, History, NotebookPen, PackagePlus, PencilLine, PlaneLanding, Rows3, SearchX, Trash2, Warehouse, X } from 'lucide-react';
 import {
   BATCH_STAGE,
   ORDERS,
@@ -11,7 +11,6 @@ import {
   PRODUCTS,
   formatCount,
   formatDateTime,
-  formatMoney,
   formatPhone,
   formatRelative,
 } from '@3allmoda/shared';
@@ -30,7 +29,6 @@ import {
   PageHeader,
   Skeleton,
   StatusBadge,
-  cn,
   notifyError,
   useDocumentTitle,
   useInfiniteList,
@@ -40,8 +38,10 @@ import { useGetOrdersListInfiniteQuery } from '../../orders/ordersApi';
 import { ActivityList } from '../../activity/components/ActivityList';
 import { usePermissions } from '../../auth/useAuth';
 import { BatchFormDialog } from '../components/BatchFormDialog';
-import { ArriveDialog, SaudiDialog, TrackingDialog } from '../components/BatchDialogs';
-import { BatchStageBadge, GshNumber, GshNumbersList, ShippingMethodBadge, TrackingDueBadge } from '../components/BatchBadges';
+import { AddTrackingsDialog, ArriveDialog, EditTrackingDialog, RemoveTrackingDialog, SaudiDialog } from '../components/BatchDialogs';
+import { BatchStageBadge, GshNumber, GshNumbersList, ShippingMethodBadge } from '../components/BatchBadges';
+import { BatchPurchasesCard } from '../components/BatchPurchases';
+import { BatchTrackingsCard } from '../components/BatchTrackings';
 import { canSeeBatchMoney } from '../money';
 import { addToGshUrl } from '../links';
 
@@ -61,7 +61,7 @@ function BatchOrders({ batch, canManage }) {
     }
     try {
       await removeOrder({ id: batch.id, orderId: order.id }).unwrap();
-      toast.success(`طلب ${order.code} رجع لـ «تم التحقق من الدفع»`);
+      toast.success(`طلب ${order.code} رجع لـ «في انتظار الطلب من شي إن»`);
     } catch (err) {
       notifyError(err);
     } finally {
@@ -142,7 +142,7 @@ function DeleteDialog({ batch, onClose }) {
   const confirm = async () => {
     try {
       await deleteBatch(batch.id).unwrap();
-      toast.success(`اتمسحت GSH ${batch.number} — طلباتها رجعت لـ «تم التحقق من الدفع»`);
+      toast.success(`اتمسحت GSH ${batch.number} — طلباتها رجعت لـ «في انتظار الطلب من شي إن»`);
       navigate('/gsh', { replace: true });
     } catch (err) {
       notifyError(err);
@@ -155,7 +155,7 @@ function DeleteDialog({ batch, onClose }) {
       size="sm"
       icon={Trash2}
       title="مسح الـ GSH"
-      description={`GSH ${batch.number}: ${formatCount(batch.ordersCount, ORDERS)} ${batch.ordersCount === 1 ? 'هيرجع لـ «تم التحقق من الدفع» كأنه متطلبش' : 'هيرجعوا لـ «تم التحقق من الدفع» كأنهم متطلبوش'}. استخدمه لو الـ GSH اتعملت بالغلط بس.`}
+      description={`GSH ${batch.number}: ${formatCount(batch.ordersCount, ORDERS)} ${batch.ordersCount === 1 ? 'هيرجع لـ «في انتظار الطلب من شي إن» كأنه متطلبش' : 'هيرجعوا لـ «في انتظار الطلب من شي إن» كأنهم متطلبوش'}. استخدمه لو الـ GSH اتعملت بالغلط بس.`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -174,7 +174,7 @@ export default function BatchDetailsPage() {
   const { id } = useParams();
   const { can, permissions } = usePermissions();
   const { data: batch, isLoading, isError, error, refetch } = useGetBatchQuery(id, LIVE);
-  const [dialog, setDialog] = useState(null); // 'edit' | 'tracking' | 'saudi' | 'arrive' | 'delete'
+  const [dialog, setDialog] = useState(null); // 'edit' | 'tracking' | 'saudi' | 'arrive' | 'delete' | { edit|remove: tracking }
   useDocumentTitle(batch ? `GSH ${batch.number}` : 'GSH');
   const close = () => setDialog(null);
 
@@ -213,7 +213,7 @@ export default function BatchDetailsPage() {
   const canManage = can(P.BATCHES_MANAGE);
   const arrived = batch.stage === BATCH_STAGE.ARRIVED;
   const inSaudi = batch.stage === BATCH_STAGE.IN_SAUDI || arrived;
-  const { amounts } = batch;
+  const seesMoney = canSeeBatchMoney(permissions);
 
   return (
     <>
@@ -267,40 +267,13 @@ export default function BatchDetailsPage() {
 
         <div className="order-1 space-y-5 lg:sticky lg:top-24 lg:order-2">
           {/* tracking: what the tracking team does next */}
-          <Card className={cn(!batch.tracking && !arrived && 'border-sky-200')}>
-            <CardHeader
-              icon={Radar}
-              title="التراك"
-              action={
-                can(P.TRACKING_MANAGE) && !inSaudi ? (
-                  <Button size="sm" variant={batch.tracking ? 'secondary' : 'dark'} icon={Radar} onClick={() => setDialog('tracking')}>
-                    {batch.tracking ? 'تعديل' : 'إضافة تراك'}
-                  </Button>
-                ) : null
-              }
-            />
-            <CardBody className="space-y-2 pt-4">
-              {batch.tracking ? (
-                <>
-                  <p className="flex items-center gap-1.5 rounded-2xl bg-sky-50 px-3 py-2.5 ring-1 ring-sky-200/70">
-                    <bdi dir="ltr" className="min-w-0 flex-1 truncate font-mono text-lg font-extrabold text-sky-950">
-                      {batch.tracking.number}
-                    </bdi>
-                    <CopyButton value={batch.tracking.number} label="نسخ رقم التراك" />
-                  </p>
-                  {batch.tracking.note && <p className="text-sm whitespace-pre-line text-ink-soft wrap-anywhere">{batch.tracking.note}</p>}
-                  <p className="text-xs text-ink-muted" title={formatDateTime(batch.tracking.at)}>
-                    اتضاف بواسطة {batch.tracking.by ?? 'عضو اتمسح'} · {formatRelative(batch.tracking.at)}
-                  </p>
-                </>
-              ) : (
-                <div className="space-y-2">
-                  <p className="text-sm text-ink-muted">{arrived ? 'الباج وصلت من غير تراك متسجل.' : 'لسه مالهاش رقم تراك.'}</p>
-                  <TrackingDueBadge batch={batch} />
-                </div>
-              )}
-            </CardBody>
-          </Card>
+          <BatchTrackingsCard
+            batch={batch}
+            canTrack={can(P.TRACKING_MANAGE)}
+            onAdd={() => setDialog('tracking')}
+            onEdit={(tracking) => setDialog({ edit: tracking })}
+            onRemove={(tracking) => setDialog({ remove: tracking })}
+          />
 
           {/* the bag in Saudi Arabia: after its tracking number */}
           <Card>
@@ -358,22 +331,15 @@ export default function BatchDetailsPage() {
             <CardHeader icon={Boxes} title="بيانات الـ GSH" />
             <CardBody className="divide-y divide-line/70 pt-2">
               <InfoRow label="الطلبات">{formatCount(batch.ordersCount, ORDERS)}</InfoRow>
-              <InfoRow label="عدد القطع">{batch.pieces != null ? formatCount(batch.pieces, PIECES) : '—'}</InfoRow>
+              <InfoRow label="عدد القطع (من التسعير)">{batch.pieces != null ? formatCount(batch.pieces, PIECES) : '—'}</InfoRow>
               <InfoRow label="نوع الشحن">
                 <ShippingMethodBadge method={batch.shippingMethod} />
               </InfoRow>
-              {canSeeBatchMoney(permissions) && amounts && (
-                <>
-                  <InfoRow label="المدفوع">{amounts.paid != null ? formatMoney(amounts.paid) : '—'}</InfoRow>
-                  <InfoRow label="الباقي">
-                    <span className={cn(amounts.remaining > 0 && 'text-amber-700')}>{amounts.remaining != null ? formatMoney(amounts.remaining) : '—'}</span>
-                  </InfoRow>
-                  <InfoRow label="الإجمالي">{amounts.total != null ? formatMoney(amounts.total) : '—'}</InfoRow>
-                </>
-              )}
               {batch.updatedBy?.name && <InfoRow label="آخر تعديل">{batch.updatedBy.name}</InfoRow>}
             </CardBody>
           </Card>
+
+          {seesMoney && <BatchPurchasesCard batch={batch} />}
 
           {batch.note && (
             <Card>
@@ -386,8 +352,10 @@ export default function BatchDetailsPage() {
         </div>
       </div>
 
-      {dialog === 'edit' && <BatchFormDialog batch={batch} canSeeMoney={canSeeBatchMoney(permissions)} onClose={close} />}
-      {dialog === 'tracking' && <TrackingDialog batch={batch} onClose={close} />}
+      {dialog === 'edit' && <BatchFormDialog batch={batch} onClose={close} />}
+      {dialog === 'tracking' && <AddTrackingsDialog batch={batch} onClose={close} />}
+      {dialog?.edit && <EditTrackingDialog batch={batch} tracking={dialog.edit} onClose={close} />}
+      {dialog?.remove && <RemoveTrackingDialog batch={batch} tracking={dialog.remove} onClose={close} />}
       {dialog === 'saudi' && <SaudiDialog batch={batch} onClose={close} />}
       {dialog === 'arrive' && <ArriveDialog batch={batch} onClose={close} />}
       {dialog === 'delete' && <DeleteDialog batch={batch} onClose={close} />}

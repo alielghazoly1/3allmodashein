@@ -206,7 +206,12 @@ export const toAdminOrder = (order, admin) => {
     batch: order.batch
       ? {
           ...batchRef(order.batch),
-          trackingNumber: order.batch.tracking?.number ?? null,
+          /** Its bag's tracking numbers (a GSH made when it had one: that one). */
+          trackingNumbers: order.batch.trackings?.length
+            ? order.batch.trackings.map((entry) => entry.number)
+            : order.batch.tracking?.number
+              ? [order.batch.tracking.number]
+              : [],
           shippingMethod: order.batch.shippingMethod ?? null,
         }
       : null,

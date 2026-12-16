@@ -126,12 +126,12 @@ export async function priceOrders(orderIds) {
  */
 export async function orderInGsh(buyer, orderIds, { priced = true, ...details } = {}) {
   if (priced) await priceOrders(orderIds);
-  return buyer.post('/api/admin/batches').send({ numbers: [newGshNumber()], orderIds, ...details });
+  return buyer.post('/api/admin/batches').send({ purchases: [{ number: newGshNumber(), amountSar: 100 }], orderIds, ...details });
 }
 
 /** The bag of a GSH on its way: its tracking number, then Saudi Arabia (`owner` can do both) — ready for the warehouse. */
 export async function gshToSaudi(owner, batchId) {
-  const tracked = await owner.put(`/api/admin/batches/${batchId}/tracking`).send({ number: `TRK-${batchId.slice(-6)}` });
+  const tracked = await owner.post(`/api/admin/batches/${batchId}/trackings`).send({ numbers: [`TRK-${batchId.slice(-6)}`] });
   if (tracked.status !== 200) throw new Error(`tracking → ${tracked.status} ${JSON.stringify(tracked.body)}`);
   const saudi = await owner.post(`/api/admin/batches/${batchId}/saudi`);
   if (saudi.status !== 200) throw new Error(`saudi → ${saudi.status} ${JSON.stringify(saudi.body)}`);

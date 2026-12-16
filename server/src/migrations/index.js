@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { logger } from '../config/logger.js';
 import pricedStage from './2026-12-17-priced-stage.js';
+import gshPurchases from './2026-12-17-gsh-purchases.js';
 
 /**
  * Data changes a new version of the code needs, in order. Each one runs once per database and is recorded in the
@@ -11,7 +12,7 @@ import pricedStage from './2026-12-17-priced-stage.js';
  * instance that inserted it runs it. A run that died half-way (its instance stopped) is taken over after STALE_MS.
  * A migration that fails is logged and tried again at the next start; it never stops the API.
  */
-export const MIGRATIONS = Object.freeze([pricedStage]);
+export const MIGRATIONS = Object.freeze([pricedStage, gshPurchases]);
 
 const STALE_MS = 10 * 60_000;
 

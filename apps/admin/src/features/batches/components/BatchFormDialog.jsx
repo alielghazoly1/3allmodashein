@@ -1,27 +1,27 @@
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
-import { Boxes, Check, PencilLine } from 'lucide-react';
-import { GSH, ORDERS, PIECES, SHIPPING_METHODS, batchDetailsSchema, formatCount, formatMoney, parseAmount } from '@3allmoda/shared';
-import { Button, Field, Input, Modal, TextArea, applyServerErrors, cn, notifyError } from '@3allmoda/ui';
-import { MoneyInput } from '../../../components/MoneyInput';
+import { Boxes, Check, Package, PencilLine, Wallet } from 'lucide-react';
+import { GSH, ORDERS, PIECES, SHIPPING_METHODS, batchDetailsSchema, formatCount, formatSar, parseAmount, purchasesTotalSar } from '@3allmoda/shared';
+import { Button, Field, Modal, TextArea, applyServerErrors, cn, notifyError } from '@3allmoda/ui';
 import { useCreateBatchMutation, useUpdateBatchMutation } from '../batchesApi';
 import { ShippingMethodBadge } from './BatchBadges';
-import { GshNumbersField } from './GshNumbersField';
+import { GshPurchasesField } from './GshPurchasesField';
+import { emptyPurchase } from '../purchases';
 
-const FIELDS = ['numbers', 'shippingMethod', 'note', 'pieces', 'amountPaid', 'amountRemaining'];
+/** The API's field names this form shows (anything else is a toast). */
+const FORM_FIELD = /^(shippingMethod|note|purchases(\.\d+\.(number|amountSar|card))?)$/;
+const toFormField = (field) => (FORM_FIELD.test(field) ? field : null);
+
 const asText = (value) => (value == null ? '' : String(value));
-const toNumber = (value) => {
-  const number = parseAmount(value);
-  return Number.isFinite(number) ? number : null;
-};
 
+/** A saved row: its card stays as it is (`card` left out) until it is changed or taken off. */
 const valuesOf = (batch) => ({
-  numbers: batch?.numbers?.length ? [...batch.numbers] : [''],
+  purchases: batch?.purchases?.length
+    ? batch.purchases.map((row) => ({ ...(row.id && { id: row.id }), number: row.number, amountSar: asText(row.amountSar), card: row.card ? undefined : '' }))
+    : [emptyPurchase()],
   shippingMethod: batch?.shippingMethod ?? '',
-  pieces: asText(batch?.pieces),
-  amountPaid: asText(batch?.amounts?.paid),
-  amountRemaining: asText(batch?.amounts?.remaining),
   note: batch?.note ?? '',
 });
 
@@ -52,17 +52,49 @@ function MethodPicker({ value, onChange }) {
   );
 }
 
+/** «المبلغ المدفوع بالريال»: the sum of the rows as they are typed (halalas as integers), and the rows still without one. */
+function PaidTotal({ control }) {
+  const rows = useWatch({ control, name: 'purchases' }) ?? [];
+  const amounts = rows.map((row) => parseAmount(row?.amountSar));
+  const valid = amounts.filter((amount) => Number.isFinite(amount) && amount > 0);
+  const total = purchasesTotalSar(valid.map((amountSar) => ({ amountSar })));
+  const missing = rows.length - valid.length;
+  return (
+    <div className="rounded-2xl bg-emerald-50/70 p-3.5 ring-1 ring-emerald-200/80" aria-live="polite">
+      <p className="flex items-center justify-between gap-3">
+        <span className="flex items-center gap-2 text-sm font-bold text-emerald-950">
+          <Wallet className="size-4 text-emerald-700" aria-hidden /> المبلغ المدفوع بالريال
+        </span>
+        <b className="text-lg font-extrabold text-emerald-900 tabular-nums">{formatSar(total ?? 0)}</b>
+      </p>
+      <p className="mt-1 text-xs text-emerald-900/80">
+        {missing > 0
+          ? `مجموع المبالغ اللي فوق — لسه ${missing === 1 ? 'رقم GSH واحد' : `${missing} أرقام GSH`} من غير مبلغ.`
+          : rows.length > 1
+            ? `مجموع ${rows.length} أرقام GSH.`
+            : 'المبلغ اللي اتدفع على رقم الـ GSH.'}
+      </p>
+    </div>
+  );
+}
+
 /**
- * A GSH's details — a new one made of the picked paid orders (`orders`), or an existing one being edited (`batch`).
- *   numbers — the SHEIN order numbers of the big order (SHEIN may split one purchase; the first is the main one)
- * Mount it when it opens (`{open && <BatchFormDialog … />}`): it starts from the GSH as it is at that moment.
+ * A GSH's details — a new one made of the picked priced orders (`orders`), or an existing one being edited (`batch`):
+ *   its SHEIN numbers — each with what it cost in riyals and the gift card it was paid with; their sum is
+ *   «المبلغ المدفوع بالريال» — then land or sea and a note. Its pieces are its orders' products, from the pricing.
+ * Mount it when it opens (`{open && <BatchFormDialog … />}`): it starts from the GSH as it is at that moment, and saves
+ * from that version only (someone else's save in the meantime is never overwritten — the API refuses it).
  */
-export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], canSeeMoney = true }) {
+export function BatchFormDialog({ onClose, onDone, batch = null, orders = [] }) {
   const editing = Boolean(batch);
   const [createBatch] = useCreateBatchMutation();
   const [updateBatch] = useUpdateBatchMutation();
-  // the products of the orders picked (each order's count, written when it was priced)
-  const suggestedPieces = orders.reduce((sum, order) => sum + (order.itemsCount ?? 0), 0);
+  // what the form opened from — a refresh of the page while it is open changes neither
+  const [opened] = useState(() => ({
+    rev: batch?.rev ?? 0,
+    savedCards: Object.fromEntries((batch?.purchases ?? []).filter((row) => row.id && row.card).map((row) => [row.id, row.card.hint])),
+  }));
+  const pieces = editing ? batch.pieces : orders.reduce((sum, order) => sum + (order.itemsCount ?? 0), 0);
 
   const {
     register,
@@ -72,24 +104,20 @@ export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], ca
     setError,
     formState: { errors, isSubmitting },
   } = useForm({ resolver: zodResolver(batchDetailsSchema), defaultValues: valuesOf(batch) });
-  const [method, paid, remaining] = useWatch({ control, name: ['shippingMethod', 'amountPaid', 'amountRemaining'] });
-  // the list's own message, or the first one of its numbers
-  const numbersError = errors.numbers?.message ?? errors.numbers?.root?.message ?? (Array.isArray(errors.numbers) ? errors.numbers.find(Boolean)?.message : undefined);
-  const total = toNumber(paid) != null || toNumber(remaining) != null ? (toNumber(paid) ?? 0) + (toNumber(remaining) ?? 0) : null;
+  const method = useWatch({ control, name: 'shippingMethod' });
+  const listError = errors.purchases?.message ?? errors.purchases?.root?.message;
 
   const onSubmit = handleSubmit(async (values) => {
-    // people who can't see money keep the amounts as they are
-    const body = canSeeMoney ? values : { ...values, amountPaid: batch?.amounts?.paid ?? undefined, amountRemaining: batch?.amounts?.remaining ?? undefined };
     try {
       const result = editing
-        ? await updateBatch({ id: batch.id, ...body }).unwrap()
-        : await createBatch({ ...body, orderIds: orders.map((order) => order.id) }).unwrap();
+        ? await updateBatch({ id: batch.id, ...values, rev: opened.rev }).unwrap()
+        : await createBatch({ ...values, orderIds: orders.map((order) => order.id) }).unwrap();
       if (editing) toast.success('اتحفظت بيانات الـ GSH');
       else toast.success(`اتعملت GSH ${result.batch.number} — فيها ${formatCount(result.moved, ORDERS)}`);
       onDone?.(result.batch);
       onClose();
     } catch (err) {
-      if (!applyServerErrors(err, setError, FIELDS)) notifyError(err);
+      if (!applyServerErrors(err, setError, undefined, toFormField)) notifyError(err);
     }
   });
 
@@ -103,7 +131,7 @@ export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], ca
       description={
         editing
           ? `رقم ${batch.number} — أي خانة تفضيها هتتمسح.`
-          : `${formatCount(orders.length, ORDERS)} ${orders.length === 1 ? 'هيتنقل' : 'هيتنقلوا'} لـ «اتطلب من شي إن». حط رقم الأوردر الكبير اللي طلبته من شي إن.`
+          : `${formatCount(orders.length, ORDERS)} ${orders.length === 1 ? 'هيتنقل' : 'هيتنقلوا'} لـ «اتطلب من شي إن». اكتب كل رقم GSH من شي إن، واتصرف عليه كام ريال، وبطاقة الهدية اللي اتدفع بيها.`
       }
       footer={
         <>
@@ -117,64 +145,29 @@ export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], ca
       }
     >
       <form id="batch-form" onSubmit={onSubmit} noValidate className="space-y-4">
-        <Field
-          label="رقم الـ GSH (رقم الأوردر من شي إن)"
-          htmlFor="gshNumber"
-          error={numbersError}
-          hint="حروف إنجليزي وأرقام، زي GSH5Y8K20000ABC. لو شي إن قسمت الأوردر لكذا رقم: Enter أو مسافة بعد الرقم، أو «+» تحت."
-        >
-          <Controller
-            control={control}
-            name="numbers"
-            render={({ field }) => <GshNumbersField id="gshNumber" value={field.value} onChange={field.onChange} invalid={Boolean(numbersError)} />}
-          />
-        </Field>
+        <section aria-labelledby="gsh-numbers-title" className="space-y-2">
+          <h3 id="gsh-numbers-title" className="text-sm font-bold">
+            أرقام الـ GSH
+          </h3>
+          <GshPurchasesField control={control} register={register} setValue={setValue} errors={errors.purchases} savedCards={opened.savedCards} />
+          {listError && <p className="text-xs font-semibold text-rose-600">{listError}</p>}
+        </section>
 
         <Field label="نوع الشحن" error={errors.shippingMethod?.message} optional action={method ? <ShippingMethodBadge method={method} /> : null}>
           <MethodPicker value={method ?? ''} onChange={(value) => setValue('shippingMethod', value, { shouldDirty: true })} />
         </Field>
 
-        <Field
-          label="عدد القطع"
-          htmlFor="gshPieces"
-          optional
-          error={errors.pieces?.message}
-          hint={suggestedPieces > 0 ? `مجموع منتجات الطلبات اللي اخترتها: ${formatCount(suggestedPieces, PIECES)}` : undefined}
-          action={
-            suggestedPieces > 0 ? (
-              <button type="button" className="text-xs font-bold text-blush-700 hover:underline" onClick={() => setValue('pieces', String(suggestedPieces), { shouldDirty: true })}>
-                استخدم {suggestedPieces}
-              </button>
-            ) : null
-          }
-        >
-          <Input id="gshPieces" dir="ltr" inputMode="numeric" autoComplete="off" invalid={Boolean(errors.pieces)} className="text-start tabular-nums" {...register('pieces')} />
-        </Field>
+        <p className="flex items-center gap-2 rounded-2xl bg-cream-100 px-3 py-2.5 text-sm text-ink-soft">
+          <Package className="size-4 shrink-0 text-blush-600" aria-hidden />
+          <span>
+            عدد القطع: <b className="text-ink">{pieces != null ? formatCount(pieces, PIECES) : '—'}</b> — من التسعير (عدد منتجات كل طلب)
+          </span>
+        </p>
 
-        {canSeeMoney && (
-          <div className="rounded-2xl border border-line bg-cream-50/60 p-3.5">
-            <p className="mb-3 text-sm font-bold">
-              حساب الـ GSH <span className="font-normal text-ink-muted">(اختياري)</span>
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="المدفوع" htmlFor="gshPaid" error={errors.amountPaid?.message}>
-                <MoneyInput id="gshPaid" invalid={Boolean(errors.amountPaid)} {...register('amountPaid')} />
-              </Field>
-              <Field label="الباقي" htmlFor="gshRemaining" error={errors.amountRemaining?.message}>
-                <MoneyInput id="gshRemaining" invalid={Boolean(errors.amountRemaining)} {...register('amountRemaining')} />
-              </Field>
-            </div>
-            {total != null && (
-              <p className="mt-3 flex items-center justify-between rounded-xl bg-white px-3 py-2 text-sm ring-1 ring-line">
-                <span className="text-ink-soft">الإجمالي</span>
-                <b className="tabular-nums">{formatMoney(total)}</b>
-              </p>
-            )}
-          </div>
-        )}
+        <PaidTotal control={control} />
 
         <Field label="ملاحظة" htmlFor="gshNote" optional error={errors.note?.message}>
-          <TextArea id="gshNote" rows={4} maxLength={GSH.maxNoteLength} placeholder="أي حاجة تخص الأوردر ده: شركة الشحن، ميعاد متوقع، منتجات ناقصة…" {...register('note')} />
+          <TextArea id="gshNote" rows={3} maxLength={GSH.maxNoteLength} placeholder="أي حاجة تخص الأوردر ده: شركة الشحن، ميعاد متوقع، منتجات ناقصة…" {...register('note')} />
         </Field>
       </form>
     </Modal>

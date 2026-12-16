@@ -44,17 +44,27 @@ function describe({ action, details }) {
         : 'اتمسحت كل المنتجات',
     );
   }
-  if (action === A.ORDER_UNBATCHED && details.gsh) lines.push(`رجع لـ «تم التحقق من الدفع» — كان في GSH ${details.gsh}`);
+  if (action === A.ORDER_UNBATCHED && details.gsh) lines.push(`رجع لـ «في انتظار الطلب من شي إن» — كان في GSH ${details.gsh}`);
   if (action === A.WAYBILL_ADDED && details.replaced) lines.push('بوليصة جديدة بدل القديمة');
   if ([A.BATCH_CREATED, A.BATCH_ORDERS_ADDED].includes(action) && details.orders) lines.push(`${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'اتنقل' : 'اتنقلوا'} لـ «اتطلب من شي إن»`);
-  if (action === A.BATCH_TRACKING && details.tracking) lines.push(`التراك: ${details.tracking}${details.edited ? ' — تعديل' : ''}`);
+  if (action === A.BATCH_TRACKING && details.tracking) {
+    if (details.removed) lines.push(`اتشال رقم التراك: ${details.tracking}`);
+    else if (details.edited) lines.push(details.was ? `التراك: ${details.was} ← ${details.tracking}` : `التراك: ${details.tracking} — تعديل الملاحظة`);
+    else lines.push(`التراك: ${details.tracking}`);
+  }
+  // a GSH's riyals: only sent to the people who see them
+  if (action === A.BATCH_CREATED && typeof details.sar === 'number') lines.push(`المبلغ المدفوع بالريال: ${formatSar(details.sar)}`);
+  if (action === A.BATCH_UPDATED && typeof details.sar === 'number') {
+    lines.push(`المبلغ المدفوع بالريال: ${details.sarBefore != null ? `من ${formatSar(details.sarBefore)} إلى ` : ''}${formatSar(details.sar)}`);
+  }
+  if (action === A.GIFT_CARD_REVEALED && details.cards) lines.push(details.cards === 1 ? 'شاف رقم بطاقة الهدية' : `شاف أرقام ${details.cards} بطايق هدية`);
   if (action === A.BATCH_ARRIVED) lines.push(`${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'اتنقل' : 'اتنقلوا'} لـ «وصل المخزن»`);
   if (action === A.SHIPMENT_UPDATED) lines.push(details.reference ? `رقم الشحنة: ${details.reference}` : 'ملاحظة الشحن');
   if (action === A.SHORTAGE_ADDED) lines.push(`${details.what}${details.qty > 1 ? ` (×${details.qty})` : ''}`);
   if ([A.SHORTAGE_RESOLVED, A.SHORTAGE_REOPENED, A.SHORTAGE_REMOVED].includes(action) && details.what) lines.push(details.what);
   if (action === A.SHORTAGE_RESOLVED && details.resolution) lines.push(`اتحل: ${details.resolution}`);
   if (action === A.PHOTO_LINKED) lines.push(details.linked ? `صورة العميل بقت ${details.product ? `المنتج رقم ${details.product}` : 'منتج'} في التقسيم` : 'اتشال اللينك من صورة العميل');
-  if (action === A.BATCH_DELETED) lines.push(`GSH ${details.gsh} — ${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'رجع' : 'رجعوا'} لـ «تم التحقق من الدفع»`);
+  if (action === A.BATCH_DELETED) lines.push(`GSH ${details.gsh} — ${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'رجع' : 'رجعوا'} لـ «في انتظار الطلب من شي إن»`);
   if (action === A.TICKET_REPLIED) {
     if (details.voice) lines.push('رد برسالة صوتية 🎤');
     if (details.photos) lines.push(`بعت ${formatCount(details.photos, PHOTOS)}`);
