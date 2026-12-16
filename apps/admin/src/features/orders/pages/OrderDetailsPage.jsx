@@ -24,8 +24,8 @@ import { usePermissions } from '../../auth/useAuth';
 import { OrderActions } from '../components/OrderActions';
 import { CustomerCard } from '../components/CustomerCard';
 import { PaymentCard } from '../components/PaymentCard';
-import { LinksCard } from '../components/LinksCard';
 import { RequestCard } from '../components/RequestCard';
+import { OrderLinks } from '../components/OrderLinks';
 import { PricingCard } from '../payment/PricingCard';
 import { ShortagesCard } from '../shortages/ShortagesCard';
 import { ConfirmationsPanel } from '../components/ConfirmationsPanel';
@@ -235,8 +235,6 @@ export default function OrderDetailsPage() {
               </CardBody>
             </CollapsibleCard>
 
-            {/* orders sent with photos or a voice note only have no links */}
-            {order.links.length > 0 && <LinksCard order={order} />}
 
             {!focus && (
               <Card>
@@ -247,11 +245,13 @@ export default function OrderDetailsPage() {
               </Card>
             )}
 
-            {!order.request && order.note && (
+            {!order.request && (order.note || order.links.length > 0) && (
+              // an order sent before the free text box: its links typed one by one, and its notes
               <Card>
-                <CardHeader icon={NotebookPen} title="ملاحظات العميل" />
-                <CardBody>
-                  <p className="leading-relaxed whitespace-pre-line wrap-anywhere text-ink-soft">{order.note}</p>
+                <CardHeader icon={NotebookPen} title="طلب العميل" />
+                <CardBody className="space-y-4">
+                  <OrderLinks links={order.links} />
+                  {order.note && <p className="leading-relaxed whitespace-pre-line wrap-anywhere text-ink-soft">{order.note}</p>}
                 </CardBody>
               </Card>
             )}

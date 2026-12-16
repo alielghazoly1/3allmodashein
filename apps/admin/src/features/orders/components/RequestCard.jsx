@@ -1,6 +1,7 @@
 import { MessageSquareText, PencilLine } from 'lucide-react';
 import { LINKS, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
 import { Card, CardBody, CardHeader, CopyButton, OrderRequestView, RemoteImage } from '@3allmoda/ui';
+import { OrderLinks } from './OrderLinks';
 
 /** The customer's photos, numbered — a tap opens them. */
 function RequestPhotos({ images, onViewImages }) {
@@ -29,15 +30,30 @@ function RequestPhotos({ images, onViewImages }) {
 }
 
 /**
- * What the customer wrote and sent with the order — their text (only SHEIN links clickable), photos and voice note.
- * The whole team sees it; the receipt stays with finance. The SHEIN links in it are also gathered in «لينكات العميل»;
- * «مسؤول التسعير» prices the order from it.
+ * What the customer asked for, in the order it is worked on: their SHEIN links on top — the bag first, to open in
+ * SHEIN or copy — then their photos, then what they wrote (only SHEIN links clickable) and their voice note.
+ * The same in the order's page and in «عرض» (picking orders for a GSH).
+ */
+export function RequestContent({ order, onViewImages }) {
+  const { request } = order;
+  return (
+    <div className="space-y-4">
+      <OrderLinks links={order.links} />
+      {request.images.length > 0 && <RequestPhotos images={request.images} onViewImages={onViewImages} />}
+      <OrderRequestView request={{ ...request, images: [] }} />
+    </div>
+  );
+}
+
+/**
+ * What the customer wrote and sent with the order — their links, photos, text and voice note (RequestContent).
+ * The whole team sees it; the receipt stays with finance. «مسؤول التسعير» prices the order from it.
  */
 export function RequestCard({ order, onViewImages }) {
   const { request } = order;
   const description =
     order.links.length > 0
-      ? `فيه ${formatCount(order.links.length, LINKS)} من SHEIN — ${order.links.length === 1 ? 'موجود' : 'متجمعين'} تحت في «لينكات العميل» للفتح والنسخ.`
+      ? `فيه ${formatCount(order.links.length, LINKS)} من SHEIN — فوق للفتح والنسخ.`
       : 'مفيش لينكات SHEIN في الطلب ده — المطلوب في الكلام والصور والفويس.';
 
   return (
@@ -57,8 +73,7 @@ export function RequestCard({ order, onViewImages }) {
             <PencilLine className="size-3.5" aria-hidden /> العميل عدّل الطلب {formatRelative(order.requestEditedAt)}
           </p>
         )}
-        <OrderRequestView request={{ ...request, images: [] }} />
-        {request.images.length > 0 && <RequestPhotos images={request.images} onViewImages={onViewImages} />}
+        <RequestContent order={order} onViewImages={onViewImages} />
       </CardBody>
     </Card>
   );

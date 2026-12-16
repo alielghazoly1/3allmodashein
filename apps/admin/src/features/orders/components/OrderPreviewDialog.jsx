@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { CheckSquare, ExternalLink, Eye, MapPin, MessageSquareText, PackageOpen, Square } from 'lucide-react';
 import { PRODUCTS, addressPlace, formatCount, formatPhone } from '@3allmoda/shared';
-import { Button, ErrorAlert, ImageViewer, Ltr, Modal, OrderRequestView, Skeleton, StatusBadge } from '@3allmoda/ui';
+import { Button, ErrorAlert, ImageViewer, Ltr, Modal, Skeleton, StatusBadge } from '@3allmoda/ui';
 import { useGetOrderQuery } from '../ordersApi';
+import { RequestContent } from './RequestCard';
+import { OrderLinks } from './OrderLinks';
 
 /**
  * A look inside an order without leaving the list (picking orders for a GSH): who, where, how many products and what
- * the customer asked for — then pick it (or not) from here.
+ * the customer asked for — their bag link on top, to open in SHEIN or copy, then their photos — then pick it (or not)
+ * from here.
  *   picked / onTogglePick — its box in the list (null onTogglePick: it can't be picked)
  */
 export function OrderPreviewDialog({ orderId, picked, onTogglePick, onClose }) {
@@ -68,21 +71,24 @@ export function OrderPreviewDialog({ orderId, picked, onTogglePick, onClose }) {
           <Skeleton className="h-32 w-full rounded-2xl" />
         </div>
       ) : (
-        <div className="space-y-5">
-          <p className="flex items-center gap-2 rounded-2xl bg-cream-100 px-3 py-2.5 text-sm font-semibold text-ink-soft">
-            <PackageOpen className="size-4 shrink-0 text-blush-600" aria-hidden />
-            {order.itemsCount ? `${formatCount(order.itemsCount, PRODUCTS)} — من التسعير` : 'لسه متسعّرش — عدد المنتجات بيتكتب مع السعر'}
-          </p>
+        <div className="space-y-4">
           <section>
             <h3 className="mb-2 flex items-center gap-2 text-sm font-bold">
               <MessageSquareText className="size-4 text-blush-600" aria-hidden /> طلب العميل
             </h3>
             {order.request ? (
-              <OrderRequestView request={order.request} onOpenImage={(index) => viewImages(order.request.images, index)} />
+              <RequestContent order={order} onViewImages={viewImages} />
             ) : (
-              <p className="text-sm whitespace-pre-line text-ink-soft wrap-anywhere">{[...order.links, order.note].filter(Boolean).join('\n')}</p>
+              <div className="space-y-3">
+                <OrderLinks links={order.links} />
+                {order.note && <p className="text-sm whitespace-pre-line text-ink-soft wrap-anywhere">{order.note}</p>}
+              </div>
             )}
           </section>
+          <p className="flex items-center gap-2 rounded-2xl bg-cream-100 px-3 py-2.5 text-sm font-semibold text-ink-soft">
+            <PackageOpen className="size-4 shrink-0 text-blush-600" aria-hidden />
+            {order.itemsCount ? `${formatCount(order.itemsCount, PRODUCTS)} — من التسعير` : 'لسه متسعّرش — عدد المنتجات بيتكتب مع السعر'}
+          </p>
         </div>
       )}
 
