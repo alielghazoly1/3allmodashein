@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 import { Boxes, House, ListChecks, PackagePlus, PackageX, Truck, UserRound, Warehouse, X } from 'lucide-react';
-import { ORDERS, ORDER_STATUS as S, ORDER_STATUS_LIST, PERMISSIONS as P, STATUS_META, formatCount, formatNumber } from '@3allmoda/shared';
+import { ORDERS, ORDER_STATUS as S, ORDER_STATUS_LIST, PERMISSIONS as P, formatCount, formatNumber, statusLabel } from '@3allmoda/shared';
 import { Button, Card, ErrorAlert, FilterTabs, LoadMore, PageHeader, SearchInput, cn, notifyError, useDocumentTitle, useInfiniteList } from '@3allmoda/ui';
 import { useGetOrdersListInfiniteQuery, useGetOrdersSummaryQuery } from '../ordersApi';
 import { OrdersTable } from '../components/OrdersTable';
@@ -25,7 +25,7 @@ const PAGE_SIZE = 25;
 
 /** The step many picked orders can take together, and who can take it (status → { to, permission }). */
 const BULK = {
-  [S.PAYMENT_VERIFIED]: { to: S.ORDERED, permission: P.BATCHES_MANAGE },
+  [S.PRICED]: { to: S.ORDERED, permission: P.BATCHES_MANAGE },
   [S.ORDERED]: { to: S.IN_WAREHOUSE, permission: P.WAREHOUSE_MANAGE },
   [S.SORTED]: { to: S.SHIPPING, permission: P.SHIPPING_MANAGE },
   [S.SHIPPING]: { to: S.DELIVERED, permission: P.SHIPPING_MANAGE },
@@ -120,7 +120,7 @@ export default function OrdersPage() {
   const { data: summary } = useGetOrdersSummaryQuery(undefined, LIVE);
 
   const tabs = [
-    ...ORDER_STATUS_LIST.map((value) => ({ value, label: STATUS_META[value].label, count: summary?.counts[value] })),
+    ...ORDER_STATUS_LIST.map((value) => ({ value, label: statusLabel(value, { team: true }), count: summary?.counts[value] })),
     { value: ALL, label: 'الكل', count: summary?.total },
   ];
 
@@ -135,8 +135,8 @@ export default function OrdersPage() {
   const canSelect = (order) => {
     const step = BULK[order.status];
     if (!step || !can(step.permission)) return false;
-    // bought on SHEIN only once «مسؤول التسعير» priced it (the server refuses the others too)
-    return step.to !== S.ORDERED || (!order.batch && order.readyToBuy);
+    // a GSH takes an order in no GSH yet (the server refuses the others too)
+    return step.to !== S.ORDERED || !order.batch;
   };
   const done = () => {
     selection.clear();
@@ -220,7 +220,7 @@ export default function OrdersPage() {
         )}
       </div>
 
-      {picking && status === S.PAYMENT_VERIFIED && can(P.BATCHES_MANAGE) && (
+      {picking && status === S.PRICED && can(P.BATCHES_MANAGE) && (
         <p className="mb-3 flex items-start gap-2.5 rounded-2xl bg-fuchsia-50 px-4 py-3 text-sm leading-relaxed text-fuchsia-900 ring-1 ring-fuchsia-200/70">
           <Boxes className="mt-0.5 size-[18px] shrink-0 text-fuchsia-600" aria-hidden />
           {targetBatch ? (
@@ -231,7 +231,7 @@ export default function OrdersPage() {
               </Link>
             </span>
           ) : (
-            <span>علّم على الطلبات اللي طلبتها من شين في أوردر واحد، وبعدين دوس «عمل GSH» وحط رقم الأوردر.</span>
+            <span>علّم على الطلبات اللي طلبتها من شي إن في أوردر واحد، وبعدين دوس «عمل GSH» واكتب أرقامها ومبالغها.</span>
           )}
         </p>
       )}

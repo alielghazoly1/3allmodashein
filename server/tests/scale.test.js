@@ -105,6 +105,7 @@ describe('who worked on each order', () => {
     const worked = rows.find((row) => row.id === orders[0].id);
     expect(worked.steps.map((step) => [step.status, step.by.name])).toEqual([
       ['payment_verified', 'Mariam Accountant'],
+      ['priced', 'Salma Pricing'],
       ['ordered', 'Abdelrahman Buyer'],
       ['in_warehouse', 'Omar Sorter'],
     ]);

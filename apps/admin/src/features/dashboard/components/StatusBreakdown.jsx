@@ -1,9 +1,10 @@
 import { Link } from 'react-router';
-import { ORDER_FLOW, ORDER_STATUS, STATUS_META } from '@3allmoda/shared';
+import { ORDER_FLOW, ORDER_STATUS, statusLabel } from '@3allmoda/shared';
 import { cn, statusTone } from '@3allmoda/ui';
 import { CHART } from '../../../config';
 
 const ROWS = [...ORDER_FLOW, ORDER_STATUS.REJECTED];
+const label = (status) => statusLabel(status, { team: true });
 
 /**
  * Orders per stage — bars in the stages' natural order, one hue, thin, square at the
@@ -21,11 +22,11 @@ export function StatusBreakdown({ counts = {} }) {
             <Link
               to={`/orders?status=${status}`}
               className="group grid grid-cols-[minmax(7.5rem,9rem)_minmax(0,1fr)_2.5rem] items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-cream-100"
-              aria-label={`${STATUS_META[status].label}: ${count}`}
+              aria-label={`${label(status)}: ${count}`}
             >
               <span className="flex min-w-0 items-center gap-2 text-sm text-ink-soft">
                 <span className={cn('size-2 shrink-0 rounded-full', statusTone(status).dot)} aria-hidden />
-                <span className="truncate">{STATUS_META[status].label}</span>
+                <span className="truncate">{label(status)}</span>
               </span>
               <span className="h-2.5 overflow-hidden rounded-e-[4px]" style={{ backgroundColor: CHART.track }}>
                 <span

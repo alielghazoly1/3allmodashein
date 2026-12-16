@@ -2,7 +2,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { Save } from 'lucide-react';
-import { formatMoney, orderPricingSchema, parseAmount, previewBalance } from '@3allmoda/shared';
+import { ORDER_STATUS as S, formatMoney, orderPricingSchema, parseAmount, previewBalance } from '@3allmoda/shared';
 import { Button, Field, Input, applyServerErrors, notifyError } from '@3allmoda/ui';
 import { MoneyInput } from '../../../components/MoneyInput';
 import { useSetPricingMutation } from '../ordersApi';
@@ -16,8 +16,15 @@ const asText = (value) => (value == null ? '' : String(value));
  * «التسعير» — «مسؤول التسعير» writes the order's price on SHEIN in riyals (the whole order: a bag or a product), this
  * order's riyal rate (typed, or one tap on a rate offered) and how many products it has. With the amount the payment
  * reviewer confirmed, the total, the deposit and what is left to pay on delivery show as they are typed; the server
- * works them out again on save — and once saved, the order can be bought.
+ * works them out again on save. Saved while it waits for its pricing, the order moves on to «في انتظار الطلب من شي إن».
  */
+
+/** What saving did, in words: where the order went (the server decided it — the saved status says). */
+function savedMessage(before, after) {
+  if (before === S.PAYMENT_VERIFIED && after === S.PRICED) return 'اتحفظ التسعير — والطلب اتنقل لـ «في انتظار الطلب من شي إن»';
+  if (after === S.PENDING) return 'اتحفظ التسعير — وأول ما الدفع يتأكد الطلب هيستنى يتطلب من شي إن';
+  return 'اتحفظ التسعير';
+}
 export function PricingForm({ order }) {
   const [setPricing] = useSetPricingMutation();
   const payment = order.payment ?? {};
@@ -45,8 +52,8 @@ export function PricingForm({ order }) {
 
   const onSubmit = handleSubmit(async (values) => {
     try {
-      await setPricing({ id: order.id, ...values }).unwrap();
-      toast.success('اتحفظ التسعير — والطلب جاهز يتطلب من شين');
+      const saved = await setPricing({ id: order.id, ...values }).unwrap();
+      toast.success(savedMessage(order.status, saved.status));
     } catch (err) {
       if (!applyServerErrors(err, setError, FIELDS)) notifyError(err);
     }

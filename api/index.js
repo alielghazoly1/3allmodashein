@@ -5,17 +5,24 @@
  */
 import { createApp } from '../server/src/app.js';
 import { connectDB } from '../server/src/config/db.js';
+import { env } from '../server/src/config/env.js';
 import { logger } from '../server/src/config/logger.js';
+import { runMigrations } from '../server/src/migrations/index.js';
 
 const app = createApp();
+
+/** The data changes a new version needs (server/src/migrations) — once per database; a failure never stops the API. */
+const migrate = () => (env.runMigrations ? runMigrations().catch((err) => logger.error({ err }, 'Could not run the migrations')) : undefined);
 
 // One connection per instance, reused by every request it serves (never one per request).
 let connecting;
 function ensureDatabase() {
-  connecting ??= connectDB().catch((err) => {
-    connecting = undefined; // the next request tries again
-    throw err;
-  });
+  connecting ??= connectDB()
+    .then(migrate)
+    .catch((err) => {
+      connecting = undefined; // the next request tries again
+      throw err;
+    });
   return connecting;
 }
 

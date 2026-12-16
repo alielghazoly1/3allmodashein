@@ -3,13 +3,16 @@ import { PERMISSIONS as P } from './roles.js';
 /**
  * Order lifecycle (state machine).
  *
- *   pending ──► payment_verified ──► ordered ──► in_warehouse ──► sorted ──► shipping ──► delivered
- *      │                           (in a GSH)
+ *   pending ──► payment_verified ──► priced ──► ordered ──► in_warehouse ──► sorted ──► shipping ──► delivered
+ *      │        (waits for pricing)            (in a GSH)
  *      └──► rejected ──(customer uploads a new receipt)──► pending
  *
+ * «priced»: «مسؤول التسعير» saved the order's price in riyals, its riyal rate and how many products — it now waits to
+ * be bought on SHEIN. Reached by saving the pricing (or, for an order priced before its payment was confirmed, right
+ * after the payment is confirmed).
  * «ordered»: bought on SHEIN as part of a GSH (batches.js) — only reached by putting the order in a GSH, and left
- * again (back to payment_verified) if it is taken out of it before the bag arrives. A team step only: the customer
- * keeps seeing «تم التحقق من الدفع» (CUSTOMER_FLOW, customerStatus).
+ * again (back to «priced») if it is taken out of it before the bag arrives.
+ * Both are team steps only: the customer keeps seeing «تم التحقق من الدفع» (CUSTOMER_FLOW, customerStatus).
  *
  * The same definitions drive the API (what is allowed), the admin dashboard
  * (which action buttons to show) and the customer tracking timeline.
@@ -18,6 +21,7 @@ import { PERMISSIONS as P } from './roles.js';
 export const ORDER_STATUS = Object.freeze({
   PENDING: 'pending',
   PAYMENT_VERIFIED: 'payment_verified',
+  PRICED: 'priced',
   ORDERED: 'ordered',
   IN_WAREHOUSE: 'in_warehouse',
   SORTED: 'sorted',
@@ -34,6 +38,7 @@ export const ORDER_STATUS_LIST = Object.freeze(Object.values(S));
 export const ORDER_FLOW = Object.freeze([
   S.PENDING,
   S.PAYMENT_VERIFIED,
+  S.PRICED,
   S.ORDERED,
   S.IN_WAREHOUSE,
   S.SORTED,
@@ -41,11 +46,14 @@ export const ORDER_FLOW = Object.freeze([
   S.DELIVERED,
 ]);
 
-/** What the customer sees of the journey: the team's «ordered» step stays with the team. */
-export const CUSTOMER_FLOW = Object.freeze(ORDER_FLOW.filter((status) => status !== S.ORDERED));
+/** The team's own steps between the payment and the warehouse: priced, then bought on SHEIN (in a GSH). */
+export const TEAM_ONLY_STATUSES = Object.freeze([S.PRICED, S.ORDERED]);
 
-/** The status a customer sees: an order bought on SHEIN (in a GSH) is still «تم التحقق من الدفع» for them. */
-export const customerStatus = (status) => (status === S.ORDERED ? S.PAYMENT_VERIFIED : status);
+/** What the customer sees of the journey: the team's own steps stay with the team. */
+export const CUSTOMER_FLOW = Object.freeze(ORDER_FLOW.filter((status) => !TEAM_ONLY_STATUSES.includes(status)));
+
+/** The status a customer sees: a priced order, or one bought on SHEIN, is still «تم التحقق من الدفع» for them. */
+export const customerStatus = (status) => (TEAM_ONLY_STATUSES.includes(status) ? S.PAYMENT_VERIFIED : status);
 
 /**
  * What the customer can still change on their order (the status is the team's one):
@@ -53,10 +61,11 @@ export const customerStatus = (status) => (status === S.ORDERED ? S.PAYMENT_VERI
  *   the shipping address — until the order reaches the warehouse
  */
 export const canCustomerEditRequest = (status) => status === S.PENDING || status === S.REJECTED;
-export const canCustomerEditAddress = (status) => [S.PENDING, S.REJECTED, S.PAYMENT_VERIFIED, S.ORDERED].includes(status);
+export const canCustomerEditAddress = (status) => [S.PENDING, S.REJECTED, S.PAYMENT_VERIFIED, S.PRICED, S.ORDERED].includes(status);
 
 /**
- * label       — short name (badges, filters)
+ * label       — short name (badges, filters) — as the customer reads it
+ * teamLabel   — the same, as the team reads it, when it differs («تم التحقق من الدفع» is «في انتظار التسعير» for the team)
  * step        — name of the stage in a stepper
  * title       — headline the customer sees while the order is in this status
  * description — customer-facing explanation
@@ -76,16 +85,27 @@ export const STATUS_META = Object.freeze({
   },
   [S.PAYMENT_VERIFIED]: {
     label: 'تم التحقق من الدفع',
+    teamLabel: 'في انتظار التسعير',
     step: 'تأكيد الدفع',
     title: 'تم تأكيد عملية الدفع',
     description: 'طلبك في انتظار الوصول إلى مخازننا.',
     next: 'في انتظار وصول الطلب إلى مخازننا',
-    teamNext: 'مستني يتطلب من شين في GSH',
+    teamNext: 'مستني مسؤول التسعير يكتب السعر بالريال وسعر الريال وعدد المنتجات',
     action: 'تأكيد الدفع',
     tone: 'teal',
   },
+  [S.PRICED]: {
+    label: 'في انتظار الطلب من شي إن',
+    step: 'التسعير',
+    title: 'تم تأكيد عملية الدفع',
+    description: 'طلبك في انتظار الوصول إلى مخازننا.',
+    next: 'في انتظار وصول الطلب إلى مخازننا',
+    teamNext: 'مستني يتطلب من شي إن في GSH',
+    action: 'حفظ التسعير',
+    tone: 'amber',
+  },
   [S.ORDERED]: {
-    label: 'اتطلب من شين',
+    label: 'اتطلب من شي إن',
     step: 'الطلب من SHEIN',
     title: 'طلبنا منتجاتك من SHEIN',
     description: 'منتجاتك اتطلبت من SHEIN وهي في الطريق لمخازننا.',
@@ -95,6 +115,7 @@ export const STATUS_META = Object.freeze({
   },
   [S.IN_WAREHOUSE]: {
     label: 'وصل المخزن',
+    teamLabel: 'في انتظار الفرز',
     step: 'الوصول للمخزن',
     title: 'طلبك وصل مخازننا',
     description: 'الطلب وصل وفي انتظار الفرز والتجهيز.',
@@ -138,10 +159,17 @@ export const STATUS_META = Object.freeze({
   },
 });
 
+/**
+ * The name of a status for whoever reads it: statusLabel('payment_verified') → «تم التحقق من الدفع» (the customer),
+ * statusLabel('payment_verified', { team: true }) → «في انتظار التسعير» (the dashboard).
+ */
+export const statusLabel = (status, { team = false } = {}) => (team && STATUS_META[status]?.teamLabel) || STATUS_META[status]?.label || status;
+
 /** from → { to: permission required } */
 export const TRANSITIONS = Object.freeze({
   [S.PENDING]: { [S.PAYMENT_VERIFIED]: P.PAYMENTS_REVIEW, [S.REJECTED]: P.PAYMENTS_REVIEW },
-  [S.PAYMENT_VERIFIED]: { [S.ORDERED]: P.BATCHES_MANAGE },
+  [S.PAYMENT_VERIFIED]: { [S.PRICED]: P.ORDERS_PRICE },
+  [S.PRICED]: { [S.ORDERED]: P.BATCHES_MANAGE },
   [S.ORDERED]: { [S.IN_WAREHOUSE]: P.WAREHOUSE_MANAGE },
   [S.IN_WAREHOUSE]: { [S.SORTED]: P.WAREHOUSE_MANAGE },
   [S.SORTED]: { [S.SHIPPING]: P.SHIPPING_MANAGE },
@@ -187,7 +215,8 @@ export const isActiveOrder = (status) => status !== S.DELIVERED && status !== S.
  */
 export const LATE_AFTER_HOURS = Object.freeze({
   [S.PENDING]: 24, // checking the payment: the same day
-  [S.PAYMENT_VERIFIED]: 3 * 24, // buying it on SHEIN (in a GSH)
+  [S.PAYMENT_VERIFIED]: 24, // pricing it: the same day
+  [S.PRICED]: 2 * 24, // buying it on SHEIN (in a GSH)
   [S.ORDERED]: 21 * 24, // SHEIN + the forwarder delivering it to our warehouse: up to 3 weeks
   [S.IN_WAREHOUSE]: 3 * 24, // sorting and photos
   [S.SORTED]: 3 * 24, // handing it to the courier

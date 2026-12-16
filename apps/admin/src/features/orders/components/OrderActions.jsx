@@ -22,7 +22,8 @@ const BUTTONS = {
 
 const RESPONSIBLE = {
   [P.PAYMENTS_REVIEW]: 'مراجع المدفوعات',
-  [P.BATCHES_MANAGE]: 'مسؤول الـ GSH (يطلبه من شين)',
+  [P.ORDERS_PRICE]: 'مسؤول التسعير (السعر بالريال وسعر الريال وعدد المنتجات)',
+  [P.BATCHES_MANAGE]: 'مسؤول الـ GSH (يطلبه من شي إن)',
   [P.WAREHOUSE_MANAGE]: 'مسؤول الفرز',
   [P.SHIPPING_MANAGE]: 'مسؤول الشحن',
 };
@@ -33,17 +34,31 @@ function idleMessage(status) {
   return { icon: Hourglass, text: `الخطوة الجاية مسؤولية: ${RESPONSIBLE[nextResponsiblePermission(status)] ?? 'الفريق'}` };
 }
 
-/** "What's next" panel: shows only the steps this admin is allowed to perform right now. */
+/** The way to the pricing form, further down the page (#order-pricing). */
+function PricingLink({ children }) {
+  return (
+    <a
+      href="#order-pricing"
+      className="flex items-center gap-2.5 rounded-2xl bg-violet-50 px-4 py-3 text-sm font-semibold text-violet-900 ring-1 ring-violet-200/70 transition hover:bg-violet-100"
+    >
+      <Calculator className="size-[18px] shrink-0 text-violet-600" aria-hidden />
+      {children}
+    </a>
+  );
+}
+
+/**
+ * "What's next" panel: shows only the steps this admin is allowed to perform right now. Pricing has no button of its
+ * own: saving the pricing form is the step to «في انتظار الطلب من شي إن», so it points there.
+ */
 export function OrderActions({ order, onViewReceipt }) {
   const { permissions } = usePermissions();
   const [dialog, setDialog] = useState(null);
   const actions = availableTransitions(order.status, permissions);
-  // a reminder for «مسؤول التسعير»: the order is priced before it is bought
-  const pricingMissing = canPriceOrders(permissions) && !order.readyToBuy && [S.PENDING, S.PAYMENT_VERIFIED].includes(order.status);
+  // «مسؤول التسعير» may price while the payment is being checked: the order moves on as soon as it is confirmed
+  const pricingEarly = canPriceOrders(permissions) && !order.readyToBuy && order.status === S.PENDING;
   const close = () => setDialog(null);
   const idle = idleMessage(order.status);
-  // no GSH before «مسؤول التسعير» priced the order
-  const priced = order.readyToBuy;
 
   return (
     <Card className="border-blush-200/80">
@@ -51,11 +66,8 @@ export function OrderActions({ order, onViewReceipt }) {
       <CardBody className="space-y-2.5">
         {actions.length > 0 ? (
           actions.map((status) =>
-            status === S.ORDERED && !priced ? (
-              <p key={status} className="flex items-center gap-2.5 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
-                <Calculator className="size-5 shrink-0 text-amber-600" aria-hidden />
-                مستني مسؤول التسعير يكتب سعر الطلب بالريال وسعر الريال وعدد المنتجات — ومينفعش يتطلب في GSH قبلها.
-              </p>
+            status === S.PRICED ? (
+              <PricingLink key={status}>سعّر الطلب: السعر بالريال وسعر الريال وعدد المنتجات — وبعدها يستنى يتطلب من شي إن</PricingLink>
             ) : status === S.ORDERED ? (
               // bought on SHEIN: in a new GSH (its SHEIN order number), or one made already
               <div key={status} className="space-y-2">
@@ -78,15 +90,7 @@ export function OrderActions({ order, onViewReceipt }) {
             {idle.text}
           </p>
         )}
-        {pricingMissing && (
-          <a
-            href="#order-pricing"
-            className="flex items-center gap-2.5 rounded-2xl bg-violet-50 px-4 py-3 text-sm font-semibold text-violet-900 ring-1 ring-violet-200/70 transition hover:bg-violet-100"
-          >
-            <Calculator className="size-[18px] shrink-0 text-violet-600" aria-hidden />
-            سعّر الطلب (السعر بالريال وسعر الريال وعدد المنتجات) عشان يتطلب من شين
-          </a>
-        )}
+        {pricingEarly && <PricingLink>ينفع تسعّره من دلوقتي — أول ما الدفع يتأكد يستنى يتطلب من شي إن</PricingLink>}
       </CardBody>
 
       <VerifyPaymentDialog order={order} open={dialog === S.PAYMENT_VERIFIED} onClose={close} onViewReceipt={onViewReceipt} />

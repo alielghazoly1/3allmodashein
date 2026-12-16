@@ -30,7 +30,7 @@ export default function BatchesPage() {
     <>
       <PageHeader
         title="GSH"
-        description="كل أوردر طلبناه من شين وفيه كذا طلب للعملاء: رقمه، طلباته، حسابه، بري ولا بحري، والتراك لحد ما الباج توصل المخزن."
+        description="كل أوردر طلبناه من شي إن وفيه كذا طلب للعملاء: رقمه، طلباته، حسابه، بري ولا بحري، والتراك لحد ما الباج توصل المخزن."
         actions={
           <>
             <SearchInput defaultValue={filters.q} onSearch={(q) => setFilters({ q })} placeholder="رقم الـ GSH أو التراك أو رقم طلب" className="w-full sm:w-72" />
@@ -47,8 +47,8 @@ export default function BatchesPage() {
         <p className="mb-4 flex gap-2.5 rounded-2xl bg-fuchsia-50 px-4 py-3 text-sm leading-relaxed text-fuchsia-900 ring-1 ring-fuchsia-200/70">
           <Lightbulb className="mt-0.5 size-[18px] shrink-0 text-fuchsia-600" aria-hidden />
           <span>
-            اطلب الأوردرات المدفوعة من شين في أوردر واحد، وبعدها دوس <b>«GSH جديدة»</b>: علّم على الطلبات اللي طلبتها وحط رقم أوردر شين — الطلبات هتتنقل لـ
-            «اتطلب من شين» وتتابعها هنا لحد ما توصل.
+            اطلب الأوردرات المدفوعة من شي إن في أوردر واحد، وبعدها دوس <b>«GSH جديدة»</b>: علّم على الطلبات اللي طلبتها وحط رقم أوردر شي إن — الطلبات هتتنقل لـ
+            «اتطلب من شي إن» وتتابعها هنا لحد ما توصل.
           </span>
         </p>
       )}
@@ -62,7 +62,7 @@ export default function BatchesPage() {
           <BatchList
             batches={batches.items}
             isLoading={batches.isLoading}
-            emptyText={filters.q || filters.stage ? 'مفيش GSH بالفلتر ده.' : 'لسه مفيش GSH — أول ما تطلب أوردرات من شين اعملها هنا.'}
+            emptyText={filters.q || filters.stage ? 'مفيش GSH بالفلتر ده.' : 'لسه مفيش GSH — أول ما تطلب أوردرات من شي إن اعملها هنا.'}
           />
           <LoadMore hasMore={batches.hasMore} loading={batches.isLoadingMore} failed={batches.isError} onLoadMore={batches.loadMore} />
         </div>

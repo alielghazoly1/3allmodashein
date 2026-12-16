@@ -45,7 +45,7 @@ export const BATCH_STAGE_LIST = Object.freeze(Object.values(BATCH_STAGE));
 
 /** label — badges and tabs; tone — color family (TONES in @3allmoda/ui). */
 export const BATCH_STAGE_META = Object.freeze({
-  [BATCH_STAGE.ORDERED]: { label: 'مستنية تراك', description: 'اتطلبت من شين ولسه مالهاش رقم تراك', tone: 'amber' },
+  [BATCH_STAGE.ORDERED]: { label: 'مستنية تراك', description: 'اتطلبت من شي إن ولسه مالهاش رقم تراك', tone: 'amber' },
   [BATCH_STAGE.IN_TRANSIT]: { label: 'في الطريق للسعودية', description: 'ليها رقم تراك وفي الطريق للسعودية', tone: 'sky' },
   [BATCH_STAGE.IN_SAUDI]: { label: 'وصلت السعودية', description: 'وصلت السعودية وفي الطريق لمخازننا', tone: 'violet' },
   [BATCH_STAGE.ARRIVED]: { label: 'وصلت المخزن', description: 'الباج وصلت المخزن وطلباتها اتنقلت للفرز', tone: 'emerald' },

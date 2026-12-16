@@ -103,7 +103,7 @@ export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], ca
       description={
         editing
           ? `رقم ${batch.number} — أي خانة تفضيها هتتمسح.`
-          : `${formatCount(orders.length, ORDERS)} ${orders.length === 1 ? 'هيتنقل' : 'هيتنقلوا'} لـ «اتطلب من شين». حط رقم الأوردر الكبير اللي طلبته من شين.`
+          : `${formatCount(orders.length, ORDERS)} ${orders.length === 1 ? 'هيتنقل' : 'هيتنقلوا'} لـ «اتطلب من شي إن». حط رقم الأوردر الكبير اللي طلبته من شي إن.`
       }
       footer={
         <>
@@ -118,10 +118,10 @@ export function BatchFormDialog({ onClose, onDone, batch = null, orders = [], ca
     >
       <form id="batch-form" onSubmit={onSubmit} noValidate className="space-y-4">
         <Field
-          label="رقم الـ GSH (رقم الأوردر من شين)"
+          label="رقم الـ GSH (رقم الأوردر من شي إن)"
           htmlFor="gshNumber"
           error={numbersError}
-          hint="حروف إنجليزي وأرقام، زي GSH5Y8K20000ABC. لو شين قسمت الأوردر لكذا رقم: Enter أو مسافة بعد الرقم، أو «+» تحت."
+          hint="حروف إنجليزي وأرقام، زي GSH5Y8K20000ABC. لو شي إن قسمت الأوردر لكذا رقم: Enter أو مسافة بعد الرقم، أو «+» تحت."
         >
           <Controller
             control={control}

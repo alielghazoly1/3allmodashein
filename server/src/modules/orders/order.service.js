@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { ORDER_CODE, ORDER_STATUS, STATUS_META, previousStatus, transitionPermission } from '@3allmoda/shared';
+import { ORDER_CODE, ORDER_STATUS, previousStatus, statusLabel, transitionPermission } from '@3allmoda/shared';
 import { Order } from '../../models/Order.js';
 import { Customer } from '../../models/Customer.js';
 import { ApiError } from '../../core/ApiError.js';
@@ -60,9 +60,29 @@ export async function rememberAddress(customerId, { governorate, area, details }
 export function assertTransition(from, to, admin) {
   const permission = transitionPermission(from, to);
   if (!permission) {
-    throw ApiError.conflict(`مينفعش ننقل الطلب من «${STATUS_META[from]?.label}» إلى «${STATUS_META[to]?.label}»`);
+    throw ApiError.conflict(`مينفعش ننقل الطلب من «${statusLabel(from, { team: true })}» إلى «${statusLabel(to, { team: true })}»`);
   }
   if (!admin.can(permission)) throw ApiError.forbidden('المرحلة دي مش من صلاحياتك');
+}
+
+/** isReadyToBuy (shared) as one query condition. */
+export const PRICED_FIELDS = Object.freeze({
+  'payment.orderPriceSar': { $type: 'number' },
+  'payment.sarRate': { $type: 'number' },
+  'payment.itemsCount': { $type: 'number' },
+});
+
+/**
+ * An order «مسؤول التسعير» priced before its payment was confirmed moves on to «في انتظار الطلب من شي إن» as soon as
+ * it is confirmed — its «التسعير» step written for whoever priced it (`pricedBy`). One conditional write: it only
+ * happens to an order still waiting for its pricing and priced in full, never twice. → true when it moved.
+ */
+export async function settlePriced(orderId, pricedBy) {
+  const moved = await Order.updateOne(
+    { _id: orderId, status: S.PAYMENT_VERIFIED, ...PRICED_FIELDS },
+    { $set: { status: S.PRICED }, $push: { timeline: { status: S.PRICED, by: pricedBy, at: new Date() } } },
+  );
+  return moved.modifiedCount > 0;
 }
 
 /**
@@ -82,7 +102,7 @@ export async function transitionOrder(order, to, { admin, note, set = {}, push =
     { returnDocument: 'after', runValidators: true },
   );
 
-  if (!updated) throw ApiError.conflict('حالة الطلب اتغيرت من شوية، حدّث الصفحة وحاول تاني');
+  if (!updated) throw ApiError.conflict('حالة الطلب اتغيرت من شوية، حدّث الصفحة وحاول تاني', undefined, 'ORDER_CHANGED');
   return updated;
 }
 

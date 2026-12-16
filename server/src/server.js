@@ -1,6 +1,7 @@
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { connectDB, disconnectDB } from './config/db.js';
+import { runMigrations } from './migrations/index.js';
 import { storageStatus } from './services/storage.js';
 import { createApp } from './app.js';
 
@@ -11,6 +12,9 @@ try {
   logger.fatal('No local MongoDB? Run "npm run db:local" in another terminal, or set MONGODB_URI to MongoDB Atlas.');
   process.exit(1);
 }
+
+// the data changes a new version needs — only where RUN_MIGRATIONS allows it (Vercel by default, never a local copy)
+if (env.runMigrations) await runMigrations().catch((err) => logger.error({ err }, 'Could not run the migrations'));
 
 const server = createApp().listen(env.PORT, () => {
   logger.info(`🚀 API ready on http://localhost:${env.PORT}/api (${env.NODE_ENV})`);

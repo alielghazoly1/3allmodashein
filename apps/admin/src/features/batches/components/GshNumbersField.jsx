@@ -111,7 +111,7 @@ export function GshNumbersField({ id, value, onChange, invalid = false, disabled
           disabled={disabled}
           className="inline-flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-sm font-bold text-fuchsia-700 transition hover:bg-fuchsia-50"
         >
-          <Plus className="size-4" aria-hidden /> رقم GSH تاني (لو شين قسمت الأوردر)
+          <Plus className="size-4" aria-hidden /> رقم GSH تاني (لو شي إن قسمت الأوردر)
         </button>
       )}
     </div>

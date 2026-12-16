@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
 import { House, TriangleAlert, Truck, Warehouse } from 'lucide-react';
-import { ORDERS, ORDER_STATUS as S, STATUS_META, formatCount } from '@3allmoda/shared';
+import { ORDERS, ORDER_STATUS as S, formatCount, statusLabel } from '@3allmoda/shared';
 import { Button, Ltr, Modal, notifyError } from '@3allmoda/ui';
 import { useBulkUpdateStatusMutation } from '../ordersApi';
 
@@ -23,7 +23,7 @@ export function BulkStatusDialog({ orders, status, onClose, onDone }) {
   const confirm = async () => {
     try {
       const { moved, skipped } = await bulkUpdate({ ids: orders.map((order) => order.id), status }).unwrap();
-      if (moved) toast.success(`${formatCount(moved, ORDERS)} اتنقلوا لـ «${STATUS_META[status].label}»`);
+      if (moved) toast.success(`${formatCount(moved, ORDERS)} اتنقلوا لـ «${statusLabel(status, { team: true })}»`);
       if (skipped.length) {
         toast.warning(`${formatCount(skipped.length, ORDERS)} حالتهم اتغيرت من شوية ومتنقلوش: ${skipped.map((order) => order.code).join('، ')}`);
       }

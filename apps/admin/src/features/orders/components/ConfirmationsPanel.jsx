@@ -59,6 +59,8 @@ export function ConfirmationsPanel({ order, onViewReceipt }) {
     : { state: 'waiting', note: 'لسه متسعّرش — السعر بالريال وسعر الريال وعدد المنتجات' };
 
   const allDone = Boolean(paymentCheck) && readyToBuy;
+  // the line under them only while it waits to be bought (later the stage itself says where it is)
+  const waitsToBeBought = order.status === S.PRICED;
 
   return (
     <section
@@ -83,9 +85,9 @@ export function ConfirmationsPanel({ order, onViewReceipt }) {
           <Step icon={Calculator} title="التسعير" {...pricingStep} />
         </ul>
       </div>
-      {allDone && (
+      {waitsToBeBought && (
         <p className="mt-2 flex items-center gap-1.5 rounded-xl bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800">
-          <ShieldCheck className="size-4" aria-hidden /> جاهز يتطلب من شين: المبلغ وصل، واتسعّر
+          <ShieldCheck className="size-4" aria-hidden /> جاهز يتطلب من شي إن: المبلغ وصل، واتسعّر
         </p>
       )}
     </section>

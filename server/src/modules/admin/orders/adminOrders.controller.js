@@ -1,6 +1,16 @@
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { ACTIVITY, BATCH_STAGE, ORDER_STATUS, ORDER_STATUS_LIST, STATUS_ACTIVITY, objectIdSchema, previousStatus } from '@3allmoda/shared';
+import {
+  ACTIVITY,
+  BATCH_STAGE,
+  ORDER_STATUS,
+  ORDER_STATUS_LIST,
+  STATUS_ACTIVITY,
+  canPriceOrder,
+  isReadyToBuy,
+  objectIdSchema,
+  previousStatus,
+} from '@3allmoda/shared';
 import { Order } from '../../../models/Order.js';
 import { Activity } from '../../../models/Activity.js';
 import { ApiError } from '../../../core/ApiError.js';
@@ -11,7 +21,7 @@ import { countByStatus } from '../../../services/counts.js';
 import { logActivities, logActivity, recentActivity, toActivityFor } from '../../../services/activity.js';
 import { toAdminOrder, toAdminOrderRow } from '../../../serializers/order.serializer.js';
 import { getSettings } from '../../../services/settings.js';
-import { assertTransition, transitionMany, transitionOrder } from '../../orders/order.service.js';
+import { assertTransition, settlePriced, transitionMany, transitionOrder } from '../../orders/order.service.js';
 import { addShortage, removeShortage, resolveShortage } from './shortages.service.js';
 
 const S = ORDER_STATUS;
@@ -126,15 +136,21 @@ export async function getOrder(req, res) {
   await sendOrder(res, req.validated.params.id, req.admin);
 }
 
+/**
+ * The money arrived. An order «مسؤول التسعير» priced while its payment was being checked goes on to «في انتظار الطلب
+ * من شي إن» at once (its pricing step written for the pricer) — checked on the saved order, so a pricing saved a moment
+ * before the confirmation is never missed.
+ */
 export async function verifyPayment(req, res) {
   const { receivedAmount } = req.validated.body;
   const order = await findOrder(req.validated.params.id);
 
-  await transitionOrder(order, S.PAYMENT_VERIFIED, {
+  const verified = await transitionOrder(order, S.PAYMENT_VERIFIED, {
     admin: req.admin,
     set: { 'payment.receivedAmount': receivedAmount, 'payment.verifiedAt': new Date(), 'payment.verifiedBy': req.admin._id },
   });
   await logStep(req.admin, order, S.PAYMENT_VERIFIED, { receivedAmount });
+  if (isReadyToBuy(verified)) await settlePriced(order._id, verified.payment.pricedBy ?? req.admin._id);
   await sendOrder(res, order._id, req.admin);
 }
 
@@ -168,25 +184,51 @@ export async function updatePayment(req, res) {
 }
 
 /**
- * PUT /admin/orders/:id/pricing — «مسؤول التسعير» prices the order: its price on SHEIN in riyals, this order's riyal
- * rate (with the amount received they give what is left to pay on delivery) and how many products it has. Saved, the
- * order can be bought (shared readyToBuy.js). Only what changed is saved and logged (from → to), with who and when.
+ * Saves an order's pricing as it was just read. From «في انتظار التسعير» it is the step to «في انتظار الطلب من شي إن»
+ * (one atomic write: the numbers, the status, the timeline); otherwise it only corrects the numbers, and only while the
+ * order is still in the status it was read in. Only what changed is saved and logged (from → to).
  */
-export async function setPricing(req, res) {
-  const order = await findOrder(req.validated.params.id);
+async function savePricing(order, body, admin) {
   if (order.status === S.DELIVERED) throw ApiError.conflict('الطلب اتوصل للعميل — مينفعش تغيّر سعره');
+  if (!canPriceOrder(order.status)) throw ApiError.conflict('الدفع بتاع الطلب ده اترفض — مينفعش يتسعّر دلوقتي');
+
   const changes = {};
   for (const key of ['orderPriceSar', 'sarRate', 'itemsCount']) {
     const before = order.payment?.[key] ?? null;
-    if (req.validated.body[key] !== before) changes[key] = { from: before, to: req.validated.body[key] };
+    if (body[key] !== before) changes[key] = { from: before, to: body[key] };
   }
-  if (Object.keys(changes).length) {
-    const set = Object.fromEntries(Object.entries(changes).map(([key, { to }]) => [`payment.${key}`, to]));
-    Object.assign(set, { 'payment.pricedAt': new Date(), 'payment.pricedBy': req.admin._id });
-    await Order.updateOne({ _id: order._id }, { $set: set }, { runValidators: true });
-    await logActivity(req.admin, ACTIVITY.ORDER_PRICED, { order, customer: order.customer, details: changes });
+  const changed = Object.keys(changes).length > 0;
+  const set = Object.fromEntries(Object.entries(changes).map(([key, { to }]) => [`payment.${key}`, to]));
+  if (changed) Object.assign(set, { 'payment.pricedAt': new Date(), 'payment.pricedBy': admin._id });
+
+  if (order.status === S.PAYMENT_VERIFIED) {
+    await transitionOrder(order, S.PRICED, { admin, set });
+  } else if (changed) {
+    const saved = await Order.updateOne({ _id: order._id, status: order.status }, { $set: set }, { runValidators: true });
+    if (!saved.matchedCount) throw ApiError.conflict('حالة الطلب اتغيرت من شوية — حدّث الصفحة وجرب تاني', undefined, 'ORDER_CHANGED');
+  } else {
+    return;
   }
-  await sendOrder(res, order._id, req.admin);
+  await logActivity(admin, ACTIVITY.ORDER_PRICED, { order, customer: order.customer, details: changes });
+}
+
+/**
+ * PUT /admin/orders/:id/pricing — «مسؤول التسعير» prices the order: its price on SHEIN in riyals, this order's riyal
+ * rate (with the amount received they give what is left to pay on delivery) and how many products it has. Saved while
+ * it waits for its pricing, the order moves on to «في انتظار الطلب من شي إن». An order whose status changed between
+ * reading it and saving (its payment confirmed at that very moment) is read again and saved again — at most twice.
+ */
+export async function setPricing(req, res) {
+  const { id } = req.validated.params;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await savePricing(await findOrder(id), req.validated.body, req.admin);
+      break;
+    } catch (err) {
+      if (err?.code !== 'ORDER_CHANGED' || attempt === 3) throw err;
+    }
+  }
+  await sendOrder(res, id, req.admin);
 }
 
 /**

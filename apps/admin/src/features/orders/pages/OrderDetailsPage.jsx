@@ -79,7 +79,7 @@ function ShipmentCard({ order, onView }) {
 }
 
 /** Until the bag reaches the warehouse, everyone sees who confirmed the money and who priced the order. */
-const EARLY = [S.PENDING, S.REJECTED, S.PAYMENT_VERIFIED, S.ORDERED];
+const EARLY = [S.PENDING, S.REJECTED, S.PAYMENT_VERIFIED, S.PRICED, S.ORDERED];
 
 /**
  * The top of the page: the order's code with its stage, the customer's name right under it, and — on the left — the

@@ -1,16 +1,16 @@
-import { ACTIVITY, BATCH_STAGE, ORDER_STATUS as S, isReadyToBuy } from '@3allmoda/shared';
+import { ACTIVITY, BATCH_STAGE, ORDER_STATUS as S } from '@3allmoda/shared';
 import { Batch } from '../../../models/Batch.js';
 import { Order } from '../../../models/Order.js';
 import { ApiError } from '../../../core/ApiError.js';
 import { logActivities, logActivity } from '../../../services/activity.js';
-import { assertTransition, transitionMany } from '../../orders/order.service.js';
+import { PRICED_FIELDS, assertTransition, transitionMany } from '../../orders/order.service.js';
 
 /**
  * GSH (shared batches.js): paid orders bought on SHEIN as one order (under one or several SHEIN numbers), then one bag
  * on its way here: its tracking number → Saudi Arabia → our warehouse, each step after the one before it.
- * Orders enter a GSH only from «تم التحقق من الدفع», priced by «مسؤول التسعير» (shared isReadyToBuy), and
- * move to «اتطلب من شين»; taking one out (or deleting the GSH)
- * before the bag arrives puts it back where it was. The bag arriving moves all of its orders to «وصل المخزن».
+ * Orders enter a GSH only from «في انتظار الطلب من شي إن» (status «priced»: «مسؤول التسعير» saved its pricing) and
+ * move to «اتطلب من شي إن»; taking one out (or deleting the GSH) before the bag arrives puts it back where it was. The
+ * bag arriving moves all of its orders to «في انتظار الفرز».
  */
 
 const DETAIL_FIELDS = ['shippingMethod', 'note', 'pieces', 'amountPaid', 'amountRemaining'];
@@ -32,37 +32,30 @@ export async function findBatch(id) {
   return batch;
 }
 
-/** isReadyToBuy (shared) as one query condition: the move itself never takes an order that lost it meanwhile. */
-const READY_TO_BUY = {
-  'payment.orderPriceSar': { $type: 'number' },
-  'payment.sarRate': { $type: 'number' },
-  'payment.itemsCount': { $type: 'number' },
-};
-
 /**
- * Each order must still be «تم التحقق من الدفع», in no GSH, and priced — the others are named (the unpriced ones
- * apart: they wait for «مسؤول التسعير», not for a refresh).
+ * Each order must still be «في انتظار الطلب من شي إن» and in no GSH — the others are named (the unpriced ones apart:
+ * they wait for «مسؤول التسعير», not for a refresh).
  */
 async function assertOrdersReady(orderIds) {
-  const orders = await Order.find({ _id: { $in: orderIds } }).select('code status batch payment.orderPriceSar payment.sarRate payment.itemsCount').lean();
+  const orders = await Order.find({ _id: { $in: orderIds } }).select('code status batch').lean();
   const found = new Map(orders.map((order) => [String(order._id), order]));
   const list = orderIds.map((id) => found.get(id) ?? null);
   if (list.some((order) => !order)) throw ApiError.conflict('في طلب مبقاش موجود — حدّث الصفحة وجرب تاني', undefined, 'ORDERS_NOT_READY');
 
-  const notReady = list.filter((order) => order.status !== S.PAYMENT_VERIFIED || order.batch).map((order) => order.code);
-  if (notReady.length) {
-    throw ApiError.conflict(
-      `الطلبات دي مينفعش تدخل GSH — لازم تكون «تم التحقق من الدفع» ومش في GSH تانية: ${notReady.join('، ')}`,
-      undefined,
-      'ORDERS_NOT_READY',
-    );
-  }
-  const unpriced = list.filter((order) => !isReadyToBuy(order)).map((order) => order.code);
+  const unpriced = list.filter((order) => order.status === S.PAYMENT_VERIFIED).map((order) => order.code);
   if (unpriced.length) {
     throw ApiError.conflict(
       `الطلبات دي لسه مسؤول التسعير مسعّرهاش (سعر الأوردر بالريال وسعر الريال وعدد المنتجات) — مينفعش تتطلب قبلها: ${unpriced.join('، ')}`,
       undefined,
       'ORDERS_NOT_PRICED',
+    );
+  }
+  const notReady = list.filter((order) => order.status !== S.PRICED || order.batch).map((order) => order.code);
+  if (notReady.length) {
+    throw ApiError.conflict(
+      `الطلبات دي مينفعش تدخل GSH — لازم تكون «في انتظار الطلب من شي إن» ومش في GSH تانية: ${notReady.join('، ')}`,
+      undefined,
+      'ORDERS_NOT_READY',
     );
   }
 }
@@ -71,7 +64,7 @@ async function assertOrdersReady(orderIds) {
 async function moveIntoBatch(batch, orderIds, admin) {
   const { moved, skipped } = await transitionMany(orderIds, S.ORDERED, {
     admin,
-    filter: { batch: { $exists: false }, ...READY_TO_BUY },
+    filter: { batch: { $exists: false }, ...PRICED_FIELDS },
     set: { batch: batch._id },
   });
   if (moved.length) await Batch.updateOne({ _id: batch._id }, { $inc: { ordersCount: moved.length } });
@@ -89,7 +82,7 @@ const CHANGED_MEANWHILE = 'الطلبات دي اتغيرت حالتها من ش
 
 /** A new GSH from paid orders. A number already in another GSH → 409 (models/Batch.js keeps each one unique). */
 export async function createBatch(admin, { orderIds, numbers, ...details }) {
-  assertTransition(S.PAYMENT_VERIFIED, S.ORDERED, admin);
+  assertTransition(S.PRICED, S.ORDERED, admin);
   await assertOrdersReady(orderIds);
 
   const { set } = detailsUpdate(details);
@@ -106,7 +99,7 @@ export async function createBatch(admin, { orderIds, numbers, ...details }) {
 
 /** More paid orders into a GSH whose bag hasn't arrived yet. */
 export async function addOrders(admin, batchId, orderIds) {
-  assertTransition(S.PAYMENT_VERIFIED, S.ORDERED, admin);
+  assertTransition(S.PRICED, S.ORDERED, admin);
   const batch = await findBatch(batchId);
   if (batch.stage === BATCH_STAGE.ARRIVED) {
     throw ApiError.conflict('الباج بتاعة الـ GSH دي وصلت المخزن خلاص — اعمل GSH جديدة للطلبات دي');
@@ -119,8 +112,8 @@ export async function addOrders(admin, batchId, orderIds) {
   return { moved, skipped };
 }
 
-/** Back to the customer's previous step (as if it never entered the GSH): status, its timeline row, the link. */
-const LEAVE_BATCH = { $set: { status: S.PAYMENT_VERIFIED }, $unset: { batch: 1 }, $pull: { timeline: { status: S.ORDERED } } };
+/** Back to «في انتظار الطلب من شي إن» (as if it never entered the GSH): status, its timeline row, the link. */
+const LEAVE_BATCH = { $set: { status: S.PRICED }, $unset: { batch: 1 }, $pull: { timeline: { status: S.ORDERED } } };
 
 /** An order put in the wrong GSH: out again, while it is still on its way (not arrived). */
 export async function removeOrder(admin, batchId, orderId) {
@@ -220,7 +213,7 @@ export async function markArrived(admin, batchId, { note }) {
   return { moved: moved.length };
 }
 
-/** A GSH made by mistake: its orders go back to «تم التحقق من الدفع» — only while none of them moved on. */
+/** A GSH made by mistake: its orders go back to «في انتظار الطلب من شي إن» — only while none of them moved on. */
 export async function deleteBatch(admin, batchId) {
   const batch = await findBatch(batchId);
   if (batch.stage === BATCH_STAGE.ARRIVED) throw ApiError.conflict('الباج بتاعة الـ GSH دي وصلت المخزن — مينفعش تتمسح');

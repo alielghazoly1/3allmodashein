@@ -1,6 +1,7 @@
 import {
   ORDER_STATUS,
   PERMISSIONS,
+  TEAM_ONLY_STATUSES,
   canCustomerEditAddress,
   canCustomerEditRequest,
   canSeeReceipt,
@@ -66,7 +67,10 @@ const batchRef = (batch) => (batch ? { id: idOf(batch), number: batch.number ?? 
 
 /* ───────────── customer ───────────── */
 
-/* The customer sees their journey without the team's GSH step: an order bought on SHEIN is still «تم التحقق من الدفع». */
+/*
+ * The customer sees their journey without the team's own steps: a priced order, or one bought on SHEIN, is still
+ * «تم التحقق من الدفع» for them.
+ */
 
 export const toCustomerOrderSummary = (order) => ({
   id: idOf(order),
@@ -105,7 +109,7 @@ export const toCustomerOrder = (order) => ({
   waybill: SHIPPED.has(order.status) ? toImage(order.shipment?.waybill) : null,
   rejectionReason: order.status === ORDER_STATUS.REJECTED ? (order.payment?.rejectionReason ?? '') : null,
   timeline: (order.timeline ?? [])
-    .filter((entry) => entry.status !== ORDER_STATUS.ORDERED)
+    .filter((entry) => !TEAM_ONLY_STATUSES.includes(entry.status))
     .map((entry) => ({ status: entry.status, note: entry.note ?? '', at: entry.at })),
   createdAt: order.createdAt,
   updatedAt: order.updatedAt,

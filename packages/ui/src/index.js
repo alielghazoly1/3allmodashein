@@ -7,7 +7,7 @@ export { ErrorAlert } from './components/ErrorAlert.jsx';
 export { OfflineBanner } from './components/OfflineBanner.jsx';
 export { LogoMark, BrandName, Logo, InstagramIcon, WhatsAppIcon, EgyptFlag } from './components/brand.jsx';
 export { Avatar, CopyButton, InfoRow, Ltr } from './components/misc.jsx';
-export { TONES, STATUS_ICONS, statusTone, StatusBadge, StatusIcon, OrderProgress } from './components/status.jsx';
+export { TONES, STATUS_ICONS, StatusAudience, statusTone, useStatusLabel, StatusBadge, StatusIcon, OrderProgress } from './components/status.jsx';
 export { OrderTimeline, buildTimelineSteps } from './components/OrderTimeline.jsx';
 export { Modal } from './components/Modal.jsx';
 export { ImageViewer } from './components/ImageViewer.jsx';

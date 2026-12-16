@@ -54,6 +54,11 @@ const schema = z
      * them; anywhere else anyone could type them, so leave it off unless your own proxy sets them.
      */
     TRUST_GEO_HEADERS: bool.optional(),
+    /**
+     * Data changes the new code needs (server/src/migrations), run once per database when the API starts. On by default
+     * on Vercel only: a computer running the dashboard locally never changes the live data on its own.
+     */
+    RUN_MIGRATIONS: bool.optional(),
 
     CLOUDINARY_URL: z
       .string()
@@ -127,6 +132,8 @@ export const env = Object.freeze({
   isVercel: Boolean(process.env.VERCEL),
   /** The visitor's city / country headers can be believed (see TRUST_GEO_HEADERS). */
   trustGeoHeaders: data.TRUST_GEO_HEADERS ?? Boolean(process.env.VERCEL),
+  /** server/src/migrations run when the API starts (see RUN_MIGRATIONS). */
+  runMigrations: data.RUN_MIGRATIONS ?? Boolean(process.env.VERCEL),
   /** Session cookies only travel over HTTPS (on by default in production). */
   cookieSecure: data.COOKIE_SECURE ?? data.NODE_ENV === 'production',
   cloudinaryEnabled: Boolean(data.CLOUDINARY_CLOUD_NAME && data.CLOUDINARY_API_KEY && data.CLOUDINARY_API_SECRET),

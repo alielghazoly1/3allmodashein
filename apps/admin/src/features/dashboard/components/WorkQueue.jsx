@@ -1,20 +1,15 @@
-import { Boxes, House, PackageCheck, PlaneLanding, Radar, ReceiptText, Truck, Warehouse } from 'lucide-react';
+import { Boxes, Calculator, House, PackageCheck, PlaneLanding, Radar, ReceiptText, Truck, Warehouse } from 'lucide-react';
 import { BATCH_STAGE, ORDER_STATUS as S, PERMISSIONS as P } from '@3allmoda/shared';
 import { Skeleton } from '@3allmoda/ui';
 import { StatTile } from '../../../components/StatTile';
 import { usePermissions } from '../../auth/useAuth';
+import { NEW_GSH_URL } from '../../batches/links';
 
 /** What each team member has to do next, depending on their permissions. */
 const QUEUES = [
   { permission: P.PAYMENTS_REVIEW, status: S.PENDING, label: 'في انتظار تأكيد الدفع', hint: 'راجع الوصل وسجّل المبلغ', icon: ReceiptText },
-  {
-    permission: P.BATCHES_MANAGE,
-    status: S.PAYMENT_VERIFIED,
-    label: 'مستنية تتطلب من شين',
-    hint: 'اطلبها واعملها GSH',
-    icon: Boxes,
-    to: '/orders?status=payment_verified&select=1',
-  },
+  { permission: P.ORDERS_PRICE, status: S.PAYMENT_VERIFIED, label: 'في انتظار التسعير', hint: 'السعر بالريال وسعر الريال وعدد المنتجات', icon: Calculator },
+  { permission: P.BATCHES_MANAGE, status: S.PRICED, label: 'في انتظار الطلب من شي إن', hint: 'اطلبها واعملها GSH', icon: Boxes, to: NEW_GSH_URL },
   { permission: P.TRACKING_MANAGE, stage: BATCH_STAGE.ORDERED, label: 'GSH مستنية تراك', hint: 'ضيف رقم التراك', icon: Radar, to: '/tracking' },
   {
     permission: P.SAUDI_RECEIVE,

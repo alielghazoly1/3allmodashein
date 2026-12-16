@@ -9,6 +9,8 @@ export const ACTIVITY = Object.freeze({
   PAYMENT_REJECTED: 'order.payment_rejected',
   PAYMENT_UPDATED: 'order.payment_updated',
   ORDER_PRICED: 'order.priced',
+  ORDER_EDITED: 'order.edited',
+  ORDER_EDIT_REVERTED: 'order.edit_reverted',
   // the product split was removed (pricing and a count instead): its actions are kept to read older log entries
   LINK_SPLIT: 'order.link_split',
   LINK_UNSPLIT: 'order.link_unsplit',
@@ -37,6 +39,7 @@ export const ACTIVITY = Object.freeze({
   BATCH_IN_SAUDI: 'batch.in_saudi',
   BATCH_ARRIVED: 'batch.arrived',
   BATCH_DELETED: 'batch.deleted',
+  GIFT_CARD_REVEALED: 'batch.card_revealed',
   TICKET_REPLIED: 'ticket.replied',
   TICKET_CLOSED: 'ticket.closed',
   TICKET_REOPENED: 'ticket.reopened',
@@ -48,6 +51,9 @@ export const ACTIVITY = Object.freeze({
   MEMBER_DISABLED: 'team.member_disabled',
   MEMBER_ENABLED: 'team.member_enabled',
   SETTINGS_UPDATED: 'settings.updated',
+  TWO_FACTOR_ENABLED: 'team.two_factor_enabled',
+  TWO_FACTOR_DISABLED: 'team.two_factor_disabled',
+  DATA_RESET: 'settings.data_reset',
 });
 
 /** label — what was done (gender-neutral); tone — color of the icon; group — filter tab. */
@@ -58,7 +64,7 @@ export const ACTIVITY_META = Object.freeze({
   [ACTIVITY.LINK_SPLIT]: { label: 'تقسيم لينك لمنتجات', tone: 'violet', group: 'orders' },
   [ACTIVITY.LINK_UNSPLIT]: { label: 'إلغاء تقسيم لينك', tone: 'gray', group: 'orders' },
   [ACTIVITY.PRODUCTS_UPDATED]: { label: 'تجهيز منتجات الطلب', tone: 'violet', group: 'orders' },
-  [ACTIVITY.ORDER_ORDERED]: { label: 'طلب الأوردر من شين (GSH)', tone: 'fuchsia', group: 'orders' },
+  [ACTIVITY.ORDER_ORDERED]: { label: 'طلب الأوردر من شي إن (GSH)', tone: 'fuchsia', group: 'orders' },
   [ACTIVITY.ORDER_UNBATCHED]: { label: 'شيل الطلب من GSH', tone: 'gray', group: 'orders' },
   [ACTIVITY.ORDER_ARRIVED]: { label: 'استلام الطلب في المخزن', tone: 'indigo', group: 'orders' },
   [ACTIVITY.ORDER_SORTED]: { label: 'فرز الطلب', tone: 'violet', group: 'orders' },
@@ -68,6 +74,8 @@ export const ACTIVITY_META = Object.freeze({
   [ACTIVITY.WAYBILL_REMOVED]: { label: 'حذف بوليصة الشحن', tone: 'gray', group: 'orders' },
   [ACTIVITY.SHIPMENT_UPDATED]: { label: 'رقم أو ملاحظة الشحن', tone: 'sky', group: 'orders' },
   [ACTIVITY.ORDER_PRICED]: { label: 'تسعير الطلب (السعر بالريال وسعر الريال)', tone: 'violet', group: 'orders' },
+  [ACTIVITY.ORDER_EDITED]: { label: 'تعديل طلب العميل', tone: 'amber', group: 'orders' },
+  [ACTIVITY.ORDER_EDIT_REVERTED]: { label: 'رجوع عن تعديل في طلب العميل', tone: 'gray', group: 'orders' },
   [ACTIVITY.SPLIT_CONFIRMED]: { label: 'تأكيد تقسيم المنتجات', tone: 'emerald', group: 'orders' },
   [ACTIVITY.SPLIT_UNCONFIRMED]: { label: 'إلغاء تأكيد التقسيم', tone: 'gray', group: 'orders' },
   [ACTIVITY.SHORTAGE_ADDED]: { label: 'تسجيل نقص في الطلب', tone: 'rose', group: 'orders' },
@@ -82,6 +90,7 @@ export const ACTIVITY_META = Object.freeze({
   [ACTIVITY.BATCH_IN_SAUDI]: { label: 'وصول باج GSH للسعودية', tone: 'violet', group: 'batches' },
   [ACTIVITY.BATCH_ARRIVED]: { label: 'وصول باج GSH للمخزن', tone: 'indigo', group: 'batches' },
   [ACTIVITY.BATCH_DELETED]: { label: 'حذف GSH', tone: 'rose', group: 'batches' },
+  [ACTIVITY.GIFT_CARD_REVEALED]: { label: 'إظهار رقم بطاقة هدية', tone: 'amber', group: 'batches' },
   [ACTIVITY.TICKET_REPLIED]: { label: 'الرد على العميل', tone: 'emerald', group: 'support' },
   [ACTIVITY.TICKET_CLOSED]: { label: 'قفل محادثة الدعم', tone: 'gray', group: 'support' },
   [ACTIVITY.TICKET_REOPENED]: { label: 'فتح محادثة الدعم تاني', tone: 'amber', group: 'support' },
@@ -93,6 +102,9 @@ export const ACTIVITY_META = Object.freeze({
   [ACTIVITY.MEMBER_DISABLED]: { label: 'إيقاف حساب عضو في الفريق', tone: 'rose', group: 'team' },
   [ACTIVITY.MEMBER_ENABLED]: { label: 'تفعيل حساب عضو في الفريق', tone: 'emerald', group: 'team' },
   [ACTIVITY.SETTINGS_UPDATED]: { label: 'تعديل إعدادات الموقع', tone: 'gray', group: 'settings' },
+  [ACTIVITY.TWO_FACTOR_ENABLED]: { label: 'تفعيل Google Authenticator', tone: 'emerald', group: 'settings' },
+  [ACTIVITY.TWO_FACTOR_DISABLED]: { label: 'إلغاء Google Authenticator', tone: 'amber', group: 'settings' },
+  [ACTIVITY.DATA_RESET]: { label: 'مسح بيانات التجربة', tone: 'rose', group: 'settings' },
 });
 
 export const ACTIVITY_LIST = Object.freeze(Object.values(ACTIVITY));
@@ -100,6 +112,7 @@ export const ACTIVITY_LIST = Object.freeze(Object.values(ACTIVITY));
 /** The action recorded when a team member moves an order to a status (who verified, who sorted…). */
 export const STATUS_ACTIVITY = Object.freeze({
   [ORDER_STATUS.PAYMENT_VERIFIED]: ACTIVITY.PAYMENT_VERIFIED,
+  [ORDER_STATUS.PRICED]: ACTIVITY.ORDER_PRICED,
   [ORDER_STATUS.REJECTED]: ACTIVITY.PAYMENT_REJECTED,
   [ORDER_STATUS.ORDERED]: ACTIVITY.ORDER_ORDERED,
   [ORDER_STATUS.IN_WAREHOUSE]: ACTIVITY.ORDER_ARRIVED,
@@ -122,8 +135,9 @@ export const ACTIVITY_GROUP_LIST = Object.freeze(Object.keys(ACTIVITY_GROUPS));
 /** Every action of one group (filtering the log). */
 export const activitiesOfGroup = (group) => ACTIVITY_LIST.filter((action) => ACTIVITY_META[action].group === group);
 
-/** Readable names of a GSH's details (the log says which ones changed — never the amounts themselves). */
+/** Readable names of a GSH's details (the log says which ones changed — never the amounts nor the cards themselves). */
 export const BATCH_FIELD_LABELS = Object.freeze({
+  purchases: 'أرقام الـ GSH ومبالغها وبطايقها',
   numbers: 'أرقام الـ GSH',
   shippingMethod: 'نوع الشحن',
   note: 'الملاحظة',
@@ -139,6 +153,7 @@ export const SETTINGS_LABELS = Object.freeze({
   autoReplyEnabled: 'تشغيل الرد التلقائي',
   autoReplyMessage: 'رسالة الرد التلقائي',
   sarRate: 'سعر الريال السعودي',
+  depositPlans: 'خطط الديبوزيت وسعر الريال',
   sheinApiKey: 'مفتاح خدمة شي إن القديمة', // entries logged before crawlora
   crawloraApiKey: 'مفتاح خدمة شي إن السريعة (Crawlora)',
 });

@@ -445,7 +445,7 @@ export const batchDetailsSchema = z.strictObject({
   amountRemaining: optionalAmount('الباقي'),
 });
 
-/** POST /admin/batches — a new GSH made of paid orders (they move to «اتطلب من شين»). */
+/** POST /admin/batches — a new GSH made of paid orders (they move to «اتطلب من شي إن»). */
 export const createBatchSchema = batchDetailsSchema.extend({ orderIds: batchOrderIdsSchema });
 
 /** POST /admin/batches/:id/orders — more paid orders into a GSH that hasn't arrived yet. */

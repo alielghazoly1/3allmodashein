@@ -249,7 +249,7 @@ export default function BatchDetailsPage() {
 
       {batch.numbers.length > 1 && (
         <div className="-mt-2 mb-5 rounded-2xl bg-fuchsia-50/60 p-3 ring-1 ring-fuchsia-200/70">
-          <p className="mb-2 text-xs font-bold text-fuchsia-900">شين قسمت الأوردر ده على {batch.numbers.length === 2 ? 'رقمين' : `${batch.numbers.length} أرقام`}:</p>
+          <p className="mb-2 text-xs font-bold text-fuchsia-900">شي إن قسمت الأوردر ده على {batch.numbers.length === 2 ? 'رقمين' : `${batch.numbers.length} أرقام`}:</p>
           <GshNumbersList numbers={batch.numbers} />
         </div>
       )}

@@ -24,6 +24,9 @@ import {
   canCustomerEditRequest,
   canCustomerEditAddress,
   STATUS_META,
+  STATUS_ACTIVITY,
+  statusLabel,
+  canPriceOrder,
   BATCH_STAGE_LIST,
   splitGshNumbers,
   matchGovernorates,
@@ -398,7 +401,9 @@ describe('GSH', () => {
     expect(bulkStatusSchema.safeParse({ ids: [], status: 'shipping' }).success).toBe(false);
     expect(previousStatus('shipping')).toBe('sorted');
     expect(previousStatus('in_warehouse')).toBe('ordered');
-    expect(previousStatus('ordered')).toBe('payment_verified');
+    expect(previousStatus('ordered')).toBe('priced');
+    expect(previousStatus('priced')).toBe('payment_verified');
+    expect(bulkStatusSchema.safeParse({ ids: [id], status: 'priced' }).success).toBe(false); // only by saving the pricing
   });
 });
 
@@ -426,8 +431,11 @@ describe('order flow and roles', () => {
     expect(transitionPermission('pending', 'shipping')).toBeNull();
     expect(availableTransitions('pending', permissionsForRoles(['accountant']))).toEqual(['payment_verified', 'rejected']);
     expect(availableTransitions('pending', permissionsForRoles(['warehouse']))).toEqual([]);
-    // bought on SHEIN (in a GSH) by the GSH team, then received by the warehouse
-    expect(availableTransitions('payment_verified', permissionsForRoles(['purchasing']))).toEqual(['ordered']);
+    // priced by «مسؤول التسعير», then bought on SHEIN (in a GSH) by the GSH team, then received by the warehouse
+    expect(availableTransitions('payment_verified', permissionsForRoles(['splitter']))).toEqual(['priced']);
+    expect(availableTransitions('payment_verified', permissionsForRoles(['purchasing']))).toEqual([]);
+    expect(availableTransitions('priced', permissionsForRoles(['purchasing']))).toEqual(['ordered']);
+    expect(availableTransitions('priced', permissionsForRoles(['splitter']))).toEqual([]);
     expect(availableTransitions('payment_verified', permissionsForRoles(['warehouse']))).toEqual([]);
     expect(availableTransitions('ordered', permissionsForRoles(['warehouse']))).toEqual(['in_warehouse']);
     expect(availableTransitions('ordered', permissionsForRoles(['tracking']))).toEqual([]);
@@ -436,18 +444,43 @@ describe('order flow and roles', () => {
     expect(availableTransitions('delivered', permissionsForRoles(['owner']))).toEqual([]);
   });
 
-  it("the customer's journey hides the team's GSH step, and says what they can still change", () => {
+  it("the customer's journey hides the team's own steps, and says what they can still change", () => {
+    expect(ORDER_FLOW).toEqual(['pending', 'payment_verified', 'priced', 'ordered', 'in_warehouse', 'sorted', 'shipping', 'delivered']);
     expect(CUSTOMER_FLOW).toEqual(['pending', 'payment_verified', 'in_warehouse', 'sorted', 'shipping', 'delivered']);
+    expect(customerStatus('priced')).toBe('payment_verified');
     expect(customerStatus('ordered')).toBe('payment_verified');
     expect(customerStatus('sorted')).toBe('sorted');
     const editable = (status) => [canCustomerEditRequest(status), canCustomerEditAddress(status)];
     expect(editable('pending')).toEqual([true, true]);
     expect(editable('rejected')).toEqual([true, true]);
     expect(editable('payment_verified')).toEqual([false, true]);
+    expect(editable('priced')).toEqual([false, true]);
     expect(editable('ordered')).toEqual([false, true]);
     expect(editable('in_warehouse')).toEqual([false, false]);
     expect(editable('delivered')).toEqual([false, false]);
     expect(STATUS_META.pending.label).toBe('في انتظار تأكيد الدفع');
+  });
+
+  it('the team reads its own names of the stages, the customer keeps theirs', () => {
+    expect(statusLabel('payment_verified')).toBe('تم التحقق من الدفع');
+    expect(statusLabel('payment_verified', { team: true })).toBe('في انتظار التسعير');
+    expect(statusLabel('priced', { team: true })).toBe('في انتظار الطلب من شي إن');
+    expect(statusLabel('ordered', { team: true })).toBe('اتطلب من شي إن');
+    expect(statusLabel('in_warehouse')).toBe('وصل المخزن');
+    expect(statusLabel('in_warehouse', { team: true })).toBe('في انتظار الفرز');
+    expect(statusLabel('pending', { team: true })).toBe('في انتظار تأكيد الدفع'); // the same for both
+    expect(statusLabel('nope')).toBe('nope');
+    // every status has its name, its step and its log entry
+    for (const status of ORDER_FLOW) {
+      expect(STATUS_META[status].label).toBeTruthy();
+      expect(STATUS_META[status].step).toBeTruthy();
+    }
+    expect(STATUS_ACTIVITY.priced).toBe('order.priced');
+  });
+
+  it('an order is priced until it is delivered, never while its payment is refused', () => {
+    for (const status of ['pending', 'payment_verified', 'priced', 'ordered', 'in_warehouse', 'sorted', 'shipping']) expect(canPriceOrder(status)).toBe(true);
+    for (const status of ['rejected', 'delivered', undefined]) expect(canPriceOrder(status)).toBe(false);
   });
 
   it('each step of a bag is its own role, so one member can do one step or several', () => {
@@ -466,14 +499,22 @@ describe('order flow and roles', () => {
     }
   });
 
-  it('every role can read orders, customers and answer support; only some see money', () => {
+  it('every role can read orders, customers, answer support and write shortages; only some see money', () => {
     for (const role of ROLE_LIST) {
       const permissions = permissionsForRoles([role]);
-      expect(permissions).toEqual(expect.arrayContaining(['orders:read', 'customers:read', 'support:manage']));
+      expect(permissions).toEqual(expect.arrayContaining(['orders:read', 'customers:read', 'support:manage', 'shortages:manage']));
     }
     expect(permissionsForRoles(['warehouse'])).not.toContain('finance:read');
     expect(permissionsForRoles(['support'])).not.toContain('finance:read');
     expect(permissionsForRoles(['accountant'])).toContain('finance:read');
+  });
+
+  it("changing a customer's order is its own role the owner gives; wiping the data is the owner's alone", () => {
+    expect(permissionsForRoles(['editor'])).toContain('orders:edit');
+    expect(permissionsForRoles(['editor'])).not.toContain('finance:read');
+    for (const role of ROLE_LIST.filter((r) => !['owner', 'editor'].includes(r))) expect(permissionsForRoles([role])).not.toContain('orders:edit');
+    for (const role of ROLE_LIST.filter((r) => r !== 'owner')) expect(permissionsForRoles([role])).not.toContain('data:reset');
+    expect(permissionsForRoles(['owner'])).toEqual(expect.arrayContaining(['orders:edit', 'data:reset', 'shortages:manage']));
   });
 });
 
@@ -608,8 +649,10 @@ describe('late orders and conversations', () => {
   it('flags an order that stayed in its stage longer than that stage allows', () => {
     expect(orderDelay({ status: 'pending', since: hoursAgo(23) }, now).late).toBe(false); // payment checked the same day
     expect(orderDelay({ status: 'pending', since: hoursAgo(25) }, now)).toMatchObject({ late: true, inStageMs: 25 * HOUR, limitMs: 24 * HOUR });
-    expect(orderDelay({ status: 'payment_verified', since: hoursAgo(2 * 24) }, now).late).toBe(false); // bought on SHEIN within 3 days
-    expect(orderDelay({ status: 'payment_verified', since: hoursAgo(4 * 24) }, now).late).toBe(true);
+    expect(orderDelay({ status: 'payment_verified', since: hoursAgo(23) }, now).late).toBe(false); // priced the same day
+    expect(orderDelay({ status: 'payment_verified', since: hoursAgo(25) }, now).late).toBe(true);
+    expect(orderDelay({ status: 'priced', since: hoursAgo(47) }, now).late).toBe(false); // bought on SHEIN within 2 days
+    expect(orderDelay({ status: 'priced', since: hoursAgo(49) }, now).late).toBe(true);
     expect(orderDelay({ status: 'ordered', since: hoursAgo(20 * 24) }, now).late).toBe(false); // SHEIN + the forwarder: up to 3 weeks
     expect(orderDelay({ status: 'ordered', since: hoursAgo(22 * 24) }, now).late).toBe(true);
     expect(orderDelay({ status: 'shipping', since: hoursAgo(8 * 24) }, now).late).toBe(true);

@@ -46,7 +46,7 @@ function describe({ action, details }) {
   }
   if (action === A.ORDER_UNBATCHED && details.gsh) lines.push(`رجع لـ «تم التحقق من الدفع» — كان في GSH ${details.gsh}`);
   if (action === A.WAYBILL_ADDED && details.replaced) lines.push('بوليصة جديدة بدل القديمة');
-  if ([A.BATCH_CREATED, A.BATCH_ORDERS_ADDED].includes(action) && details.orders) lines.push(`${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'اتنقل' : 'اتنقلوا'} لـ «اتطلب من شين»`);
+  if ([A.BATCH_CREATED, A.BATCH_ORDERS_ADDED].includes(action) && details.orders) lines.push(`${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'اتنقل' : 'اتنقلوا'} لـ «اتطلب من شي إن»`);
   if (action === A.BATCH_TRACKING && details.tracking) lines.push(`التراك: ${details.tracking}${details.edited ? ' — تعديل' : ''}`);
   if (action === A.BATCH_ARRIVED) lines.push(`${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'اتنقل' : 'اتنقلوا'} لـ «وصل المخزن»`);
   if (action === A.SHIPMENT_UPDATED) lines.push(details.reference ? `رقم الشحنة: ${details.reference}` : 'ملاحظة الشحن');

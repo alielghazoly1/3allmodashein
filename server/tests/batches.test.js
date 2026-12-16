@@ -22,18 +22,22 @@ describe('GSH — paid orders bought on SHEIN together, then one bag', () => {
     const buyer = await adminClient(['purchasing'], 'abdelrahman', 'Abdelrahman Buyer');
     const tracker = await adminClient(['tracking'], 'mohamed', 'Mohamed Tracking');
 
-    // an order still waiting for its payment check can't be bought
+    // paid but not priced yet («في انتظار التسعير»): no GSH before «مسؤول التسعير» prices it
+    const notPriced = await buyer.post('/api/admin/batches').send({ numbers: ['GSH5Y8K20000ABC'], orderIds: ids });
+    expect(notPriced.status).toBe(409);
+    expect(notPriced.body.code).toBe('ORDERS_NOT_PRICED');
+    expect(notPriced.body.message).toContain(orders[0].code);
+    expect(notPriced.body.message).not.toContain(orders[2].code);
+    await priceOrders(ids.slice(0, 2));
+
+    // an order still waiting for its payment check can't be bought — even priced
+    await priceOrders([ids[2]]);
     const notReady = await buyer.post('/api/admin/batches').send({ numbers: ['GSH5Y8K20000ABC'], orderIds: ids });
     expect(notReady.status).toBe(409);
+    expect(notReady.body.code).toBe('ORDERS_NOT_READY');
     expect(notReady.body.message).toContain(orders[2].code);
     expect(await Order.countDocuments({ status: 'ordered' })).toBe(0);
-
-    // paid but not priced yet: no GSH before «مسؤول التسعير» prices it
-    const notSplit = await buyer.post('/api/admin/batches').send({ numbers: ['GSH5Y8K20000ABC'], orderIds: ids.slice(0, 2) });
-    expect(notSplit.status).toBe(409);
-    expect(notSplit.body.code).toBe('ORDERS_NOT_PRICED');
-    expect(notSplit.body.message).toContain(orders[0].code);
-    await priceOrders(ids.slice(0, 2));
+    expect(await Order.countDocuments({ status: 'priced' })).toBe(2);
 
     const made = await buyer.post('/api/admin/batches').send({
       numbers: [' gsh5y8k20000abc ', '', 'gsh7777777 gsh5y8k20000abc'], // SHEIN split the purchase: two numbers (each once)
@@ -60,13 +64,19 @@ describe('GSH — paid orders bought on SHEIN together, then one bag', () => {
     });
     expect(made.body.activity[0]).toMatchObject({ action: 'batch.created', actor: { name: 'Abdelrahman Buyer' }, details: { gsh: 'GSH5Y8K20000ABC', orders: 2 } });
 
-    // its orders: «اتطلب من شين», in the GSH — a step of the team only
+    // its orders: «اتطلب من شي إن», in the GSH — a step of the team only
     const row = (await buyer.get(`/api/admin/orders/${ids[0]}`)).body;
     expect(row.order).toMatchObject({ status: 'ordered', batch: { id: batch.id, number: 'GSH5Y8K20000ABC', stage: 'ordered' } });
     expect(row.activity[0]).toMatchObject({ action: 'order.ordered', actor: { name: 'Abdelrahman Buyer' }, batch: { number: 'GSH5Y8K20000ABC' } });
     const mine = (await customer.get(`/api/orders/${ids[0]}`)).body.order;
-    expect(mine.status).toBe('payment_verified'); // the GSH step is the team's: the customer still sees «تم التحقق من الدفع»
+    expect(mine.status).toBe('payment_verified'); // pricing and the GSH are the team's: the customer still sees «تم التحقق من الدفع»
     expect(mine.timeline.map((step) => step.status)).toEqual(['pending', 'payment_verified']);
+    expect((await buyer.get(`/api/admin/orders/${ids[0]}`)).body.order.timeline.map((step) => step.status)).toEqual([
+      'pending',
+      'payment_verified',
+      'priced',
+      'ordered',
+    ]);
     expect(JSON.stringify(mine)).not.toMatch(/GSH5Y8K/); // the GSH itself stays with the team
 
     // a SHEIN number belongs to one GSH; an order is in one GSH only
@@ -116,13 +126,16 @@ describe('GSH — paid orders bought on SHEIN together, then one bag', () => {
     });
     expect(Object.keys(edited.body.activity[0].details)).toEqual(['gsh', 'changed']);
 
-    // an order put there by mistake goes back to «تم التحقق من الدفع», as if it never left it
+    // an order put there by mistake goes back to «في انتظار الطلب من شي إن», as if it never left it
     const removed = await buyer.delete(`/api/admin/batches/${batch.id}/orders/${ids[1]}`);
     expect(removed.status).toBe(200);
     expect(removed.body.batch.ordersCount).toBe(1);
     const back = (await customer.get(`/api/orders/${ids[1]}`)).body.order;
     expect(back.status).toBe('payment_verified');
     expect(back.timeline.map((step) => step.status)).toEqual(['pending', 'payment_verified']);
+    const backForTeam = (await buyer.get(`/api/admin/orders/${ids[1]}`)).body.order;
+    expect(backForTeam).toMatchObject({ status: 'priced', batch: null });
+    expect(backForTeam.timeline.map((step) => step.status)).toEqual(['pending', 'payment_verified', 'priced']);
     const added = await buyer.post(`/api/admin/batches/${batch.id}/orders`).send({ orderIds: [ids[1]] });
     expect(added.status).toBe(200);
     expect(added.body.batch.ordersCount).toBe(2);
@@ -172,7 +185,7 @@ describe('GSH — paid orders bought on SHEIN together, then one bag', () => {
     expect(log[0]).toEqual(['batch.arrived', 'Omar Sorter']);
   });
 
-  it('ready once priced (price in riyals, its rate, how many products) — no other step', async () => {
+  it('saving the pricing (price in riyals, its rate, how many products) moves it on to wait for SHEIN — no other step', async () => {
     const { orders, ids } = await paidOrders(1);
     const buyer = await adminClient(['purchasing'], 'abdelrahman');
     const pricer = await adminClient(['splitter'], 'salma', 'Salma Pricing');
@@ -181,16 +194,54 @@ describe('GSH — paid orders bought on SHEIN together, then one bag', () => {
     const refused = await orderInGsh(buyer, ids, { priced: false });
     expect(refused.body).toMatchObject({ code: 'ORDERS_NOT_PRICED', message: expect.stringContaining(orders[0].code) });
     expect((await buyer.get('/api/admin/orders?status=payment_verified')).body.items[0]).toMatchObject({ readyToBuy: false, itemsCount: null });
+    // the step has no button of its own: only the pricing moves it
+    expect((await pricer.post(`/api/admin/orders/${ids[0]}/status`).send({ status: 'priced' })).status).toBe(422);
 
     // all three are needed
     expect((await pricer.put(url).send({ orderPriceSar: 250, sarRate: 13.5 })).status).toBe(422);
+    expect((await buyer.put(url).send({ orderPriceSar: 250, sarRate: 13.5, itemsCount: 4 })).status).toBe(403);
     const priced = await pricer.put(url).send({ orderPriceSar: 250, sarRate: 13.5, itemsCount: '٤' });
-    expect(priced.body.order).toMatchObject({ readyToBuy: true, itemsCount: 4, pricing: { by: 'Salma Pricing', at: expect.any(String) } });
-    // the GSH buyer sees the count, not the money
-    expect((await buyer.get('/api/admin/orders?status=payment_verified')).body.items[0]).toMatchObject({ readyToBuy: true, itemsCount: 4 });
+    expect(priced.body.order).toMatchObject({ status: 'priced', readyToBuy: true, itemsCount: 4, pricing: { by: 'Salma Pricing', at: expect.any(String) } });
+    expect(priced.body.order.timeline.at(-1)).toMatchObject({ status: 'priced', by: { name: 'Salma Pricing' } });
+    expect(priced.body.activity[0]).toMatchObject({ action: 'order.priced', actor: { name: 'Salma Pricing' } });
+    // the GSH buyer sees the count, not the money — in its own tab
+    expect((await buyer.get('/api/admin/orders?status=payment_verified')).body.items).toHaveLength(0);
+    expect((await buyer.get('/api/admin/orders?status=priced')).body.items[0]).toMatchObject({ readyToBuy: true, itemsCount: 4 });
+    expect((await buyer.get('/api/admin/orders/summary')).body.counts).toMatchObject({ payment_verified: 0, priced: 1 });
     expect((await buyer.get(`/api/admin/orders/${ids[0]}`)).body.order).toMatchObject({ itemsCount: 4, payment: null });
 
+    // a correction later only changes the numbers: the order stays where it is, its step written once
+    const corrected = await pricer.put(url).send({ orderPriceSar: 260, sarRate: 13.5, itemsCount: 4 });
+    expect(corrected.body.order.status).toBe('priced');
+    expect(corrected.body.order.timeline.filter((step) => step.status === 'priced')).toHaveLength(1);
+    // the same numbers again: nothing saved, nothing logged
+    const same = await pricer.put(url).send({ orderPriceSar: 260, sarRate: 13.5, itemsCount: 4 });
+    expect(same.body.activity.filter((entry) => entry.action === 'order.priced')).toHaveLength(2);
+
     expect((await orderInGsh(buyer, ids, { priced: false })).status).toBe(201);
+  });
+
+  it('priced while the payment is being checked: it moves on as soon as the payment is confirmed, written for the pricer', async () => {
+    const { ids } = await paidOrders(2, 0);
+    const accountant = await adminClient(['accountant'], 'mariam', 'Mariam Accountant');
+    const pricer = await adminClient(['splitter'], 'salma', 'Salma Pricing');
+
+    const early = await pricer.put(`/api/admin/orders/${ids[0]}/pricing`).send({ orderPriceSar: 100, sarRate: 13, itemsCount: 2 });
+    expect(early.body.order).toMatchObject({ status: 'pending', readyToBuy: true });
+
+    const verified = await accountant.post(`/api/admin/orders/${ids[0]}/verify-payment`).send({ receivedAmount: 1000 });
+    expect(verified.body.order.status).toBe('priced');
+    expect(verified.body.order.timeline.slice(-2)).toMatchObject([
+      { status: 'payment_verified', by: { name: 'Mariam Accountant' } },
+      { status: 'priced', by: { name: 'Salma Pricing' } },
+    ]);
+    // not priced: it waits for its pricing
+    expect((await accountant.post(`/api/admin/orders/${ids[1]}/verify-payment`).send({ receivedAmount: 1000 })).body.order.status).toBe('payment_verified');
+
+    // a refused payment can't be priced
+    const { ids: refusedIds } = await paidOrders(1, 0, '01099999999');
+    await accountant.post(`/api/admin/orders/${refusedIds[0]}/reject`).send({ reason: 'الوصل مش واضح' });
+    expect((await pricer.put(`/api/admin/orders/${refusedIds[0]}/pricing`).send({ orderPriceSar: 100, sarRate: 13, itemsCount: 2 })).status).toBe(409);
   });
 
   it('a GSH made by mistake is deleted, and its orders go back to wait for one', async () => {
@@ -201,7 +252,7 @@ describe('GSH — paid orders bought on SHEIN together, then one bag', () => {
     expect((await buyer.delete(`/api/admin/batches/${batch.id}`)).status).toBe(204);
     expect((await buyer.get(`/api/admin/batches/${batch.id}`)).status).toBe(404);
     const orders = await Order.find({ _id: { $in: ids } }).lean();
-    expect(orders.every((order) => order.status === 'payment_verified' && !order.batch)).toBe(true);
+    expect(orders.every((order) => order.status === 'priced' && !order.batch)).toBe(true);
     expect((await orderInGsh(buyer, ids)).status).toBe(201); // ready for a new one
   });
 

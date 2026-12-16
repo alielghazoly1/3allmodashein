@@ -150,7 +150,7 @@ describe('admin dashboard', () => {
     expect(res.body.finance.allTime).toEqual({ received: 2000, priceSar: 450.5, orders: 1, missingPrice: 0 });
     expect(res.body.finance.period.received).toBe(2000);
     expect(res.body.daily).toHaveLength(7);
-    expect(res.body.counts.payment_verified).toBe(1);
+    expect(res.body.counts).toMatchObject({ payment_verified: 0, priced: 1 }); // saving the pricing moved it on
   });
 
   it('manages the team and always keeps at least one owner', async () => {

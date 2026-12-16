@@ -32,6 +32,15 @@ export const PERMISSIONS = Object.freeze({
   ORDERS_PRICE: 'orders:price',
   /** «تسعير شي إن»: read a SHEIN product / bag link from the Saudi store and price it in pounds (shein.js). */
   SHEIN_LOOKUP: 'shein:lookup',
+  /**
+   * Change what a customer asked for — the bag link, the words, the photos (a piece sold out, a bag sent without
+   * photos…). Every change is kept with who made it and can be undone. The owner gives it to the members they choose.
+   */
+  ORDERS_EDIT: 'orders:edit',
+  /** «النواقص»: write what is missing from an order and settle it — everyone in the company. */
+  SHORTAGES_MANAGE: 'shortages:manage',
+  /** Wipe the test data (orders, customers…) behind a Google Authenticator code — the owner, while testing. */
+  DATA_RESET: 'data:reset',
 });
 
 export const ROLES = Object.freeze({
@@ -45,6 +54,8 @@ export const ROLES = Object.freeze({
   WAREHOUSE: 'warehouse',
   SHIPPING: 'shipping',
   SUPPORT: 'support',
+  /** «تعديل طلبات العملاء» — given on its own, on top of a member's job. */
+  EDITOR: 'editor',
 });
 
 const P = PERMISSIONS;
@@ -58,42 +69,47 @@ export const ROLE_META = Object.freeze({
   [ROLES.ACCOUNTANT]: {
     label: 'مراجع المدفوعات',
     description: 'مراجعة الوصولات، تأكيد أو رفض الدفع وتسجيل المبلغ اللي وصل',
-    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.FINANCE_READ, P.PAYMENTS_REVIEW],
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHORTAGES_MANAGE, P.FINANCE_READ, P.PAYMENTS_REVIEW],
   },
   [ROLES.PRICING]: {
     label: 'مسؤول التسعير',
-    description: 'كتابة سعر الأوردر بالريال وسعر الريال وعدد المنتجات (والباقي على العميل بيتحسب) — وبعدها الطلب يبقى جاهز يتطلب من شين',
-    permissions: [P.ORDERS_PRICE, P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE],
+    description: 'كتابة سعر الأوردر بالريال وسعر الريال وعدد المنتجات (والباقي على العميل بيتحسب) — وبعدها الطلب يبقى جاهز يتطلب من شي إن',
+    permissions: [P.ORDERS_PRICE, P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHORTAGES_MANAGE],
   },
   [ROLES.PURCHASING]: {
     label: 'مسؤول الـ GSH',
-    description: 'طلب الأوردرات المتسعّرة من شين وتجميعها في GSH',
-    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.BATCHES_READ, P.BATCHES_MANAGE],
+    description: 'طلب الأوردرات المتسعّرة من شي إن وتجميعها في GSH، بالمبلغ بالريال وبطاقة الهدية لكل رقم',
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHORTAGES_MANAGE, P.BATCHES_READ, P.BATCHES_MANAGE],
   },
   [ROLES.TRACKING]: {
     label: 'مسؤول التراك',
     description: 'إضافة رقم التراك لكل GSH ومتابعتها لحد ما توصل المخزن',
-    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.BATCHES_READ, P.TRACKING_MANAGE],
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHORTAGES_MANAGE, P.BATCHES_READ, P.TRACKING_MANAGE],
   },
   [ROLES.SAUDI]: {
     label: 'مسؤول وصول السعودية',
     description: 'تأكيد وصول الباجات للسعودية بعد التراك، عشان تكمّل طريقها لمخازننا',
-    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.BATCHES_READ, P.SAUDI_RECEIVE],
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHORTAGES_MANAGE, P.BATCHES_READ, P.SAUDI_RECEIVE],
   },
   [ROLES.WAREHOUSE]: {
     label: 'مسؤول الفرز',
     description: 'استلام الطلبات والباجات في المخزن، فرزها ورفع صور المنتجات',
-    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.WAREHOUSE_MANAGE, P.BATCHES_READ],
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHORTAGES_MANAGE, P.WAREHOUSE_MANAGE, P.BATCHES_READ],
   },
   [ROLES.SHIPPING]: {
     label: 'مسؤول الشحن',
     description: 'تسليم الطلبات لشركة الشحن مع بوليصة الشحن، وتأكيد وصولها للعميل',
-    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHIPPING_MANAGE],
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHORTAGES_MANAGE, P.SHIPPING_MANAGE],
   },
   [ROLES.SUPPORT]: {
     label: 'خدمة العملاء',
     description: 'الرد على رسائل العملاء ومتابعة أي طلب أو عميل',
-    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE],
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHORTAGES_MANAGE],
+  },
+  [ROLES.EDITOR]: {
+    label: 'تعديل طلبات العملاء',
+    description: 'تغيير لينك الباك وكلام العميل وصوره (قطعة خلصت، باج من غير صور…) — كل تعديل متسجل باسمه ويترجع',
+    permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHORTAGES_MANAGE, P.ORDERS_EDIT],
   },
 });
 

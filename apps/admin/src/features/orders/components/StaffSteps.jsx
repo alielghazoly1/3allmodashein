@@ -1,10 +1,10 @@
-import { ACTIVITY_META, STATUS_ACTIVITY, STATUS_META, formatDateTime } from '@3allmoda/shared';
+import { ACTIVITY_META, STATUS_ACTIVITY, formatDateTime, statusLabel } from '@3allmoda/shared';
 import { STATUS_ICONS, cn, statusTone } from '@3allmoda/ui';
 
 const firstName = (name) => name?.trim().split(/\s+/)[0] ?? 'عضو اتمسح';
 
 /** "تأكيد الدفع", "فرز الطلب"… — what the team member did at this step. */
-const stepLabel = (status) => ACTIVITY_META[STATUS_ACTIVITY[status]]?.label ?? STATUS_META[status]?.label ?? status;
+const stepLabel = (status) => ACTIVITY_META[STATUS_ACTIVITY[status]]?.label ?? statusLabel(status, { team: true });
 
 /**
  * Who did each step of an order — one chip per step, in order: the step's icon + the person's name.

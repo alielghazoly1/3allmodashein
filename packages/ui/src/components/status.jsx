@@ -1,6 +1,18 @@
-import { BadgeCheck, CircleX, Hourglass, House, PackageCheck, ShoppingBag, Truck, Warehouse } from 'lucide-react';
-import { ORDER_FLOW, ORDER_STATUS, STATUS_META } from '@3allmoda/shared';
+import { createContext, use } from 'react';
+import { BadgeCheck, Calculator, CircleX, Hourglass, House, PackageCheck, ShoppingBag, Truck, Warehouse } from 'lucide-react';
+import { ORDER_FLOW, ORDER_STATUS, STATUS_META, statusLabel } from '@3allmoda/shared';
 import { cn } from '../utils/cn.js';
+
+/**
+ * Who reads the status names: 'customer' (the default) or 'team'. The dashboard sets it once at its root
+ * (`<StatusAudience value="team">`), so «تم التحقق من الدفع» reads «في انتظار التسعير» everywhere in it.
+ */
+export const StatusAudience = createContext('customer');
+
+/** The name of a status for whoever is reading (see StatusAudience). */
+export function useStatusLabel(status) {
+  return statusLabel(status, { team: use(StatusAudience) === 'team' });
+}
 
 /** Every color class is written in full so Tailwind can find it. */
 export const TONES = {
@@ -18,6 +30,7 @@ export const TONES = {
 export const STATUS_ICONS = {
   [ORDER_STATUS.PENDING]: Hourglass,
   [ORDER_STATUS.PAYMENT_VERIFIED]: BadgeCheck,
+  [ORDER_STATUS.PRICED]: Calculator,
   [ORDER_STATUS.ORDERED]: ShoppingBag,
   [ORDER_STATUS.IN_WAREHOUSE]: Warehouse,
   [ORDER_STATUS.SORTED]: PackageCheck,
@@ -30,6 +43,7 @@ export const statusTone = (status) => TONES[STATUS_META[status]?.tone] ?? TONES.
 
 export function StatusBadge({ status, size = 'md', className }) {
   const tone = statusTone(status);
+  const label = useStatusLabel(status);
   return (
     <span
       className={cn(
@@ -40,7 +54,7 @@ export function StatusBadge({ status, size = 'md', className }) {
       )}
     >
       <span className={cn('size-1.5 rounded-full', tone.dot)} aria-hidden />
-      {STATUS_META[status]?.label ?? status}
+      {label}
     </span>
   );
 }
@@ -60,6 +74,7 @@ export function StatusIcon({ status, className, iconClassName }) {
  *   flow — the team's steps (ORDER_FLOW) or the customer's (CUSTOMER_FLOW, without the GSH step)
  */
 export function OrderProgress({ status, flow = ORDER_FLOW, className }) {
+  const label = useStatusLabel(status);
   if (status === ORDER_STATUS.REJECTED) {
     return (
       <div className={cn('flex gap-1.5', className)} aria-label="مرفوض">
@@ -79,7 +94,7 @@ export function OrderProgress({ status, flow = ORDER_FLOW, className }) {
       aria-valuemin={1}
       aria-valuemax={flow.length}
       aria-valuenow={current + 1}
-      aria-label={STATUS_META[status]?.label}
+      aria-label={label}
     >
       {flow.map((step, i) => (
         <span
