@@ -53,6 +53,9 @@ async function save(order, { request, links, note, edits }) {
   );
   if (!updated.matchedCount) throw changedMeanwhile();
 
+  // a photo taken out takes its «لقيتها» mark with it (the desk ignores such a mark anyway)
+  await Order.updateOne({ _id: order._id, 'found.0': { $exists: true } }, { $pull: { found: { photo: { $nin: imagesOf(request).map(attachmentId) } } } });
+
   const still = photosIn(request, kept);
   const gone = [...photosIn(null, edits)].filter((publicId) => !still.has(publicId));
   if (gone.length) await deleteImages(gone);

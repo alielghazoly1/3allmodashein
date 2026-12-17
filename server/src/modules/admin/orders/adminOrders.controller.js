@@ -22,6 +22,8 @@ import { logActivities, logActivity, recentActivity, toActivityFor } from '../..
 import { toAdminOrder, toAdminOrderRow } from '../../../serializers/order.serializer.js';
 import { getSettings, setDepositPlans as saveDepositPlans } from '../../../services/settings.js';
 import { assertTransition, settlePriced, transitionMany, transitionOrder } from '../../orders/order.service.js';
+import { attachmentId } from '../../orders/requestVersion.js';
+import { photosOf } from '../sorting/sorting.service.js';
 import { editOrderRequest, revertOrderEdit } from './requestEdits.service.js';
 import { addShortage, removeShortage, resolveShortage } from './shortages.service.js';
 
@@ -91,6 +93,7 @@ const DETAIL_POPULATE = [
   { path: 'shipment.waybill.uploadedBy', select: 'name' },
   { path: 'shipment.updatedBy', select: 'name' },
   { path: 'payment.pricedBy', select: 'name' },
+  { path: 'found.by', select: 'name' },
   { path: 'edits.by', select: 'name' },
   { path: 'edits.revertedBy', select: 'name' },
   { path: 'shortages.by', select: 'name' },
@@ -321,7 +324,10 @@ export async function sortOrder(req, res) {
     throw err;
   }
 
-  await logStep(req.admin, order, S.SORTED, { photos: uploaded.length, ...(note && { note }) });
+  const { found = [], request } = await Order.findById(order._id).select('found.photo request.attachments').lean();
+  const pieces = photosOf({ request }).map(attachmentId);
+  const ticked = found.filter((entry) => pieces.includes(entry.photo)).length;
+  await logStep(req.admin, order, S.SORTED, { photos: uploaded.length, ...(pieces.length && { found: ticked, outOf: pieces.length }), ...(note && { note }) });
   await sendOrder(res, order._id, req.admin);
 }
 

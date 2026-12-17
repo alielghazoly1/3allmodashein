@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Camera, ListChecks, PackageCheck } from 'lucide-react';
-import { PHOTOS, PRODUCTS, UPLOAD_LIMITS, formatCount } from '@3allmoda/shared';
+import { Camera, PackageCheck, PartyPopper, SearchX } from 'lucide-react';
+import { PHOTOS, UPLOAD_LIMITS, formatCount } from '@3allmoda/shared';
 import {
   Button,
   ImagesPicker,
@@ -17,7 +17,10 @@ import { CameraDialog } from './CameraDialog';
 
 const MAX = UPLOAD_LIMITS.maxSortingPhotos;
 
-/** Sorting done: photos of the products (camera or files) + an optional note for the customer. */
+/**
+ * Sorting done — the order moves to «تم الفرز»; photos of the products for the customer are optional.
+ *   order — { id, code, customer, photos? } (`photos`: the sorting desk's, each found or not)
+ */
 export function SortDialog({ order, open, onClose }) {
   const [photos, setPhotos] = useState([]);
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -26,8 +29,9 @@ export function SortDialog({ order, open, onClose }) {
   const [preparing, setPreparing] = useState(false);
   const { uploadId, progress } = useUploadProgress();
   const busy = isLoading || preparing;
-  // how many products the order has (written when it was priced): the sorter checks it against what arrived
-  const expected = order.itemsCount ?? 0;
+  const pieces = order.sorting?.photos ?? (order.foundCount !== undefined ? order.photos : []);
+  const missing = pieces.filter((photo) => !photo.found).length;
+  const complete = pieces.length > 0 && !missing;
 
   const openCamera = () => {
     setCameraOpen(true);
@@ -75,9 +79,9 @@ export function SortDialog({ order, open, onClose }) {
         open={open}
         onClose={close}
         size="lg"
-        icon={PackageCheck}
-        title="تم فرز الطلب"
-        description={`طلب ${order.code} — الصور هتظهر للعميل في صفحة متابعة الطلب.`}
+        icon={complete ? PartyPopper : PackageCheck}
+        title={complete ? `أوردر ${order.customer?.name ?? ''} كمل` : 'تم فرز الطلب'}
+        description={`طلب ${order.code}${complete ? ' — كل القطع اتلقت. أكّد عشان يتنقل لـ «تم الفرز».' : ' — هيتنقل لـ «تم الفرز».'}`}
         footer={
           <>
             <Button variant="secondary" onClick={close}>
@@ -98,17 +102,15 @@ export function SortDialog({ order, open, onClose }) {
         }
       >
         <div className="space-y-5">
-          {expected > 0 && (
-            <p className="flex items-center gap-2.5 rounded-2xl bg-violet-50 px-4 py-3 text-sm text-violet-900 ring-1 ring-violet-200/70">
-              <ListChecks className="size-[18px] shrink-0 text-violet-600" aria-hidden />
-              <span>
-                المفروض يكون في الطلب <b>{formatCount(expected, PRODUCTS)}</b> — قارنهم بطلب العميل (الكلام والصور).
-              </span>
+          {missing > 0 && (
+            <p className="flex items-center gap-2.5 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 ring-1 ring-amber-200">
+              <SearchX className="size-[18px] shrink-0" aria-hidden />
+              لسه {formatCount(missing, PHOTOS)} متعلّمتش «لقيتها» — لو ناقصة، سجّلها في «النواقص».
             </p>
           )}
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <p className="text-sm font-semibold">صور المنتجات</p>
+              <p className="text-sm font-semibold">صور للعميل (اختياري)</p>
               <Button size="sm" variant="dark" icon={Camera} onClick={openCamera} disabled={photos.length >= MAX}>
                 صوّر بالكاميرا
               </Button>

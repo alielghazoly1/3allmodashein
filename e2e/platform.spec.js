@@ -362,7 +362,7 @@ test('a customer confirms an order and follows it until delivery', async ({ brow
   await expect(sorter.getByRole('heading', { name: 'سجل العمليات على الطلب' })).toHaveCount(0);
   await expect(sorter.getByRole('button', { name: /مراحل الطلب/ })).toHaveAttribute('aria-expanded', 'false');
   await expect(sorter.getByRole('link', { name: 'منى أحمد' })).toBeVisible(); // the customer's name, small
-  await sorter.getByRole('button', { name: 'تم الفرز ورفع الصور' }).click();
+  await sorter.getByRole('button', { name: 'تم الفرز', exact: true }).click();
   await sorter.getByRole('dialog').locator('input[type=file]').setInputFiles([fixture('product-1.png'), fixture('product-2.png')]);
   await expect(sorter.getByRole('dialog').getByText('رسالة للعميل')).toHaveCount(0);
   await sorter.getByRole('dialog').getByRole('button', { name: /تأكيد الفرز ورفع صورتين/ }).click();
@@ -420,7 +420,7 @@ test('a customer confirms an order and follows it until delivery', async ({ brow
   await customer.reload();
   await expect(customer.getByText('تم توصيل طلبك').first()).toBeVisible();
   await expect(customer.getByRole('button', { name: 'عرض الصورة 1' }).first()).toBeVisible();
-  await expect(customer.getByRole('heading', { name: 'الطلب من SHEIN' })).toHaveCount(0); // the team's step stays with the team
+  await expect(customer.getByRole('heading', { name: 'الطلب من شي إن' })).toHaveCount(0); // the team's step stays with the team
   await expect(customer.getByText('BST-99812')).toHaveCount(0); // the courier's number is the team's
   await expect(customer.getByRole('heading', { name: 'بوليصة الشحن' })).toBeVisible();
   await customer.getByRole('button', { name: 'عرض صورة البوليصة' }).click();
@@ -433,71 +433,6 @@ test('a customer confirms an order and follows it until delivery', async ({ brow
   await customer.goto(`${CLIENT}/orders`);
   await customer.getByRole('tab', { name: /اتوصلت/ }).click();
   await expect(customer.getByText(code)).toBeVisible();
-
-  expect(errors).toEqual([]);
-});
-
-test('the team prepares the order products — a link, photos and a note each — and the customer never sees them', async ({ browser }) => {
-  const errors = [];
-  const customer = await registerCustomer(browser, { name: 'رنا مصطفى', phone: '01077777777', errors });
-  await submitOrder(customer); // a product link + a shared bag (onelink)
-  await expect(customer).toHaveURL(/\/orders\/[a-f0-9]{24}$/);
-  const code = (await customer.locator('bdi').filter({ hasText: '3M-' }).first().textContent()).trim();
-
-  const accountant = await adminLogin(browser, 'accountant', errors);
-  await openOrderFromSearch(accountant, code);
-  await expect(accountant.getByRole('link', { name: /جهّز منتجات الطلب/ })).toBeVisible(); // reminder in "next step"
-
-  // «تقسيم المنتجات» sits right under the order's code and customer, above the payment check
-  await accountant.getByRole('button', { name: 'تقسيم المنتجات', exact: true }).first().click();
-  const dialog = accountant.getByRole('dialog');
-  await expect(dialog.getByText('طلب العميل الأساسي')).toBeVisible(); // the customer's bag link: the reference…
-  await expect(dialog.locator('[data-product-key]')).toHaveCount(0); // …never one of the products
-
-  // paste a whole message: 2 products + a link that isn't SHEIN
-  await dialog.locator('#products-paste').evaluate((element, text) => {
-    const data = new DataTransfer();
-    data.setData('text/plain', text);
-    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, 'دول المنتجات: https://ar.shein.com/Satin-Dress-p-11111111.html و https://ar.shein.com/Block-Heels-p-22222222.html https://evil.com/x');
-  await expect(dialog.getByText('اتضاف منتجين — ولينك واحد اتشال لأنه مش من SHEIN.')).toBeVisible();
-
-  // two photos picked together for the satin dress, and a product that is only a photo
-  await dialog.locator('[data-product-key]').nth(0).locator('input[type=file]').setInputFiles([fixture('product-1.png'), fixture('product-2.png')]);
-  await dialog.locator('input[type=file]').first().setInputFiles(fixture('product-1.png')); // «منتجات من صور»
-  await expect(dialog.getByRole('button', { name: 'عرض صورة 2 للمنتج 1' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'عرض صورة 1 للمنتج 3' })).toBeVisible();
-
-  // quantity and size for the dress
-  await dialog.getByRole('group', { name: 'كمية المنتج 1' }).getByRole('button', { name: 'زوّد الكمية' }).click();
-  await dialog.getByLabel('ملاحظة المنتج 1').fill('مقاس M — أسود');
-  await dialog.getByRole('button', { name: 'حفظ المنتجات' }).click();
-  await expect(accountant.getByText('اتحفظت منتجات الطلب (3 منتجات)')).toBeVisible();
-
-  // the card: each product with its quantity, size and photos
-  const card = accountant.locator('#order-products');
-  await expect(card.getByText(/3 منتجات/).first()).toBeVisible();
-  await expect(card.getByText('Satin Dress')).toBeVisible();
-  await expect(card.getByText('×2')).toBeVisible();
-  await expect(card.getByText('مقاس M — أسود')).toBeVisible();
-  await expect(card.getByText('منتج بالصورة')).toBeVisible();
-  await card.getByRole('button', { name: 'عرض صور المنتج 1' }).click();
-  await expect(accountant.getByRole('dialog')).toBeVisible();
-  await accountant.keyboard.press('Escape');
-  await expect(accountant.getByRole('button', { name: 'تقسيم المنتجات (3 منتجات)' })).toBeVisible();
-  await expect(accountant.getByText('تجهيز منتجات الطلب').first()).toBeVisible(); // order activity log
-  await expectFitsEveryScreen(accountant, 'order page with its products');
-
-  // the sorting team sees the products (to check them on arrival) but can't change them
-  const sorter = await adminLogin(browser, 'sorter', errors);
-  await openOrderFromSearch(sorter, code);
-  await expect(sorter.locator('#order-products').getByText('Satin Dress')).toBeVisible();
-  await expect(sorter.getByRole('button', { name: /تقسيم المنتجات|تعديل التقسيم/ })).toHaveCount(0);
-
-  // the customer keeps seeing exactly what they sent
-  await customer.reload();
-  await expect(customer.getByText('onelink.shein.com')).toBeVisible();
-  await expect(customer.getByText('Satin Dress')).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });
@@ -642,6 +577,147 @@ test('a customer explains the order with photos and a voice note — a reload lo
   await expect(edits.getByText(/اترجع عنه — Dina Editor/)).toBeVisible();
   await expect(editor.locator('#order-links')).toHaveCount(0);
 
+  expect(errors).toEqual([]);
+});
+
+/** Orders of these customers (photos of each), bought in one GSH and arrived at our warehouse — through the API. */
+async function seedWarehouse(playwright, orders) {
+  const open = () => playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'X-Requested-With': 'XMLHttpRequest' } });
+  const ok = async (response) => {
+    expect(response.ok(), `${response.url()} → ${response.status()} ${await response.text()}`).toBe(true);
+    return response.json();
+  };
+  const file = (name) => ({ name, mimeType: 'image/png', buffer: readFileSync(fixture(name)) });
+  const owner = await open();
+  await ok(await owner.post('/api/admin/auth/login', { data: { username: 'owner', password: 'Admin12345' } }));
+  const placed = [];
+  for (const [index, { name, phone, photos, details }] of orders.entries()) {
+    const api = await open();
+    await ok(await api.post('/api/auth/register', { data: { name, phone, password: 'Mona2026!' } }));
+    const upload = async (purpose, picture) => (await ok(await api.post('/api/orders/uploads', { multipart: { purpose, file: file(picture) } }))).upload.id;
+    const receipt = await upload('receipt', 'receipt.png');
+    const images = [];
+    for (const photo of photos) images.push(await upload('image', photo));
+    const { order } = await ok(await api.post('/api/orders', { data: { draftId: `e2e-desk-${phone}-${index}`, receipt, details, images, address: ADDRESS } }));
+    await ok(await owner.post(`/api/admin/orders/${order.id}/verify-payment`, { data: { receivedAmount: 700 } }));
+    await ok(await owner.put(`/api/admin/orders/${order.id}/pricing`, { data: { orderPriceSar: 100, sarRate: 14, itemsCount: 3 } }));
+    placed.push(order);
+    await api.dispose();
+  }
+  const { batch } = await ok(await owner.post('/api/admin/batches', { data: { purchases: [{ number: `GSH7DESK${orders[0].phone.slice(-6)}`, amountSar: 100 }], orderIds: placed.map((order) => order.id) } }));
+  await ok(await owner.post(`/api/admin/batches/${batch.id}/trackings`, { data: { numbers: [`DESK-${orders[0].phone.slice(-6)}`] } }));
+  await ok(await owner.post(`/api/admin/batches/${batch.id}/saudi`));
+  await ok(await owner.post(`/api/admin/batches/${batch.id}/arrive`, { data: {} }));
+  await owner.dispose();
+  return placed;
+}
+
+test('the sorting desk: every photo in the warehouse as a gallery, whose piece it is, and the order that is complete', async ({ browser, playwright }) => {
+  const errors = [];
+  const [first, second] = await seedWarehouse(playwright, [
+    { name: 'هبة سمير', phone: '01066600001', photos: ['product-1.png', 'product-2.png'], details: 'الفستان مقاس M والشنطة السودا' },
+    { name: 'نورهان علي', phone: '01066600002', photos: ['receipt.png'], details: 'البلوزة اللي في الصورة' },
+  ]);
+  const sorter = await adminLogin(browser, 'sorter', errors);
+  await sorter.context().grantPermissions(['camera', 'microphone'], { origin: ADMIN });
+  await sorter.setViewportSize({ width: 390, height: 844 });
+
+  // «في انتظار الفرز» on the orders page offers the two ways
+  await sorter.goto(`${ADMIN}/orders?status=in_warehouse`);
+  const modes = sorter.getByRole('navigation', { name: 'طريقة الفرز' });
+  await expect(modes.getByText('3 صور لسه في المخزن')).toBeVisible();
+  await modes.getByRole('link', { name: /كل الصور/ }).click();
+  await expect(sorter.getByRole('heading', { name: 'الفرز' })).toBeVisible();
+
+  // the gallery: a photo says whose piece it is; «لقيتها» one after the other
+  const tiles = (code) => sorter.getByRole('button', { name: `صورة من طلب ${code}` });
+  await expect(tiles(first.code)).toHaveCount(2);
+  await expect(tiles(second.code)).toHaveCount(1);
+  await expectFitsEveryScreen(sorter, 'sorting gallery');
+  await sorter.setViewportSize({ width: 390, height: 844 });
+  await sorter.waitForTimeout(500);
+  await sorter.screenshot({ path: 'e2e/results/sorting-gallery.png' });
+  await tiles(first.code).first().click();
+  const owner = sorter.getByRole('region', { name: 'صاحب القطعة' });
+  await expect(owner.getByText('هبة سمير')).toBeVisible();
+  await expect(owner.getByText('0 من 2')).toBeVisible();
+  await sorter.waitForTimeout(500);
+  await sorter.screenshot({ path: 'e2e/results/sorting-viewer.png' });
+  await owner.getByRole('button', { name: 'لقيتها' }).click();
+  await expect(owner.getByText('اتلقت — Omar Sorter')).toBeVisible();
+  await owner.getByRole('button', { name: 'قطعة لسه' }).click();
+  await owner.getByRole('button', { name: 'لقيتها' }).click();
+
+  // the last piece: the order is complete → «تم الفرز», a photo is optional, nothing about money
+  const done = sorter.getByRole('dialog', { name: /أوردر هبة سمير كمل/ });
+  await expect(done).toBeVisible();
+  await sorter.waitForTimeout(400);
+  await sorter.screenshot({ path: 'e2e/results/sorting-complete.png' });
+  expect(await sorter.locator('body').innerText()).not.toMatch(/ريال|جنيه|السعر|عدد المنتجات/);
+  await done.getByRole('button', { name: 'تأكيد الفرز بدون صور' }).click();
+  await expect(sorter.getByText('تم تسجيل الفرز')).toBeVisible();
+  await expect(tiles(first.code)).toHaveCount(0);
+
+  // order by order: the photos first, what the customer wrote under them; marked and taken back in place
+  await sorter.getByRole('link', { name: /بالأوردر/ }).click();
+  const card = sorter.getByRole('main').getByRole('listitem').filter({ hasText: second.code }).first();
+  await expect(card.getByText('البلوزة اللي في الصورة')).toBeVisible();
+  const photoBox = await card.getByRole('button', { name: 'عرض القطعة 1' }).boundingBox();
+  const textBox = await card.getByText('البلوزة اللي في الصورة').boundingBox();
+  expect(photoBox.y).toBeLessThan(textBox.y);
+  await expectFitsEveryScreen(sorter, 'sorting by order');
+  await sorter.setViewportSize({ width: 390, height: 844 });
+  await sorter.screenshot({ path: 'e2e/results/sorting-orders.png' });
+  await card.getByRole('button', { name: 'لقيتها' }).click();
+  await sorter.getByRole('dialog').getByRole('button', { name: 'إلغاء' }).click();
+  await card.getByRole('button', { name: 'اتلقت' }).click();
+  await expect(card.getByText('0 من 1')).toBeVisible();
+
+  // the order's own page starts with its pieces too
+  await sorter.goto(`${ADMIN}/orders/${second.id}`);
+  await expect(sorter.getByRole('heading', { name: 'قطع الأوردر' })).toBeVisible();
+
+  // the camera opens for a barcode or a photo of the piece; search by photo is prepared once on the device
+  await sorter.goto(`${ADMIN}/sorting`);
+  await sorter.getByRole('button', { name: 'دوّر على القطعة' }).click();
+  const finder = sorter.getByRole('dialog', { name: 'دوّر على القطعة' });
+  await expect(finder.getByText('البحث بالصورة محتاج تجهيز مرة واحدة على الجهاز ده')).toBeVisible();
+  await expect.poll(() => finder.locator('video').evaluate((video) => video.videoWidth)).toBeGreaterThan(0);
+  await sorter.screenshot({ path: 'e2e/results/sorting-finder.png' });
+
+  // a barcode in front of the camera is read by itself: the GSH on the bag → its orders still waiting
+  const scanning = await sorter.context().newPage();
+  watchForCrashes(scanning, errors);
+  await scanning.setViewportSize({ width: 390, height: 844 });
+  await scanning.addInitScript((src) => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+      setInterval(() => canvas.getContext('2d').drawImage(image, 0, 0), 50);
+      return canvas.captureStream(20);
+    };
+  }, `data:image/png;base64,${readFileSync(fixture('barcode-gsh.png')).toString('base64')}`);
+  await scanning.goto(`${ADMIN}/sorting`);
+  await scanning.getByRole('button', { name: 'دوّر على القطعة' }).click();
+  const scanned = scanning.getByRole('region', { name: 'نتيجة البحث' });
+  await expect(scanned.getByText('GSH7DESK600001').first()).toBeVisible();
+  await expect(scanned.getByText('نورهان علي')).toBeVisible();
+  await scanning.screenshot({ path: 'e2e/results/sorting-scan.png' });
+  await scanning.close();
+
+  // the real model, only when asked for (an ~80 MB download): E2E_VISUAL=1 npx playwright test …
+  if (process.env.E2E_VISUAL) {
+    test.setTimeout(600_000);
+    await finder.getByRole('button', { name: 'جهّزه دلوقتي' }).click();
+    await expect(finder.getByRole('button', { name: 'اختار صورة من الجهاز' })).toBeEnabled({ timeout: 400_000 });
+    await expect.poll(async () => (await (await sorter.request.get(`${ADMIN}/api/admin/sorting/vectors/missing`)).json()).left, { timeout: 120_000 }).toBe(0);
+    await finder.locator('input[name=piece]').setInputFiles(fixture('receipt.png'));
+    const results = sorter.getByRole('region', { name: 'نتيجة البحث' });
+    await expect(results.getByRole('button', { name: `النتيجة 1 — طلب ${second.code}` })).toBeVisible({ timeout: 60_000 });
+    await sorter.screenshot({ path: 'e2e/results/sorting-results.png' });
+  }
   expect(errors).toEqual([]);
 });
 

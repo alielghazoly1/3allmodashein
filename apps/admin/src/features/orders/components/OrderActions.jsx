@@ -14,7 +14,7 @@ const BUTTONS = {
   [S.PAYMENT_VERIFIED]: { label: 'تأكيد الدفع', icon: BadgeCheck, variant: 'success' },
   [S.REJECTED]: { label: 'رفض الدفع', icon: CircleX, variant: 'danger-soft' },
   [S.IN_WAREHOUSE]: { label: 'تأكيد الوصول للمخزن', icon: Warehouse, variant: 'primary' },
-  [S.SORTED]: { label: 'تم الفرز ورفع الصور', icon: PackageCheck, variant: 'primary' },
+  [S.SORTED]: { label: 'تم الفرز', icon: PackageCheck, variant: 'primary' },
   [S.SHIPPING]: { label: 'تسليم لشركة الشحن', icon: Truck, variant: 'primary' },
   [S.DELIVERED]: { label: 'تأكيد التوصيل', icon: House, variant: 'success' },
 };

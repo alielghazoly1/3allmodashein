@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../utils/cn.js';
 import { useNativeDialog } from '../hooks/useNativeDialog.js';
@@ -10,10 +11,12 @@ const SIZES = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl'
  */
 export function Modal({ open, onClose, title, description, icon: Icon, size = 'md', footer, className, children }) {
   const ref = useNativeDialog(open);
+  const titleId = useId();
 
   return (
     <dialog
       ref={ref}
+      aria-labelledby={title ? titleId : undefined}
       onCancel={(event) => {
         event.preventDefault();
         onClose?.();
@@ -35,7 +38,7 @@ export function Modal({ open, onClose, title, description, icon: Icon, size = 'm
               </span>
             )}
             <div className="min-w-0 flex-1 pt-0.5">
-              <h2 className="text-lg font-bold">{title}</h2>
+              <h2 id={titleId} className="text-lg font-bold">{title}</h2>
               {description && <p className="mt-0.5 text-sm leading-relaxed text-ink-soft">{description}</p>}
             </div>
             <button

@@ -200,6 +200,37 @@ const toShortage = (shortage) => ({
   resolvedAt: shortage.resolvedAt ?? null,
 });
 
+/** The customer's photos as the sorting desk shows them: which were found, by whom. */
+const toDeskPhotos = (order) => {
+  const found = new Map((order.found ?? []).map((entry) => [entry.photo, entry]));
+  return (order.request?.attachments ?? [])
+    .filter((item) => item.kind === 'image')
+    .map((image) => {
+      const mark = found.get(attachmentId(image));
+      return { ...toRequestImage(image), found: mark ? { by: mark.by?.name ?? null, at: mark.at } : null };
+    });
+};
+
+/** An order on the sorting desk: its photos first, then what the customer asked for — never money, nor the pricing. */
+export const toSortingOrder = (order) => {
+  const request = toRequest(order.request);
+  const photos = toDeskPhotos(order);
+  return {
+    id: idOf(order),
+    code: order.code,
+    status: order.status,
+    customer: { name: order.customer?.name ?? null },
+    batch: batchRef(order.batch),
+    photos,
+    foundCount: photos.filter((photo) => photo.found).length,
+    text: request?.text ?? order.note ?? '',
+    voice: request?.voice ?? null,
+    links: [...(order.links ?? [])],
+    openShortages: order.openShortages ?? 0,
+    createdAt: order.createdAt,
+  };
+};
+
 /** One edit by the team — only what it changed: links and photos taken out or added, and the words if they changed. */
 const toTeamEdit = (edit, order) => {
   const { before, after } = edit;
@@ -277,6 +308,8 @@ export const toAdminOrder = (order, admin) => {
     request: toRequest(order.request),
     /** Its version: an edit is saved only over the one its form opened from. */
     requestRev: order.requestRev ?? 0,
+    /** Waiting to be sorted: its photos as the sorting desk marks them. */
+    sorting: order.status === ORDER_STATUS.IN_WAREHOUSE ? { photos: toDeskPhotos(order) } : null,
     edits: (order.edits ?? []).map((edit) => toTeamEdit(edit, order)).reverse(), // newest first
     note: order.note ?? '',
     shortages: (order.shortages ?? []).map(toShortage),

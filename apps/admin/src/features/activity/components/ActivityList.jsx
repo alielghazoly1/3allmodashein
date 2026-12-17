@@ -36,6 +36,7 @@ function describe({ action, details }) {
   }
   if (action === A.LINK_UNSPLIT) lines.push(`اللينك رقم ${details.link} رجع زي ما العميل بعته`);
   if (action === A.ORDER_SORTED) lines.push(details.photos ? `رفع ${formatCount(details.photos, PHOTOS)} للعميل` : 'من غير صور');
+  if (action === A.ORDER_SORTED && details.outOf) lines.push(`اتعلّم على ${details.found} من ${details.outOf} قطع`);
   if (action === A.SPLIT_CONFIRMED && details.products) lines.push(`${formatCount(details.products, PRODUCTS)} (${formatCount(details.pieces, PIECES)}) جاهزة تتطلب`);
   if (action === A.PRODUCTS_UPDATED) {
     lines.push(

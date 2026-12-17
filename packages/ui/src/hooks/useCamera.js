@@ -16,6 +16,7 @@ const CAMERA_ERRORS = {
 export function useCamera({ facingMode = 'environment' } = {}) {
   const streamRef = useRef(null);
   const videoElRef = useRef(null);
+  const wanted = useRef(0); // the latest start(): an older one, or one stopped meanwhile, lets its camera go
   const [status, setStatus] = useState('idle'); // idle | starting | ready | error
   const [error, setError] = useState('');
 
@@ -40,6 +41,8 @@ export function useCamera({ facingMode = 'environment' } = {}) {
       setStatus('error');
       return;
     }
+    wanted.current += 1;
+    const mine = wanted.current;
     setStatus('starting');
     setError('');
     try {
@@ -47,17 +50,20 @@ export function useCamera({ facingMode = 'environment' } = {}) {
         video: { facingMode: { ideal: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false,
       });
+      if (wanted.current !== mine) return stopStream(stream);
       stopStream(streamRef.current);
       streamRef.current = stream;
       attach(videoElRef.current);
       setStatus('ready');
     } catch (err) {
+      if (wanted.current !== mine) return;
       setError(CAMERA_ERRORS[err?.name] ?? 'تعذر تشغيل الكاميرا');
       setStatus('error');
     }
   }, [attach, facingMode]);
 
   const stop = useCallback(() => {
+    wanted.current += 1;
     stopStream(streamRef.current);
     streamRef.current = null;
     setStatus('idle');
@@ -78,7 +84,11 @@ export function useCamera({ facingMode = 'environment' } = {}) {
   // Always release the camera when the component goes away.
   useEffect(() => {
     const streamHolder = streamRef;
-    return () => stopStream(streamHolder.current);
+    const latest = wanted;
+    return () => {
+      latest.current += 1;
+      stopStream(streamHolder.current);
+    };
   }, []);
 
   return { videoRef, status, error, start, stop, capture };

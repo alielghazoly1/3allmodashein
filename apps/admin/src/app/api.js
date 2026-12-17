@@ -28,6 +28,8 @@ export const api = createApi({
     'BatchSummary',
     'SheinStatus',
     'ShortageSummary',
+    'Sorting',
+    'SortingSummary',
   ],
   refetchOnFocus: true,
   refetchOnReconnect: true,

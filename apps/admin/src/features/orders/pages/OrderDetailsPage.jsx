@@ -16,6 +16,7 @@ import {
   RemoteImage,
   Skeleton,
   StatusBadge,
+  cn,
   useDocumentTitle,
 } from '@3allmoda/ui';
 import { useGetOrderQuery } from '../ordersApi';
@@ -32,6 +33,8 @@ import { WaybillSlot } from '../../shipping/components/WaybillSlot';
 import { ShipmentInfo } from '../../shipping/components/ShipmentInfo';
 import { GshChip } from '../../batches/components/BatchBadges';
 import { CollapsibleCard } from '../../../components/CollapsibleCard';
+import { SortingCard } from '../../sorting/components/SortingCard';
+import { SortDialog } from '../components/SortDialog';
 import { useGetTicketsQuery } from '../../support/supportApi';
 import { TicketsList } from '../../support/components/TicketsList';
 
@@ -135,6 +138,7 @@ export default function OrderDetailsPage() {
   const { can } = usePermissions();
   const { data: order, isLoading, isError, error, refetch } = useGetOrderQuery(id, LIVE);
   const [viewer, setViewer] = useState(null); // { images, index }
+  const [sortOpen, setSortOpen] = useState(false); // its last piece was just found
   const focus = isWarehouseFocus(can);
   const [journeyOpen, setJourneyOpen] = useState(!focus);
   useDocumentTitle(order ? `طلب ${order.code}` : 'تفاصيل الطلب');
@@ -170,6 +174,8 @@ export default function OrderDetailsPage() {
     return <ErrorAlert error={error} onRetry={refetch} />;
   }
 
+  // whoever sorts sees the pieces first, then what the customer wrote
+  const sorting = can(P.WAREHOUSE_MANAGE) && order.sorting?.photos.length > 0;
   const viewImages = (images, index = 0) => setViewer({ images, index });
 
   return (
@@ -184,8 +190,9 @@ export default function OrderDetailsPage() {
         */}
         <div className="contents lg:order-1 lg:block lg:space-y-5">
           {(order.request || order.note || order.links.length > 0) && (
-            <div className="order-3 empty:hidden">
-              <RequestCard order={order} onViewImages={viewImages} />
+            <div className={cn('empty:hidden', sorting ? 'order-1 space-y-5' : 'order-3')}>
+              {sorting && <SortingCard order={order} onComplete={() => setSortOpen(true)} />}
+              <RequestCard order={order} onViewImages={viewImages} hidePhotos={sorting} />
             </div>
           )}
           <div className="order-4 empty:hidden">
@@ -261,6 +268,8 @@ export default function OrderDetailsPage() {
           </div>
         </div>
       </div>
+
+      {sortOpen && <SortDialog order={order} open onClose={() => setSortOpen(false)} />}
 
       <ImageViewer
         images={viewer?.images ?? []}

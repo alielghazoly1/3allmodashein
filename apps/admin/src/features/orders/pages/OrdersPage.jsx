@@ -12,6 +12,8 @@ import { MemberSelect } from '../../team/components/MemberSelect';
 import { BatchFormDialog } from '../../batches/components/BatchFormDialog';
 import { AddToBatchDialog } from '../../batches/components/BatchDialogs';
 import { useAddBatchOrdersMutation, useGetBatchQuery } from '../../batches/batchesApi';
+import { ModeCards } from '../../sorting/components/ModeCards';
+import { useGetDeskSummaryQuery } from '../../sorting/sortingApi';
 import { useUrlState } from '../../../hooks/useUrlState';
 import { useSelection } from '../../../hooks/useSelection';
 import { usePermissions } from '../../auth/useAuth';
@@ -115,6 +117,7 @@ export default function OrdersPage() {
     ),
   );
   const { data: summary } = useGetOrdersSummaryQuery(undefined, LIVE);
+  const { data: desk } = useGetDeskSummaryQuery(undefined, { skip: status !== S.IN_WAREHOUSE || !can(P.WAREHOUSE_MANAGE) });
 
   const tabs = [
     ...ORDER_STATUS_LIST.map((value) => ({ value, label: statusLabel(value, { team: true }), count: summary?.counts[value] })),
@@ -195,6 +198,8 @@ export default function OrdersPage() {
           />
         )}
       </div>
+
+      {status === S.IN_WAREHOUSE && can(P.WAREHOUSE_MANAGE) && !picking && <ModeCards summary={desk} className="mb-4" />}
 
       {picking && status === S.PRICED && can(P.BATCHES_MANAGE) && (
         <p className="mb-3 flex items-start gap-2.5 rounded-2xl bg-fuchsia-50 px-4 py-3 text-sm leading-relaxed text-fuchsia-900 ring-1 ring-fuchsia-200/70">

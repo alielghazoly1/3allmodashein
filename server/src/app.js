@@ -29,7 +29,7 @@ export function createApp() {
     cors({
       origin: env.CORS_ORIGINS,
       credentials: true,
-      methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
       allowedHeaders: ['Content-Type', 'X-Requested-With'],
       exposedHeaders: ['X-Request-Id', 'Date'], // Date: the dashboard keeps its clock in step with the server's
       maxAge: 600,

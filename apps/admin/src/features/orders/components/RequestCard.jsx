@@ -38,7 +38,7 @@ function RequestPhotos({ images, onViewImages }) {
  * SHEIN or copy — then their photos, then what they wrote (only SHEIN links clickable) and their voice note.
  * The same in the order's page and in «عرض» (picking orders for a GSH). Orders sent before the free text box: links, notes.
  */
-export function RequestContent({ order, onViewImages }) {
+export function RequestContent({ order, onViewImages, hidePhotos = false }) {
   const { request } = order;
   if (!request) {
     return (
@@ -51,7 +51,7 @@ export function RequestContent({ order, onViewImages }) {
   return (
     <div className="space-y-4">
       <OrderLinks links={order.links} />
-      {request.images.length > 0 && <RequestPhotos images={request.images} onViewImages={onViewImages} />}
+      {!hidePhotos && request.images.length > 0 && <RequestPhotos images={request.images} onViewImages={onViewImages} />}
       <OrderRequestView request={{ ...request, images: [] }} />
     </div>
   );
@@ -62,7 +62,7 @@ export function RequestContent({ order, onViewImages }) {
  * The whole team sees it; the receipt stays with finance. «مسؤول التسعير» prices the order from it. Whoever was given
  * orders:edit changes it until the order is sorted; what was changed is shown on top.
  */
-export function RequestCard({ order, onViewImages }) {
+export function RequestCard({ order, onViewImages, hidePhotos }) {
   const { request } = order;
   const { can } = usePermissions();
   const [editing, setEditing] = useState(false);
@@ -99,7 +99,7 @@ export function RequestCard({ order, onViewImages }) {
           </p>
         )}
         <RequestEdits order={order} onViewImages={onViewImages} />
-        <RequestContent order={order} onViewImages={onViewImages} />
+        <RequestContent order={order} onViewImages={onViewImages} hidePhotos={hidePhotos} />
       </CardBody>
       {editing && <EditRequestDialog order={order} onClose={() => setEditing(false)} />}
     </Card>

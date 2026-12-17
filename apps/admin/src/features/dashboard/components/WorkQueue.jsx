@@ -27,7 +27,7 @@ const QUEUES = [
     icon: Warehouse,
     to: '/gsh?stage=in_saudi',
   },
-  { permission: P.WAREHOUSE_MANAGE, status: S.IN_WAREHOUSE, label: 'في انتظار الفرز', hint: 'افرز وصوّر المنتجات', icon: PackageCheck },
+  { permission: P.WAREHOUSE_MANAGE, status: S.IN_WAREHOUSE, label: 'في انتظار الفرز', hint: 'من الصور أو بالأوردر', icon: PackageCheck, to: '/sorting' },
   { permission: P.SHIPPING_MANAGE, status: S.SORTED, label: 'جاهزة للشحن', hint: 'سلّمها لشركة الشحن مع البوليصة', icon: Truck, to: '/shipping' },
   { permission: P.SHIPPING_MANAGE, status: S.SHIPPING, label: 'في الطريق للعميل', hint: 'أكّد التوصيل', icon: House, to: '/shipping?status=shipping' },
 ];

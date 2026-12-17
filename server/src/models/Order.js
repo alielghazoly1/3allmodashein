@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_EDIT, ORDER_ITEMS_MAX, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST, SAR_RATE_LIMITS, SHORTAGE_LIMITS } from '@3allmoda/shared';
+import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_EDIT, ORDER_ITEMS_MAX, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST, SAR_RATE_LIMITS, SHORTAGE_LIMITS, SORTING } from '@3allmoda/shared';
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -173,6 +173,21 @@ const orderSchema = new mongoose.Schema(
       updatedBy: { type: ObjectId, ref: 'Admin' },
       updatedAt: Date,
     },
+    /** «لقيتها» — the customer's photos whose piece was found while sorting (shared/sorting.js): by whom, when, its barcode. */
+    found: {
+      type: [
+        new mongoose.Schema(
+          {
+            photo: { type: String, required: true, maxlength: 120 },
+            by: { type: ObjectId, ref: 'Admin' },
+            at: { type: Date, default: Date.now },
+            code: { type: String, maxlength: SORTING.maxCodeLength },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     /** Photos taken by the sorting team to reassure the customer. */
     photos: { type: [imageSchema], default: [] },
     /**
@@ -202,6 +217,8 @@ orderSchema.index({ 'timeline.by': 1, createdAt: -1, _id: -1 });
 // the orders of a GSH
 orderSchema.index({ batch: 1, createdAt: -1, _id: -1 }, { partialFilterExpression: { batch: { $exists: true } } });
 orderSchema.index({ 'payment.verifiedAt': -1 });
+// a barcode scanned on a piece before
+orderSchema.index({ 'found.code': 1 }, { partialFilterExpression: { 'found.code': { $type: 'string' } } });
 // «فيها نواقص»: only the orders with an open shortage are in it
 orderSchema.index({ openShortages: 1, createdAt: -1, _id: -1 }, { partialFilterExpression: { openShortages: { $gt: 0 } } });
 orderSchema.index({ resolvedShortages: 1, createdAt: -1, _id: -1 }, { partialFilterExpression: { resolvedShortages: { $gt: 0 } } });
