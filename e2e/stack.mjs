@@ -49,6 +49,7 @@ await Admin.create([
   { name: 'Abdelrahman Purchasing', username: 'purchaser', roles: ['purchasing'], passwordHash },
   { name: 'Mohamed Tracking', username: 'tracker', roles: ['tracking'], passwordHash },
   { name: 'Khaled Saudi', username: 'saudi', roles: ['saudi'], passwordHash },
+  { name: 'Dina Editor', username: 'editor', roles: ['editor'], passwordHash },
   { name: 'Nour Support', username: 'support', roles: ['support'], passwordHash },
 ]);
 

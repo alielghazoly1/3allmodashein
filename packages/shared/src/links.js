@@ -85,6 +85,22 @@ export function extractLinks(text) {
   return scanLinks(text).map((link) => link.raw);
 }
 
+/** The words of a text, without its links (what is left when only the links changed is the same). */
+export function textWithoutLinks(text) {
+  const value = String(text ?? '');
+  let rest = '';
+  let from = 0;
+  for (const { start, end } of scanLinks(value)) {
+    rest += value.slice(from, start);
+    from = end;
+  }
+  return (rest + value.slice(from))
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
 /**
  * The SHEIN link in what was pasted: a link alone, or the message around it (the SHEIN app shares
  * «لقيت المنتج ده على SHEIN … https://onelink.shein.com/…», a customer adds a few words) — cleaned, or null.

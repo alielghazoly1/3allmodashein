@@ -69,6 +69,7 @@ export function EditAddressDialog({ order, onClose }) {
 export function EditRequestDialog({ order, onClose }) {
   const initial = order.request?.text ?? [...order.links, order.note].filter(Boolean).join('\n');
   const [details, setDetails] = useState(initial);
+  const [rev] = useState(order.requestRev); // saved only over what was on the screen when this opened
   const [error, setError] = useState(null);
   const [editRequest, { isLoading }] = useEditOrderRequestMutation();
   const images = order.request?.images.length ?? 0;
@@ -83,7 +84,7 @@ export function EditRequestDialog({ order, onClose }) {
       return;
     }
     try {
-      await editRequest({ id: order.id, details }).unwrap();
+      await editRequest({ id: order.id, details, rev }).unwrap();
       toast.success('اتعدّل طلبك — فريقنا هيشوف التعديل');
       onClose();
     } catch (err) {

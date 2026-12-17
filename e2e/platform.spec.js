@@ -597,7 +597,7 @@ test('a customer explains the order with photos and a voice note — a reload lo
   await openOrderFromSearch(sorter, code);
   await expect(sorter.getByRole('heading', { name: 'طلب العميل' })).toBeVisible();
   await expect(sorter.getByText(WANTED)).toBeVisible();
-  await expect(sorter.getByText('مفيش لينكات SHEIN في الطلب ده', { exact: false })).toBeVisible();
+  await expect(sorter.getByText('مفيش لينكات شي إن في الطلب ده', { exact: false })).toBeVisible();
   await expect(sorter.locator('#order-links')).toHaveCount(0);
   await sorter.getByRole('button', { name: 'عرض الصورة 2' }).first().click();
   await expect(sorter.getByRole('dialog')).toBeVisible();
@@ -606,6 +606,41 @@ test('a customer explains the order with photos and a voice note — a reload lo
   await sorter.getByRole('button', { name: 'تشغيل الرسالة الصوتية' }).click();
   await expect.poll(() => sorter.locator('audio').evaluate((audio) => audio.played.length)).toBeGreaterThan(0);
   await expect(sorter.getByText('تعذر التشغيل')).toHaveCount(0);
+  await expect(sorter.getByRole('button', { name: 'تعديل', exact: true })).toHaveCount(0); // not given to them
+
+  // «تعديل طلبات العملاء» — a member it was given to adds the bag link, takes a photo out and puts another in
+  const editor = await adminLogin(browser, 'editor', errors);
+  await openOrderFromSearch(editor, code);
+  await editor.getByRole('button', { name: 'تعديل', exact: true }).click();
+  const dialog = editor.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'حفظ التعديل' })).toBeDisabled(); // nothing changed yet
+  await dialog.locator('#team-edit-details').fill(`https://onelink.shein.com/14/team-bag\n${WANTED}`);
+  await dialog.getByRole('button', { name: 'شيل الصورة 1' }).click();
+  await dialog.locator('input[type=file]').setInputFiles(fixture('receipt.png'));
+  await dialog.getByRole('button', { name: 'قطعة خلصت (Sold out)' }).click();
+  await editor.screenshot({ path: 'e2e/results/edit-dialog.png' });
+  await dialog.getByRole('button', { name: 'حفظ التعديل' }).click();
+  const edits = editor.getByRole('region', { name: 'تعديلات الفريق' });
+  await expect(edits.getByText('https://onelink.shein.com/14/team-bag')).toBeVisible();
+  await expect(edits.getByText('السبب: قطعة خلصت (Sold out)')).toBeVisible();
+  await expect(edits.getByText(WANTED)).toHaveCount(0); // the words are the same: only what changed is shown
+  await expect(edits.getByRole('button', { name: /صورة اتشالت/ })).toHaveCount(1);
+  await expect(edits.getByRole('button', { name: /صورة اتضافت/ })).toHaveCount(1);
+  await expect(editor.getByRole('link', { name: 'افتح في شي إن' })).toHaveAttribute('href', 'https://onelink.shein.com/14/team-bag');
+  await editor.screenshot({ path: 'e2e/results/edits.png', fullPage: true });
+
+  // the customer sees the order as it is now, with one quiet line
+  await customer.goto(`${CLIENT}/orders`);
+  await customer.getByText(code).first().click();
+  await expect(customer.getByText(/طلبك اتعدّل من فريقنا/)).toBeVisible();
+  await expect(customer.getByRole('link', { name: 'https://onelink.shein.com/14/team-bag' })).toBeVisible();
+  await expect(customer.getByText('Dina Editor')).toHaveCount(0);
+
+  // …and it can be put back as it was
+  await edits.getByRole('button', { name: 'رجّع اللي كان' }).click();
+  await edits.getByRole('button', { name: 'متأكد؟ رجّعه' }).click();
+  await expect(edits.getByText(/اترجع عنه — Dina Editor/)).toBeVisible();
+  await expect(editor.locator('#order-links')).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });

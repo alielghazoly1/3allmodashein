@@ -12,6 +12,7 @@ import { ADDRESS_LIMITS, EG_GOVERNORATES } from './address.js';
 import { GSH, SHIPPING_METHOD_LIST, normalizeGiftCard, normalizeGshNumber } from './batches.js';
 import { ROLE_LIST } from './roles.js';
 import { SIMPLE_STATUS_TARGETS } from './orderStatus.js';
+import { ORDER_EDIT } from './orderEdits.js';
 import { SUPPORT_TOPIC_LIST } from './support.js';
 import { SOURCE_EVIDENCE_LIST, TRAFFIC_CHANNELS } from './tracking.js';
 
@@ -294,7 +295,28 @@ export const createOrderSchema = z
 /* ── the customer changes their order after sending it (see canCustomerEditRequest / canCustomerEditAddress) ── */
 
 /** PATCH /orders/:id/request — the links and what they want under them (the photos and voice note stay). */
-export const editOrderRequestSchema = z.strictObject({ details: orderDetailsSchema });
+export const editOrderRequestSchema = z.strictObject({
+  details: orderDetailsSchema,
+  /** The version the page showed: an edit by the team in the meantime is never overwritten (older pages send none). */
+  rev: z.number().int().min(0).optional(),
+});
+
+/**
+ * PUT /admin/orders/:id/request (multipart; new photos as `images`) — the team changes what the customer asked for.
+ * `keep`: the photos that stay, by id. `rev`: the version the form opened from.
+ */
+export const teamEditRequestSchema = z.strictObject({
+  details: orderDetailsSchema,
+  keep: z.preprocess(
+    parseJson,
+    z
+      .array(z.string().regex(/^[\w-]{1,120}$/, 'صورة غير صالحة'), { error: 'حدّث الصفحة وجرب تاني' })
+      .max(ORDER_LIMITS.maxRequestImages, `أقصى عدد ${ORDER_LIMITS.maxRequestImages} صور في الطلب`)
+      .transform((ids) => [...new Set(ids)]),
+  ),
+  reason: optionalText(ORDER_EDIT.maxReasonLength, `السبب أقصى حد ${ORDER_EDIT.maxReasonLength} حرف`),
+  rev: z.coerce.number({ error: 'حدّث الصفحة وجرب تاني' }).int().min(0),
+});
 
 /** PATCH /orders/:id/address — where to ship it. */
 export const editOrderAddressSchema = z.strictObject({ address: addressSchema });

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   PERMISSIONS as P,
   UPLOAD_LIMITS,
+  ORDER_EDIT,
   bulkStatusSchema,
   depositPlansSchema,
   orderPricingSchema,
@@ -10,6 +11,7 @@ import {
   shortageResolveSchema,
   shortageSchema,
   sortOrderSchema,
+  teamEditRequestSchema,
   updatePaymentSchema,
   updateStatusSchema,
   verifyPaymentSchema,
@@ -59,6 +61,18 @@ router.patch(
 // «التسعير»: the order's price in riyals, its riyal rate and how many products — «مسؤول التسعير» (the payment reviewer
 // writes the amount only). Saved, the order can be bought.
 router.put('/:id/pricing', requirePermission(P.ORDERS_PRICE), validate({ ...byId, body: orderPricingSchema }), orders.setPricing);
+
+// what the customer asked for, changed by the team (orders:edit — given to a member on its own): links, words, photos
+router.put(
+  '/:id/request',
+  requirePermission(P.ORDERS_EDIT),
+  validate(byId),
+  staffUploadLimiter,
+  imagesUpload('images', ORDER_EDIT.maxNewImages),
+  validate({ body: teamEditRequestSchema }),
+  orders.editRequest,
+);
+router.post('/:id/request/edits/:editId/revert', requirePermission(P.ORDERS_EDIT), validate({ params: orders.editParams }), orders.revertEdit);
 
 // «النواقص» (team only): anyone working in the company writes, settles or reopens them; a mistake is deleted by
 // whoever wrote it, or the owner (checked by the service)

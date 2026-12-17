@@ -8,7 +8,10 @@ import {
   customerStatus,
   isReadyToBuy,
   orderBalance,
+  requestText,
+  textWithoutLinks,
 } from '@3allmoda/shared';
+import { attachmentId, latestEdit } from '../modules/orders/requestVersion.js';
 import { audioUrl, imageUrl } from '../services/storage.js';
 
 /**
@@ -30,6 +33,8 @@ const toImage = (image) =>
       }
     : null;
 
+const toRequestImage = (image) => ({ id: attachmentId(image), ...toImage(image) });
+
 /**
  * What the customer asked for, as they wrote it: { text, images, voice } — null for orders sent before the free text
  * box (those have `links` + `note`). Seen by the customer and by every team member who can open the order.
@@ -40,7 +45,7 @@ const toRequest = (request) => {
   const voice = attachments.find((item) => item.kind === 'audio');
   return {
     text: request.text ?? '',
-    images: attachments.filter((item) => item.kind === 'image').map(toImage),
+    images: attachments.filter((item) => item.kind === 'image').map(toRequestImage),
     voice: voice ? { url: audioUrl(voice), duration: voice.duration ?? null, waveform: voice.waveform ?? [] } : null,
   };
 };
@@ -93,6 +98,12 @@ const customerBalance = (order) => {
   return balance && { paid: balance.paid, total: balance.total, remaining: balance.remaining };
 };
 
+/** «طلبك اتعدّل من فريقنا»: when the team last changed their request (null: never, undone, or changed by them since). */
+const teamEditedAt = (order) => {
+  const last = (order.edits ?? []).findLast((edit) => !edit.revertedAt);
+  return last && !(order.requestEditedAt > last.at) ? last.at : null;
+};
+
 export const toCustomerOrder = (order) => ({
   id: idOf(order),
   code: order.code,
@@ -101,6 +112,8 @@ export const toCustomerOrder = (order) => ({
   editable: { request: canCustomerEditRequest(order.status), address: canCustomerEditAddress(order.status) },
   links: [...order.links],
   request: toRequest(order.request),
+  requestRev: order.requestRev ?? 0,
+  teamEditedAt: teamEditedAt(order),
   note: order.note ?? '',
   address: toAddress(order.address),
   receipt: toImage(order.receipt),
@@ -187,6 +200,32 @@ const toShortage = (shortage) => ({
   resolvedAt: shortage.resolvedAt ?? null,
 });
 
+/** One edit by the team — only what it changed: links and photos taken out or added, and the words if they changed. */
+const toTeamEdit = (edit, order) => {
+  const { before, after } = edit;
+  const imagesOf = (request) => (request?.attachments ?? []).filter((item) => item.kind === 'image');
+  const without = (list, other, key) => {
+    const keys = new Set(other.map(key));
+    return list.filter((item) => !keys.has(key(item)));
+  };
+  const [was, now] = [imagesOf(before.request), imagesOf(after.request)];
+  const [from, to] = [textWithoutLinks(requestText(before)), textWithoutLinks(requestText(after))];
+  const byLink = (link) => link;
+  const byPhoto = (image) => image.publicId;
+  return {
+    id: idOf(edit),
+    by: edit.by?.name ?? null,
+    at: edit.at,
+    reason: edit.reason ?? null,
+    links: { removed: without(before.links ?? [], after.links ?? [], byLink), added: without(after.links ?? [], before.links ?? [], byLink) },
+    text: from === to ? null : { from, to },
+    images: { removed: without(was, now, byPhoto).map(toRequestImage), added: without(now, was, byPhoto).map(toRequestImage) },
+    reverted: edit.revertedAt ? { at: edit.revertedAt, by: edit.revertedBy?.name ?? null } : null,
+    /** The latest one, nothing changed after it: it can be undone. */
+    canRevert: latestEdit(order)?._id === edit._id,
+  };
+};
+
 /**
  * An order on the shortages page («النواقص»): who it is for, where it stands, its GSH and its shortages — never money.
  */
@@ -236,6 +275,9 @@ export const toAdminOrder = (order, admin) => {
     links: [...order.links],
     itemsCount: order.payment?.itemsCount ?? null,
     request: toRequest(order.request),
+    /** Its version: an edit is saved only over the one its form opened from. */
+    requestRev: order.requestRev ?? 0,
+    edits: (order.edits ?? []).map((edit) => toTeamEdit(edit, order)).reverse(), // newest first
     note: order.note ?? '',
     shortages: (order.shortages ?? []).map(toShortage),
     openShortages: order.openShortages ?? 0,

@@ -44,6 +44,15 @@ function describe({ action, details }) {
         : 'اتمسحت كل المنتجات',
     );
   }
+  if (action === A.ORDER_EDITED) {
+    const changed = [
+      (details.linksAdded > 0 || details.linksRemoved > 0) && 'اللينكات',
+      details.text && 'الكلام',
+      details.photosAdded > 0 && `ضاف ${formatCount(details.photosAdded, PHOTOS)}`,
+      details.photosRemoved > 0 && `شال ${formatCount(details.photosRemoved, PHOTOS)}`,
+    ].filter(Boolean);
+    if (changed.length) lines.push(changed.join(' · '));
+  }
   if (action === A.ORDER_UNBATCHED && details.gsh) lines.push(`رجع لـ «في انتظار الطلب من شي إن» — كان في GSH ${details.gsh}`);
   if (action === A.WAYBILL_ADDED && details.replaced) lines.push('بوليصة جديدة بدل القديمة');
   if ([A.BATCH_CREATED, A.BATCH_ORDERS_ADDED].includes(action) && details.orders) lines.push(`${formatCount(details.orders, ORDERS)} ${details.orders === 1 ? 'اتنقل' : 'اتنقلوا'} لـ «اتطلب من شي إن»`);

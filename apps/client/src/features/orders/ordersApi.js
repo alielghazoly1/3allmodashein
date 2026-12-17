@@ -46,7 +46,7 @@ export const ordersApi = api.injectEndpoints({
 
     /** After sending: what they asked for (until the payment is confirmed) — arg: { id, details } */
     editOrderRequest: build.mutation({
-      query: ({ id, details }) => ({ url: `/orders/${id}/request`, method: 'PATCH', body: { details } }),
+      query: ({ id, details, rev }) => ({ url: `/orders/${id}/request`, method: 'PATCH', body: { details, rev } }),
       transformResponse: (response) => response.order,
       async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
         const { data: order } = await queryFulfilled.catch(() => ({}));

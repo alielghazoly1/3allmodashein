@@ -22,6 +22,7 @@ import { logActivities, logActivity, recentActivity, toActivityFor } from '../..
 import { toAdminOrder, toAdminOrderRow } from '../../../serializers/order.serializer.js';
 import { getSettings, setDepositPlans as saveDepositPlans } from '../../../services/settings.js';
 import { assertTransition, settlePriced, transitionMany, transitionOrder } from '../../orders/order.service.js';
+import { editOrderRequest, revertOrderEdit } from './requestEdits.service.js';
 import { addShortage, removeShortage, resolveShortage } from './shortages.service.js';
 
 const S = ORDER_STATUS;
@@ -90,6 +91,8 @@ const DETAIL_POPULATE = [
   { path: 'shipment.waybill.uploadedBy', select: 'name' },
   { path: 'shipment.updatedBy', select: 'name' },
   { path: 'payment.pricedBy', select: 'name' },
+  { path: 'edits.by', select: 'name' },
+  { path: 'edits.revertedBy', select: 'name' },
   { path: 'shortages.by', select: 'name' },
   { path: 'shortages.resolvedBy', select: 'name' },
 ];
@@ -413,6 +416,24 @@ export async function bulkUpdateStatus(req, res) {
     moved: moved.length,
     skipped: skippedOrders.map((order) => ({ id: String(order._id), code: order.code, status: order.status })),
   });
+}
+
+/* ───────────── what the customer asked for, changed by the team ───────────── */
+
+export const editParams = z.object({ id: objectIdSchema, editId: objectIdSchema });
+
+/** PUT /admin/orders/:id/request — multipart: { details, keep: [photo ids], reason, rev } + new photos (`images`) */
+export async function editRequest(req, res) {
+  const { id } = req.validated.params;
+  await editOrderRequest({ orderId: id, admin: req.admin, files: req.files ?? [], ...req.validated.body });
+  await sendOrder(res, id, req.admin);
+}
+
+/** POST /admin/orders/:id/request/edits/:editId/revert — the latest edit only. */
+export async function revertEdit(req, res) {
+  const { id, editId } = req.validated.params;
+  await revertOrderEdit({ orderId: id, editId, admin: req.admin });
+  await sendOrder(res, id, req.admin);
 }
 
 /* ───────────── «النواقص» (team only) ───────────── */

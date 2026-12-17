@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowRight, Camera, History, MessagesSquare, NotebookPen, PackageX, Route, SearchX, Truck, UserRound } from 'lucide-react';
+import { ArrowRight, Camera, History, MessagesSquare, PackageX, Route, SearchX, Truck, UserRound } from 'lucide-react';
 import { ORDER_STATUS as S, PERMISSIONS as P, PHOTOS, canSeeReceipt, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
 import {
   Button,
@@ -25,7 +25,6 @@ import { OrderActions } from '../components/OrderActions';
 import { CustomerCard } from '../components/CustomerCard';
 import { PaymentCard } from '../components/PaymentCard';
 import { RequestCard } from '../components/RequestCard';
-import { OrderLinks } from '../components/OrderLinks';
 import { PricingCard } from '../payment/PricingCard';
 import { ShortagesCard } from '../../shortages/components/ShortagesCard';
 import { ConfirmationsPanel } from '../components/ConfirmationsPanel';
@@ -184,7 +183,7 @@ export default function OrderDetailsPage() {
           Wide screens: the two columns, the right one stays in view.
         */}
         <div className="contents lg:order-1 lg:block lg:space-y-5">
-          {order.request && (
+          {(order.request || order.note || order.links.length > 0) && (
             <div className="order-3 empty:hidden">
               <RequestCard order={order} onViewImages={viewImages} />
             </div>
@@ -241,17 +240,6 @@ export default function OrderDetailsPage() {
                 <CardHeader icon={History} title="سجل العمليات على الطلب" description="كل إجراء اتعمل على الطلب ومين عمله وإمتى." />
                 <CardBody>
                   <ActivityList items={order.activity} hide={['order', 'customer']} emptyText="لسه محدش من الفريق عمل أي إجراء على الطلب ده." />
-                </CardBody>
-              </Card>
-            )}
-
-            {!order.request && (order.note || order.links.length > 0) && (
-              // an order sent before the free text box: its links typed one by one, and its notes
-              <Card>
-                <CardHeader icon={NotebookPen} title="طلب العميل" />
-                <CardBody className="space-y-4">
-                  <OrderLinks links={order.links} />
-                  {order.note && <p className="leading-relaxed whitespace-pre-line wrap-anywhere text-ink-soft">{order.note}</p>}
                 </CardBody>
               </Card>
             )}

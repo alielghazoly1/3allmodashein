@@ -15,6 +15,7 @@ import { cursorPage, cursorQuery, cursorResponse } from '../../core/http.js';
 import { logger } from '../../config/logger.js';
 import { deleteImages, uploadImage } from '../../services/storage.js';
 import { toCustomerOrder, toCustomerOrderSummary } from '../../serializers/order.serializer.js';
+import { requestAt } from './requestVersion.js';
 import * as orderService from './order.service.js';
 import {
   claimOrderUploads,
@@ -197,7 +198,9 @@ export async function editRequest(req, res) {
     throw ApiError.conflict('دفع الطلب ده اتأكد خلاص — مبقاش ينفع تعدّله. لو محتاج تغيّر حاجة كلّم خدمة العملاء', undefined, 'ORDER_LOCKED');
   }
 
-  const { details = '' } = req.validated.body;
+  const { details = '', rev = order.requestRev ?? 0 } = req.validated.body;
+  const changed = () => ApiError.conflict('طلبك اتعدّل من شوية — حدّث الصفحة وشوف الجديد قبل ما تعدّل', undefined, 'REQUEST_CHANGED');
+  if (rev !== (order.requestRev ?? 0)) throw changed();
   const attachments = order.request?.attachments ?? [];
   const problem = orderRequestProblem({
     details,
@@ -207,10 +210,11 @@ export async function editRequest(req, res) {
   if (problem) throw ApiError.unprocessable(problem, [{ field: 'details', message: problem }]);
 
   const updated = await Order.findOneAndUpdate(
-    { _id: order._id, customer: req.customer._id, status: { $in: REQUEST_EDITABLE } },
-    { $set: { request: { text: details, attachments }, links: findOrderLinks(details).shein, requestEditedAt: new Date() } },
+    { _id: order._id, customer: req.customer._id, status: { $in: REQUEST_EDITABLE }, ...requestAt(rev) },
+    { $set: { request: { text: details, attachments }, links: findOrderLinks(details).shein, requestEditedAt: new Date(), requestRev: rev + 1 } },
     { returnDocument: 'after', runValidators: true },
   ).lean();
+  if (!updated && canCustomerEditRequest((await findMyOrder(req)).status)) throw changed(); // the team edited it just now
   if (!updated) throw ApiError.conflict('دفع الطلب اتأكد من شوية — مبقاش ينفع تعدّله', undefined, 'ORDER_LOCKED');
   res.json({ order: toCustomerOrder(updated) });
 }

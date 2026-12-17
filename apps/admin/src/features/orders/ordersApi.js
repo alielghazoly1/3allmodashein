@@ -83,6 +83,9 @@ export const ordersApi = api.injectEndpoints({
     // the shipping team's own reference (the courier's number, a note) — team only
     updateShipment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/shipment`, method: 'PATCH', body })),
     // «النواقص» (team only): written by the sorting team, settled with how — or deleted when written by mistake
+    // what the customer asked for, changed by the team (orders:edit) — FormData: details, keep, reason, rev, images
+    editOrderRequest: orderAction(build, ({ id, formData, uploadId }) => ({ url: `/orders/${id}/request`, method: 'PUT', body: formData, uploadId })),
+    revertOrderEdit: orderAction(build, ({ id, editId }) => ({ url: `/orders/${id}/request/edits/${editId}/revert`, method: 'POST', body: {} })),
     // «النواقص» (anyone in the company): the order's page and the shortages page (its rows are orders: refreshed by LIST)
     addShortage: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/shortages`, method: 'POST', body }), ['ShortageSummary']),
     updateShortage: orderAction(
@@ -116,6 +119,8 @@ export const {
   useSetWaybillMutation,
   useRemoveWaybillMutation,
   useUpdateShipmentMutation,
+  useEditOrderRequestMutation,
+  useRevertOrderEditMutation,
   useAddShortageMutation,
   useUpdateShortageMutation,
   useRemoveShortageMutation,

@@ -106,7 +106,7 @@ export const STATUS_META = Object.freeze({
   },
   [S.ORDERED]: {
     label: 'اتطلب من شي إن',
-    step: 'الطلب من SHEIN',
+    step: 'الطلب من شي إن',
     title: 'طلبنا منتجاتك من SHEIN',
     description: 'منتجاتك اتطلبت من SHEIN وهي في الطريق لمخازننا.',
     next: 'منتجاتك في الطريق لمخازننا',

@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_ITEMS_MAX, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST, SAR_RATE_LIMITS, SHORTAGE_LIMITS } from '@3allmoda/shared';
+import { ADDRESS_LIMITS, EG_GOVERNORATES, ORDER_EDIT, ORDER_ITEMS_MAX, ORDER_LIMITS, ORDER_STATUS, ORDER_STATUS_LIST, SAR_RATE_LIMITS, SHORTAGE_LIMITS } from '@3allmoda/shared';
 
 const { ObjectId } = mongoose.Schema.Types;
 
@@ -93,6 +93,22 @@ const requestSchema = new mongoose.Schema(
   { _id: false },
 );
 
+/**
+ * One edit by the team (packages/shared/src/orderEdits.js): the request before it and after it — photos removed stay
+ * in storage while an edit still shows them. `fromRev` → `rev`: the versions of the request around it.
+ */
+const teamEditSchema = new mongoose.Schema({
+  by: { type: ObjectId, ref: 'Admin', required: true },
+  at: { type: Date, default: Date.now },
+  reason: { type: String, maxlength: ORDER_EDIT.maxReasonLength },
+  fromRev: { type: Number, required: true },
+  rev: { type: Number, required: true },
+  before: { request: { type: requestSchema, default: undefined }, links: [String], note: String },
+  after: { request: { type: requestSchema, default: undefined }, links: [String] },
+  revertedAt: Date,
+  revertedBy: { type: ObjectId, ref: 'Admin' },
+});
+
 const orderSchema = new mongoose.Schema(
   {
     code: { type: String, required: true, unique: true },
@@ -109,6 +125,10 @@ const orderSchema = new mongoose.Schema(
       },
     },
     request: { type: requestSchema, default: undefined },
+    /** Goes up with every change of the request (customer or team): nobody overwrites a change they haven't seen. */
+    requestRev: { type: Number, default: 0, min: 0 },
+    /** What the team changed in the request, oldest first — only written together with requestRev. */
+    edits: { type: [teamEditSchema], default: [] },
     /** Notes of an order sent before the free text box (new orders write everything in request.text). */
     note: { type: String, maxlength: ORDER_LIMITS.maxNoteLength },
     /** Where to ship it (governorate, markaz / city, the rest in detail) — required for every new order. */

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ArrowRight, Camera, FileImage, Link2, MapPin, MessageSquareText, NotebookPen, PencilLine, ReceiptText, Route, SearchX } from 'lucide-react';
-import { CUSTOMER_FLOW, ORDER_STATUS, addressPlace } from '@3allmoda/shared';
+import { CUSTOMER_FLOW, ORDER_STATUS, addressPlace, formatDateTime, formatRelative } from '@3allmoda/shared';
 import {
   Button,
   Card,
@@ -152,7 +152,12 @@ export default function OrderDetailsPage() {
                   ) : null
                 }
               />
-              <CardBody>
+              <CardBody className="space-y-3">
+                {order.teamEditedAt && (
+                  <p className="text-xs font-semibold text-ink-muted" title={formatDateTime(order.teamEditedAt)}>
+                    طلبك اتعدّل من فريقنا · {formatRelative(order.teamEditedAt)}
+                  </p>
+                )}
                 <OrderRequestView request={order.request} onOpenImage={(index) => openViewer(order.request.images, index)} />
               </CardBody>
             </Card>

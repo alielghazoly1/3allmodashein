@@ -1,6 +1,10 @@
+import { useState } from 'react';
 import { MessageSquareText, PencilLine } from 'lucide-react';
-import { LINKS, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
-import { Card, CardBody, CardHeader, CopyButton, OrderRequestView, RemoteImage } from '@3allmoda/ui';
+import { LINKS, PERMISSIONS as P, canTeamEditRequest, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
+import { Button, Card, CardBody, CardHeader, CopyButton, OrderRequestView, RemoteImage } from '@3allmoda/ui';
+import { usePermissions } from '../../auth/useAuth';
+import { EditRequestDialog } from '../request/EditRequestDialog';
+import { RequestEdits } from '../request/RequestEdits';
 import { OrderLinks } from './OrderLinks';
 
 /** The customer's photos, numbered — a tap opens them. */
@@ -32,10 +36,18 @@ function RequestPhotos({ images, onViewImages }) {
 /**
  * What the customer asked for, in the order it is worked on: their SHEIN links on top — the bag first, to open in
  * SHEIN or copy — then their photos, then what they wrote (only SHEIN links clickable) and their voice note.
- * The same in the order's page and in «عرض» (picking orders for a GSH).
+ * The same in the order's page and in «عرض» (picking orders for a GSH). Orders sent before the free text box: links, notes.
  */
 export function RequestContent({ order, onViewImages }) {
   const { request } = order;
+  if (!request) {
+    return (
+      <div className="space-y-4">
+        <OrderLinks links={order.links} />
+        {order.note && <p className="leading-relaxed whitespace-pre-line wrap-anywhere text-ink-soft">{order.note}</p>}
+      </div>
+    );
+  }
   return (
     <div className="space-y-4">
       <OrderLinks links={order.links} />
@@ -47,14 +59,18 @@ export function RequestContent({ order, onViewImages }) {
 
 /**
  * What the customer wrote and sent with the order — their links, photos, text and voice note (RequestContent).
- * The whole team sees it; the receipt stays with finance. «مسؤول التسعير» prices the order from it.
+ * The whole team sees it; the receipt stays with finance. «مسؤول التسعير» prices the order from it. Whoever was given
+ * orders:edit changes it until the order is sorted; what was changed is shown on top.
  */
 export function RequestCard({ order, onViewImages }) {
   const { request } = order;
+  const { can } = usePermissions();
+  const [editing, setEditing] = useState(false);
+  const canEdit = can(P.ORDERS_EDIT) && canTeamEditRequest(order.status);
   const description =
     order.links.length > 0
-      ? `فيه ${formatCount(order.links.length, LINKS)} من SHEIN — فوق للفتح والنسخ.`
-      : 'مفيش لينكات SHEIN في الطلب ده — المطلوب في الكلام والصور والفويس.';
+      ? `فيه ${formatCount(order.links.length, LINKS)} من شي إن — للفتح والنسخ.`
+      : 'مفيش لينكات شي إن في الطلب ده — المطلوب في الكلام والصور والفويس.';
 
   return (
     <Card>
@@ -62,7 +78,16 @@ export function RequestCard({ order, onViewImages }) {
         icon={MessageSquareText}
         title="طلب العميل"
         description={description}
-        action={request.text ? <CopyButton value={request.text} label="نسخ كلام العميل" className="size-10 bg-white ring-1 ring-line" /> : null}
+        action={
+          <div className="flex items-center gap-2">
+            {request?.text && <CopyButton value={request.text} label="نسخ كلام العميل" className="size-10 bg-white ring-1 ring-line" />}
+            {canEdit && (
+              <Button size="sm" variant="secondary" icon={PencilLine} onClick={() => setEditing(true)}>
+                تعديل
+              </Button>
+            )}
+          </div>
+        }
       />
       <CardBody className="space-y-4">
         {order.requestEditedAt && (
@@ -73,8 +98,10 @@ export function RequestCard({ order, onViewImages }) {
             <PencilLine className="size-3.5" aria-hidden /> العميل عدّل الطلب {formatRelative(order.requestEditedAt)}
           </p>
         )}
+        <RequestEdits order={order} onViewImages={onViewImages} />
         <RequestContent order={order} onViewImages={onViewImages} />
       </CardBody>
+      {editing && <EditRequestDialog order={order} onClose={() => setEditing(false)} />}
     </Card>
   );
 }
