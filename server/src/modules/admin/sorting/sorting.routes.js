@@ -1,7 +1,9 @@
 import { Router } from 'express';
-import { PERMISSIONS as P, foundSchema, photoSearchSchema, photoVectorsSchema } from '@3allmoda/shared';
+import { PERMISSIONS as P, foundSchema } from '@3allmoda/shared';
 import { validate } from '../../../middlewares/validate.js';
 import { requirePermission } from '../../../middlewares/auth.js';
+import { imageUpload } from '../../../middlewares/upload.js';
+import { photoSearchLimiter } from '../../../middlewares/rateLimit.js';
 import * as sorting from './sorting.controller.js';
 
 /** The sorting desk — «مسؤول الفرز» (warehouse:manage). */
@@ -15,9 +17,9 @@ router.get('/scan', validate({ query: sorting.scanQuery }), sorting.scan);
 router.get('/orders/:id', validate({ params: sorting.orderParams }), sorting.getDeskOrder);
 router.put('/orders/:id/found', validate({ params: sorting.orderParams, body: foundSchema }), sorting.setFound);
 
-// search by photo: fingerprints are made on the team's devices, kept and compared here
-router.get('/vectors/missing', validate({ query: sorting.missingQuery }), sorting.missingVectors);
-router.post('/vectors', validate({ body: photoVectorsSchema }), sorting.storeVectors);
-router.post('/search', validate({ body: photoSearchSchema }), sorting.searchByPhoto);
+// search by photo — on Vercel everything under /visual runs in its own function (api/visual.js)
+router.get('/visual/ready', sorting.visualReady);
+router.post('/visual/prepare', sorting.preparePhotos);
+router.post('/visual/search', photoSearchLimiter, ...imageUpload('piece', { message: 'صوّر القطعة الأول' }), sorting.searchByPhoto);
 
 export default router;

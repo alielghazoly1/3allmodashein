@@ -4,6 +4,9 @@ import { Batch } from '../../../models/Batch.js';
 import { PhotoVector } from '../../../models/PhotoVector.js';
 import { ApiError } from '../../../core/ApiError.js';
 import { orderSearchFilter } from '../../../services/search.js';
+import { logger } from '../../../config/logger.js';
+import { imageUrl } from '../../../services/storage.js';
+import { fingerprint } from '../../../services/visual/fingerprint.js';
 import { attachmentId } from '../../orders/requestVersion.js';
 
 /**
@@ -126,40 +129,64 @@ async function photosLeft() {
   return left;
 }
 
-async function vectorsOf(ids, select = 'photo') {
-  return PhotoVector.find({ _id: { $in: ids.map(vectorId) } }).select(select).lean();
-}
-
-/** Photos without a fingerprint yet — the device that asks makes them. → { items: [{ id, image }], left } */
-export async function photosToFingerprint(limit) {
-  const left = await photosLeft();
-  const have = new Set((await vectorsOf([...left.keys()])).map((entry) => entry.photo));
-  const missing = [...left].filter(([id]) => !have.has(id));
-  return { items: missing.slice(0, limit).map(([id, { image }]) => ({ id, image })), left: missing.length, total: left.size };
-}
-
-/** Keeps the fingerprints of photos that are really waiting; the first one made stays. */
-export async function saveFingerprints({ items, admin }) {
-  const left = await photosLeft();
-  const known = items.filter((item) => left.has(item.id));
-  if (!known.length) return 0;
-  const result = await PhotoVector.bulkWrite(
-    known.map(({ id, vector }) => ({
-      updateOne: {
-        filter: { _id: vectorId(id) },
-        update: { $setOnInsert: { photo: id, version: VISUAL.version, vector: Buffer.from(vector, 'base64'), by: admin._id, at: new Date() } },
-        upsert: true,
-      },
-    })),
-    { ordered: false },
-  );
-  return result.upsertedCount;
-}
-
 const bytes = (value) => {
   const buffer = Buffer.isBuffer(value) ? value : Buffer.from(value.buffer ?? value);
   return new Int8Array(buffer.buffer, buffer.byteOffset, buffer.length);
 };
+
+/** Fingerprints never change: read from the database once per server, so a search only waits for the new ones. */
+const known = new Map();
+const KNOWN_MAX = 20_000;
+
+/** → Map { photo → fingerprint } of those that have one. */
+async function vectorsOf(photos) {
+  const unread = photos.filter((photo) => !known.has(photo));
+  if (unread.length) {
+    if (known.size + unread.length > KNOWN_MAX) known.clear();
+    const entries = await PhotoVector.find({ _id: { $in: (known.size ? unread : photos).map(vectorId) } }).select('photo vector').lean();
+    for (const entry of entries) known.set(entry.photo, bytes(Buffer.from(entry.vector.buffer)));
+  }
+  return new Map(photos.filter((photo) => known.has(photo)).map((photo) => [photo, known.get(photo)]));
+}
+
+const PREPARE = { forMs: 12_000, together: 4, retryMs: 10 * 60_000 };
+/** Photos that couldn't be read → when: they never hold the others, and are tried again later. */
+const unreadable = new Map();
+let preparing = null;
+
+async function makeFingerprint(photo, image) {
+  try {
+    const response = await fetch(imageUrl(image, 'thumb'), { signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) throw new Error(`photo ${response.status}`);
+    const vector = await fingerprint(Buffer.from(await response.arrayBuffer()), 'photo');
+    await PhotoVector.updateOne({ _id: vectorId(photo) }, { $setOnInsert: { photo, version: VISUAL.version, vector, at: new Date() } }, { upsert: true });
+  } catch (err) {
+    if (err.code === 11000) return; // made by another server at the same moment
+    unreadable.set(photo, Date.now());
+    logger.warn({ err, photo }, 'A photo could not be prepared for search');
+  }
+}
+
+async function prepare() {
+  const until = Date.now() + PREPARE.forMs;
+  for (;;) {
+    const photos = await photosLeft();
+    const have = await vectorsOf([...photos.keys()]);
+    const missing = [...photos].filter(([id]) => !have.has(id) && !(Date.now() - unreadable.get(id) < PREPARE.retryMs));
+    if (!missing.length || Date.now() > until) return { left: missing.length, total: photos.size };
+    // anywhere in the list: two servers at it at once rarely do the same ones
+    const start = Math.floor(Math.random() * Math.max(1, missing.length - PREPARE.together + 1));
+    await Promise.all(missing.slice(start, start + PREPARE.together).map(([id, { image }]) => makeFingerprint(id, image)));
+  }
+}
+
+/** Makes the fingerprints still missing, for a few seconds (asked again for the rest). → { left, total } */
+export function prepareFingerprints() {
+  preparing ??= prepare().finally(() => {
+    preparing = null;
+  });
+  return preparing;
+}
 
 /** Cosine of the angle between two vectors: 1 the same, 0 nothing in common. */
 function cosine(a, aStart, b, bStart) {
@@ -185,14 +212,19 @@ export function similarity(a, b) {
   return best;
 }
 
-/** The photos still to find closest to a fingerprint (a Buffer), closest first. → [{ id, order, score }] */
+/**
+ * The photos still to find closest to a fingerprint (a Buffer), closest first.
+ *   → { matches: [{ id, order, score }], waiting: photos that have no fingerprint yet }
+ */
 export async function closestPhotos(vector, limit = SORTING.searchResults) {
   const left = await photosLeft();
   const wanted = bytes(vector);
-  return (await vectorsOf([...left.keys()], 'photo vector'))
-    .map((entry) => ({ id: entry.photo, order: left.get(entry.photo).order, score: similarity(wanted, bytes(entry.vector)) }))
+  const vectors = await vectorsOf([...left.keys()]);
+  const matches = [...vectors]
+    .map(([id, entry]) => ({ id, order: left.get(id).order, score: similarity(wanted, entry) }))
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
+  return { matches, waiting: left.size - vectors.size };
 }
 
 /** The fingerprint kept for a photo (found or not) — null if none. */

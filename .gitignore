@@ -10,6 +10,9 @@ coverage/
 .env.*
 !.env.example
 
+# the photo-search model (scripts/fetch-visual-model.mjs)
+server/vision-model/
+
 # local MongoDB data (npm run db:local)
 server/.data/
 

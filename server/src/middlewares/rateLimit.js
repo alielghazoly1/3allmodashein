@@ -93,6 +93,15 @@ export const sheinLookupLimiter = limiter('shein', {
   message: 'فتحت لينكات كتير في وقت قصير — استنى كام دقيقة وجرب تاني',
 });
 
+/** Search by photo at the sorting desk, per team member (each one is real work for the processor). In memory: it must be quick. */
+export const photoSearchLimiter = limiter('photo-search', {
+  minutes: 10,
+  limit: 200,
+  shared: false,
+  keyGenerator: (req) => `admin:${req.admin._id}`,
+  message: 'دوّرت كتير في وقت قصير — استنى كام دقيقة وجرب تاني',
+});
+
 /** Support messages, per signed-in customer. */
 export const supportLimiter = limiter('support', {
   minutes: 15,

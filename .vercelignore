@@ -14,6 +14,7 @@ dist
 
 # Local only
 server/.data
+server/vision-model
 e2e
 coverage
 *.log

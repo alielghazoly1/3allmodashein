@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { ORDER_STATUS as S, SORTING, VISUAL, objectIdSchema } from '@3allmoda/shared';
+import { ORDER_STATUS as S, SORTING, objectIdSchema } from '@3allmoda/shared';
 import { Order } from '../../../models/Order.js';
 import { ApiError } from '../../../core/ApiError.js';
 import { cursorPage, cursorQuery, cursorResponse, searchQuery } from '../../../core/http.js';
-import { imageUrl } from '../../../services/storage.js';
+import { logger } from '../../../config/logger.js';
+import { fingerprint, ready } from '../../../services/visual/fingerprint.js';
 import { toSortingOrder } from '../../../serializers/order.serializer.js';
 import {
   SORTING_POPULATE,
@@ -14,8 +15,7 @@ import {
   fingerprintOf,
   lookupScan,
   markFound,
-  photosToFingerprint,
-  saveFingerprints,
+  prepareFingerprints,
 } from './sorting.service.js';
 
 export const deskQuery = cursorQuery.extend({ q: searchQuery });
@@ -80,27 +80,45 @@ export async function scan(req, res) {
   const { filter, photos } = await lookupScan(req.validated.query.code);
   const orders = filter ? (await load(filter).sort({ createdAt: 1 }).limit(SORTING.pageSize).lean()).map(toSortingOrder) : [];
   const known = photos.length ? await fingerprintOf(photos[0]) : null;
-  const similar = known ? (await closestPhotos(known, 12)).filter((match) => match.score >= 0.75) : [];
+  const similar = known ? (await closestPhotos(known, 12)).matches.filter((match) => match.score >= 0.75) : [];
   res.json({ orders, similar: await photoMatches(similar) });
 }
 
-/** POST /admin/sorting/search { vector } — the photos still to find closest to the piece in hand. */
+/** Search by photo can't run right now (its model didn't load): said plainly, the reason is in the logs. */
+async function withModel(task) {
+  try {
+    await ready();
+  } catch (err) {
+    logger.error({ err }, 'Search by photo is not available');
+    throw ApiError.unavailable('البحث بالصورة مش شغال دلوقتي — جرب كمان شوية. سكان الباركود شغال عادي.', 'VISUAL_UNAVAILABLE');
+  }
+  return task();
+}
+
+/** GET /admin/sorting/visual/ready — the desk is open: the model is loaded before the first photo is taken. */
+export async function visualReady(_req, res) {
+  await withModel(() => {});
+  res.status(204).end();
+}
+
+/** POST /admin/sorting/visual/prepare — fingerprints for photos without one, for a few seconds → { left, total } */
+export async function preparePhotos(_req, res) {
+  res.json(await withModel(prepareFingerprints));
+}
+
+/** POST /admin/sorting/visual/search (multipart `piece`) — the photos still to find closest to it; never stored. */
 export async function searchByPhoto(req, res) {
-  const matches = await closestPhotos(Buffer.from(req.validated.body.vector, 'base64'));
-  res.json({ items: await photoMatches(matches) });
-}
-
-export const missingQuery = z.object({ limit: z.coerce.number().int().min(1).max(60).catch(24) });
-
-/** GET /admin/sorting/vectors/missing — photos without a fingerprint yet, for this device to make. */
-export async function missingVectors(req, res) {
-  const { items, left, total } = await photosToFingerprint(req.validated.query.limit);
-  res.json({ version: VISUAL.version, left, total, items: items.map(({ id, image }) => ({ id, url: imageUrl(image, 'thumb') })) });
-}
-
-/** POST /admin/sorting/vectors { version, items: [{ id, vector }] } */
-export async function storeVectors(req, res) {
-  res.json({ saved: await saveFingerprints({ items: req.validated.body.items, admin: req.admin }) });
+  await withModel(async () => {
+    const started = Date.now();
+    const vector = await fingerprint(req.file.buffer, 'piece').catch(() => {
+      throw ApiError.badRequest('الصورة دي مش راضية تتقري — جرب صورة تانية', undefined, 'UNSUPPORTED_FILE');
+    });
+    const read = Date.now();
+    const { matches, waiting } = await closestPhotos(vector);
+    const items = await photoMatches(matches);
+    logger.info({ readMs: read - started, compareMs: Date.now() - read, results: items.length, waiting }, 'Photo search');
+    res.json({ items, waiting });
+  });
 }
 
 export const orderParams = z.object({ id: objectIdSchema });

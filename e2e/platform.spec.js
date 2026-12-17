@@ -681,11 +681,10 @@ test('the sorting desk: every photo in the warehouse as a gallery, whose piece i
   await sorter.goto(`${ADMIN}/orders/${second.id}`);
   await expect(sorter.getByRole('heading', { name: 'قطع الأوردر' })).toBeVisible();
 
-  // the camera opens for a barcode or a photo of the piece; search by photo is prepared once on the device
+  // the camera opens for a barcode or a photo of the piece — nothing to download or prepare
   await sorter.goto(`${ADMIN}/sorting`);
   await sorter.getByRole('button', { name: 'دوّر على القطعة' }).click();
   const finder = sorter.getByRole('dialog', { name: 'دوّر على القطعة' });
-  await expect(finder.getByText('البحث بالصورة محتاج تجهيز مرة واحدة على الجهاز ده')).toBeVisible();
   await expect.poll(() => finder.locator('video').evaluate((video) => video.videoWidth)).toBeGreaterThan(0);
   await sorter.screenshot({ path: 'e2e/results/sorting-finder.png' });
 
@@ -711,17 +710,36 @@ test('the sorting desk: every photo in the warehouse as a gallery, whose piece i
   await scanning.screenshot({ path: 'e2e/results/sorting-scan.png' });
   await scanning.close();
 
-  // the real model, only when asked for (an ~80 MB download): E2E_VISUAL=1 npx playwright test …
-  if (process.env.E2E_VISUAL) {
-    test.setTimeout(600_000);
-    await finder.getByRole('button', { name: 'جهّزه دلوقتي' }).click();
-    await expect(finder.getByRole('button', { name: 'اختار صورة من الجهاز' })).toBeEnabled({ timeout: 400_000 });
-    await expect.poll(async () => (await (await sorter.request.get(`${ADMIN}/api/admin/sorting/vectors/missing`)).json()).left, { timeout: 120_000 }).toBe(0);
-    await finder.locator('input[name=piece]').setInputFiles(fixture('receipt.png'));
-    const results = sorter.getByRole('region', { name: 'نتيجة البحث' });
-    await expect(results.getByRole('button', { name: `النتيجة 1 — طلب ${second.code}` })).toBeVisible({ timeout: 60_000 });
-    await sorter.screenshot({ path: 'e2e/results/sorting-results.png' });
-  }
+  // search by photo, with the real model (server/vision-model): the photos of the warehouse are read by the server…
+  const prepared = async () => (await (await sorter.request.post(`${ADMIN}/api/admin/sorting/visual/prepare`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json()).left;
+  await expect.poll(prepared, { timeout: 150_000 }).toBe(0);
+  // …one press takes the photo and searches: the camera and its button are gone at once
+  const results = sorter.getByRole('region', { name: 'نتيجة البحث' });
+  const shutter = finder.getByRole('button', { name: 'صوّر القطعة ودوّر' });
+  await sorter.route('**/visual/search', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+  await shutter.click();
+  await expect(finder.getByRole('img', { name: 'القطعة اللي بندوّر عليها' })).toBeVisible({ timeout: 1500 });
+  await expect(shutter).toHaveCount(0);
+  await expect(finder.locator('video')).toHaveCount(0);
+  await sorter.screenshot({ path: 'e2e/results/sorting-searching.png' });
+  await expect(results.getByRole('button', { name: /^النتيجة 1 — طلب/ })).toBeVisible();
+  await expect(finder).toHaveCount(0);
+  await sorter.unroute('**/visual/search');
+
+  // the network drops: the same photo is sent again, without taking it twice; then a photo of the device finds its twin
+  await results.getByRole('button', { name: 'قطعة تانية' }).click();
+  await sorter.route('**/visual/search', (route) => route.abort());
+  await finder.locator('input[name=piece]').setInputFiles(fixture('receipt.png'));
+  await expect(finder.getByText('النت وقف في النص — جرب تاني')).toBeVisible();
+  await sorter.unroute('**/visual/search');
+  await finder.getByRole('button', { name: 'جرب تاني' }).click();
+  await expect(results.getByRole('button', { name: `النتيجة 1 — طلب ${second.code}` })).toBeVisible();
+  await expectFitsEveryScreen(sorter, 'search results');
+  await sorter.setViewportSize({ width: 390, height: 844 });
+  await sorter.screenshot({ path: 'e2e/results/sorting-results.png' });
   expect(errors).toEqual([]);
 });
 

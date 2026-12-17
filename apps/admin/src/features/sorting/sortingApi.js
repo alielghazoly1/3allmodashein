@@ -37,12 +37,19 @@ export const sortingApi = api.injectEndpoints({
     }),
     /** A scanned code → { orders, similar: [{ id (photo), score, order }] } */
     scanCode: build.query({ query: (code) => ({ url: '/sorting/scan', params: { code } }), keepUnusedDataFor: 0 }),
-    /** The piece in hand → { items: [{ id (photo), score, order }] }, closest first */
-    searchByPhoto: build.mutation({ query: (body) => ({ url: '/sorting/search', method: 'POST', body }) }),
-    /** `limit`: more than this device already failed to read, so those never hide the rest. */
-    getMissingVectors: build.query({ query: (limit) => ({ url: '/sorting/vectors/missing', params: { limit } }), keepUnusedDataFor: 0 }),
-    saveVectors: build.mutation({ query: (body) => ({ url: '/sorting/vectors', method: 'POST', body }) }),
+    /** A photo of the piece (a File) → { items: [{ id (photo), score, order }], waiting }, closest first */
+    searchByPhoto: build.mutation({
+      query: (file) => {
+        const body = new FormData();
+        body.append('piece', file);
+        return { url: '/sorting/visual/search', method: 'POST', body };
+      },
+    }),
+    /** Wakes up search by photo on the server, so the first search doesn't wait for it. */
+    visualReady: build.query({ query: () => '/sorting/visual/ready', keepUnusedDataFor: 0 }),
+    /** A few seconds of reading the photos not read yet → { left, total } */
+    preparePhotos: build.mutation({ query: () => ({ url: '/sorting/visual/prepare', method: 'POST' }) }),
   }),
 });
 
-export const { useGetDeskInfiniteQuery, useGetDeskSummaryQuery, useSetFoundMutation, useLazyScanCodeQuery, useSearchByPhotoMutation } = sortingApi;
+export const { useGetDeskInfiniteQuery, useGetDeskSummaryQuery, useSetFoundMutation, useLazyScanCodeQuery, useSearchByPhotoMutation, useVisualReadyQuery } = sortingApi;

@@ -19,7 +19,6 @@
     "@reduxjs/toolkit": "^2.16.0",
     "barcode-detector": "^3.2.6",
     "lucide-react": "^1.86.0",
-    "onnxruntime-web": "^1.31.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

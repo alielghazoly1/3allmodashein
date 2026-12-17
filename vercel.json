@@ -1,17 +1,24 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "npm ci --include=dev --no-audit --no-fund",
+  "installCommand": "ONNXRUNTIME_NODE_INSTALL=skip npm ci --include=dev --no-audit --no-fund && node scripts/fetch-visual-model.mjs",
   "buildCommand": "node scripts/build-vercel.mjs",
   "outputDirectory": "dist",
   "regions": ["cdg1"],
   "functions": {
     "api/index.js": {
       "maxDuration": 300,
-      "includeFiles": "node_modules/argon2/prebuilds/linux-x64/**"
+      "includeFiles": "node_modules/argon2/prebuilds/linux-x64/**",
+      "excludeFiles": "{server/vision-model/**,node_modules/onnxruntime-node/bin/**,node_modules/@img/**}"
+    },
+    "api/visual.js": {
+      "maxDuration": 60,
+      "includeFiles": "{server/vision-model/**,node_modules/argon2/prebuilds/linux-x64/**,node_modules/onnxruntime-node/bin/napi-v6/linux/x64/**,node_modules/@img/sharp-linux-x64/**,node_modules/@img/sharp-libvips-linux-x64/**}",
+      "excludeFiles": "{node_modules/onnxruntime-node/bin/napi-v6/darwin/**,node_modules/onnxruntime-node/bin/napi-v6/win32/**,node_modules/onnxruntime-node/bin/napi-v6/linux/arm64/**,node_modules/@img/*musl*/**}"
     }
   },
   "rewrites": [
+    { "source": "/api/admin/sorting/visual/:path*", "destination": "/api/visual" },
     { "source": "/api/:path*", "destination": "/api" },
     { "source": "/admin", "destination": "/admin/index.html" },
     { "source": "/admin/:path*", "destination": "/admin/index.html" },

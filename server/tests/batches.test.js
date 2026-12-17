@@ -248,7 +248,9 @@ describe('GSH — paid orders bought on SHEIN together, then one bag', () => {
     expect((await tracker.post(url).send({ numbers: ['DD444', 'dd444'] })).body.errors[0].field).toBe('numbers.1');
     // two people adding the same number at the same moment: it is written once
     const both = await Promise.all([tracker.post(url).send({ numbers: ['EE555'] }), tracker.post(url).send({ numbers: ['EE555'] })]);
-    expect(both.map((res) => res.status).sort()).toEqual([200, 409]);
+    const [won, lost] = both.map((res) => res.status).sort();
+    expect(won).toBe(200);
+    expect([409, 422]).toContain(lost); // at the same moment, or just after it was written
     expect((await Batch.findById(batch.id).lean()).trackings.map((entry) => entry.number)).toEqual(['AA111', 'BB222', 'EE555']);
     // no more than GSH.maxTrackings
     const full = await tracker.post(url).send({ numbers: Array.from({ length: 18 }, (_, i) => `ZZ${100 + i}`) });

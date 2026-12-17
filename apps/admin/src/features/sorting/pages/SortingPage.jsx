@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { PackageCheck, ScanLine } from 'lucide-react';
 import { Button, EmptyState, ErrorAlert, LoadMore, PageHeader, SearchInput, Skeleton, useDocumentTitle, useInfiniteList } from '@3allmoda/ui';
 import { SortDialog } from '../../orders/components/SortDialog';
 import { useUrlState } from '../../../hooks/useUrlState';
 import { useGetDeskInfiniteQuery, useGetDeskSummaryQuery } from '../sortingApi';
-import { useFingerprints } from '../visual/useFingerprints';
+import { usePhotoSearchReady } from '../usePhotoSearchReady';
 import { DeskOrder } from '../components/DeskOrder';
 import { FinderResults } from '../components/FinderResults';
 import { Gallery } from '../components/Gallery';
@@ -24,16 +24,12 @@ export default function SortingPage() {
   const [filters, setFilters] = useUrlState(DEFAULTS);
   const desk = useInfiniteList(useGetDeskInfiniteQuery({ ...(filters.q && { q: filters.q }) }));
   const { data: summary } = useGetDeskSummaryQuery(undefined, { pollingInterval: 60_000, skipPollingIfUnfocused: true });
-  const prints = useFingerprints();
+  const prints = usePhotoSearchReady();
   const [finder, setFinder] = useState(null); // { code? } — the camera is open
   const [result, setResult] = useState(null);
   const [viewer, setViewer] = useState(null); // { entries, index, code }
   const [complete, setComplete] = useState(null); // the order whose last piece was just found
   const view = filters.view === 'orders' ? 'orders' : 'gallery';
-
-  // the photo of the piece lives in memory until the next search
-  const preview = result?.preview;
-  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
 
   const open = (entries, index) => setViewer({ entries, index, code: result?.code });
   const unknown = result?.kind === 'code' && !result.orders.length && !result.similar.length;
@@ -54,7 +50,7 @@ export default function SortingPage() {
       />
 
       {result ? (
-        <FinderResults result={result} onOpen={open} onAgain={() => setFinder(unknown ? { code: result.code } : {})} onClose={() => setResult(null)} />
+        <FinderResults result={result} onOpen={open} onAgain={() => setFinder(unknown ? { code: result.code } : {})} onUpdate={setResult} onClose={() => setResult(null)} />
       ) : (
         <div className="space-y-4">
           <ModeCards summary={summary} current={view} />
