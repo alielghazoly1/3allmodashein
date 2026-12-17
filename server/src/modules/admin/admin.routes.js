@@ -14,6 +14,7 @@ import batchRoutes from './batches/batches.routes.js';
 import sortingRoutes from './sorting/sorting.routes.js';
 import shortageRoutes from './shortages/shortages.routes.js';
 import sheinRoutes from './shein/shein.routes.js';
+import dataResetRoutes from './data-reset/dataReset.routes.js';
 import { globalSearch, globalSearchQuery } from './search/search.controller.js';
 import { systemStatus } from './system/system.controller.js';
 
@@ -36,5 +37,6 @@ router.use('/stats', statsRoutes);
 router.use('/settings', settingsRoutes); // owner: support WhatsApp number, auto-reply…
 router.use('/activity', activityRoutes); // owner: who did what
 router.use('/shein', sheinRoutes); // «تسعير شي إن»: a SHEIN product / bag link → its sizes and prices in pounds
+router.use('/data-reset', dataResetRoutes); // TEMPORARY — the owner wipes the test data (Google Authenticator)
 
 export default router;

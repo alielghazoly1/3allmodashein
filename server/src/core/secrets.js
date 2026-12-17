@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } f
 import { env } from '../config/env.js';
 
 /**
- * Secrets kept in the database (the SHEIN provider key, the gift cards GSH are paid with): AES-256-GCM, each use with
+ * Secrets kept in the database (the SHEIN provider key, the gift cards GSH are paid with, the authenticators): AES-256-GCM, each use with
  * a key of its own derived from JWT_ADMIN_SECRET (HKDF) — the database alone never reads them, and one use's key never
  * opens another's. Changing JWT_ADMIN_SECRET makes what was saved before unreadable (open() throws).
  *   const sealed = seal('12345678', SECRET.giftCard)   → { iv, tag, data } (base64)
@@ -12,6 +12,7 @@ import { env } from '../config/env.js';
 export const SECRET = Object.freeze({
   providerKey: { salt: 'shein-provider-key', info: '3allmoda provider keys v1' },
   giftCard: { salt: 'gsh-gift-card', info: '3allmoda gift cards v1' },
+  authenticator: { salt: 'admin-authenticator', info: '3allmoda authenticator v1' },
   giftCardLookup: { salt: 'gsh-gift-card-lookup', info: '3allmoda gift card lookup v1' },
 });
 

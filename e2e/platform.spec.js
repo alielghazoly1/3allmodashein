@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { Secret, TOTP } from 'otpauth';
 
 /**
  * The whole platform in a real browser:
@@ -1014,7 +1015,8 @@ test('the owner sets the WhatsApp number and sees who did what on every order', 
   await expect(log.getByText('بواسطة Mariam Accountant')).toHaveCount(0);
 
   // On the order itself: who did each step
-  await owner.getByText('فرز الطلب', { exact: true }).first().locator('xpath=..').getByRole('link').first().click();
+  // (the oldest sorting in the list: the first scenario's order, delivered since)
+  await log.getByText('فرز الطلب', { exact: true }).last().locator('xpath=..').getByRole('link').first().click();
   await expect(owner.getByRole('heading', { name: 'سجل العمليات على الطلب' })).toBeVisible();
   await expect(owner.getByText('بواسطة Hassan Shipping').first()).toBeVisible();
   await expect(owner.getByText('بواسطة العميل').first()).toBeVisible(); // the customer uploaded the receipt
@@ -1129,5 +1131,38 @@ test('when image uploads are broken, the owner sees why and customers are warned
     await request.post('http://localhost:5056/__uploads?state=ok');
   }
 
+  expect(errors).toEqual([]);
+});
+
+// the last one: it empties this run's own database (in memory — never a real one)
+test('the owner wipes the test data behind Google Authenticator — the team and the settings stay', async ({ browser }) => {
+  const errors = [];
+  const customer = await registerCustomer(browser, { name: 'عميلة تجربة', phone: '01088880001', errors });
+  const owner = await adminLogin(browser, 'owner', errors);
+  await owner.goto(`${ADMIN}/settings`);
+  await owner.getByRole('button', { name: 'اربط Google Authenticator الأول' }).click();
+  await owner.fill('#link-password', 'Admin12345');
+  await owner.getByRole('button', { name: 'التالي' }).click();
+  await expect(owner.getByRole('img', { name: 'كود الربط مع Google Authenticator' })).toBeVisible();
+  const app = new TOTP({ secret: Secret.fromBase32((await owner.getByTestId('authenticator-secret').innerText()).trim()) });
+  await owner.screenshot({ path: 'e2e/results/reset-link.png' });
+  await owner.fill('#link-code', app.generate());
+  await owner.getByRole('button', { name: 'تأكيد الربط' }).click();
+
+  await owner.getByRole('button', { name: 'تصفير البيانات' }).click();
+  await owner.getByRole('button', { name: 'امسح كله نهائي' }).click();
+  await expect(owner.getByText('اكتب «امسح كل البيانات» بالظبط')).toBeVisible();
+  await owner.fill('#reset-phrase', 'امسح كل البيانات');
+  await owner.fill('#reset-code', app.generate({ timestamp: Date.now() + 30_000 })); // the next code: the first was used
+  await owner.screenshot({ path: 'e2e/results/reset-dialog.png' });
+  await owner.getByRole('button', { name: 'امسح كله نهائي' }).click();
+  await expect(owner.getByText(/^اتمسحت بيانات التجربة/)).toBeVisible();
+
+  await expect(owner.getByText('أهلاً،')).toBeVisible(); // still signed in, on a clean dashboard
+  await owner.goto(`${ADMIN}/orders?status=all`);
+  await expect(owner.getByRole('heading', { name: 'الطلبات', exact: true })).toBeVisible();
+  await expect(owner.locator('tbody tr')).toHaveCount(0);
+  await customer.goto(`${CLIENT}/orders`);
+  await expect(customer).toHaveURL(/\/(login|register)/);
   expect(errors).toEqual([]);
 });

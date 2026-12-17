@@ -47,6 +47,14 @@ export const passwordChangeLimiter = limiter('password', {
   message: 'محاولات كتير لتغيير كلمة المرور — استنى ساعة وجرب تاني',
 });
 
+/** Google Authenticator codes (and the password that links it), per team member: guessing 6 digits stays hopeless. */
+export const authenticatorLimiter = limiter('authenticator', {
+  minutes: 15,
+  limit: 10,
+  keyGenerator: (req) => `admin:${req.admin._id}`,
+  message: 'محاولات كتير — استنى ربع ساعة وجرب تاني',
+});
+
 /** Uploads, per signed-in customer (generous: customers may place many orders at once). */
 export const customerUploadLimiter = limiter('upload', {
   minutes: 60,

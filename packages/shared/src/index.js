@@ -17,5 +17,6 @@ export * from './shortages.js';
 export * from './orderEdits.js';
 export * from './sorting.js';
 export * from './payment.js';
+export * from './dataReset.js';
 export * from './depositPlans.js';
 export * from './readyToBuy.js';

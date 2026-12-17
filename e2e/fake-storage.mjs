@@ -45,6 +45,9 @@ export async function uploadAudio(buffer, { folder }) {
 
 export async function deleteImages() {}
 export async function deleteMedia() {}
+export async function deleteFiles() {
+  return 0;
+}
 
 const fileUrl = (item) => (item?.publicId ? `http://localhost:5056/${encodeURIComponent(item.publicId)}` : null);
 export const imageUrl = (image) => fileUrl(image);

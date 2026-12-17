@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { ExternalLink, MessageSquareText, Save, Sparkles } from 'lucide-react';
 import {
+  PERMISSIONS as P,
   SUPPORT_LIMITS,
   formatPhone,
   formatRelative,
@@ -32,6 +33,8 @@ import {
   cn,
   useDocumentTitle,
 } from '@3allmoda/ui';
+import { usePermissions } from '../auth/useAuth';
+import { DataResetCard } from '../data-reset/DataResetCard';
 import { useGetSettingsQuery, useUpdateSettingsMutation } from './settingsApi';
 
 const FIELDS = ['supportWhatsapp', 'supportInstagram', 'autoReplyEnabled', 'autoReplyMessage'];
@@ -216,6 +219,7 @@ function SettingsForm({ settings }) {
 /** Owner: support contacts + the automatic reply — changes apply right away, no server restart. */
 export default function SettingsPage() {
   useDocumentTitle('إعدادات الموقع');
+  const { can } = usePermissions();
   const { data: settings, isLoading, isError, error, refetch } = useGetSettingsQuery();
 
   return (
@@ -231,6 +235,7 @@ export default function SettingsPage() {
       ) : (
         <SettingsForm key={settings.updatedAt ?? 'initial'} settings={settings} />
       )}
+      {can(P.DATA_RESET) && <DataResetCard />}
     </>
   );
 }

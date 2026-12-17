@@ -13,6 +13,7 @@ import '../src/models/RateLimitCounter.js';
 import '../src/models/Batch.js';
 import '../src/models/PhotoVector.js';
 import '../src/models/SheinCache.js';
+import '../src/models/AdminAuthenticator.js';
 import { clearSettingsCache } from '../src/services/settings.js';
 
 /* Cloudinary is replaced by an in-memory fake — tests never touch the network. */
@@ -34,6 +35,7 @@ vi.mock('../src/services/storage.js', async (importOriginal) => {
     uploadAudio: vi.fn(async (_buffer, { folder }) => ({ ...fakeUpload(folder), format: 'webm', duration: 4.2, kind: 'audio' })),
     deleteImages: vi.fn(async () => {}),
     deleteMedia: vi.fn(async () => {}),
+    deleteFiles: vi.fn(async () => 0),
     imageUrl: vi.fn((image, variant = 'full') => `https://res.cloudinary.com/demo/${variant}/${image.publicId}`),
     audioUrl: vi.fn((audio) => `https://res.cloudinary.com/demo/audio/${audio.publicId}.mp3`),
     storageStatus: vi.fn(async () => ({ state: 'ok', detail: '', checkedAt: Date.now() })),

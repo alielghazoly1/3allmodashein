@@ -181,6 +181,26 @@ async function deleteAssets(publicIds, resourceType) {
   }
 }
 
+/**
+ * Deletes many files of any kind for good (wiping the test data), 100 at a time — Cloudinary's most. Never throws.
+ * → how many could not be deleted (logged)
+ */
+export async function deleteFiles(publicIds) {
+  if (!env.cloudinaryEnabled) return 0;
+  let failed = 0;
+  for (let i = 0; i < publicIds.length; i += 100) {
+    const ids = publicIds.slice(i, i + 100);
+    try {
+      await cloudinary.api.delete_resources(ids, { type: DELIVERY_TYPE, resource_type: 'image' });
+      await cloudinary.api.delete_resources(ids, { type: DELIVERY_TYPE, resource_type: 'video' }); // the voice notes
+    } catch (err) {
+      failed += ids.length;
+      logger.error({ err: classifyStorageError(err), ids }, 'Cloudinary: files of the wiped data were not deleted');
+    }
+  }
+  return failed;
+}
+
 /** Best effort clean-up (never throws). */
 export function deleteImages(publicIds) {
   return deleteAssets(publicIds, 'image');
