@@ -401,6 +401,9 @@ test('a customer confirms an order and follows it until delivery', async ({ brow
   await expect(row.getByText('الغربية — مركز طنطا')).toBeVisible();
   await expect(row.getByText(ADDRESS.details)).toBeVisible();
   await expect(row.getByText('منى أحمد')).toBeVisible();
+  await expect(row.getByText('الديبوزيت المدفوع')).toBeVisible(); // what they paid and what is still owed
+  await expect(row.getByText('الباقي عند التسليم')).toBeVisible();
+  await shipper.screenshot({ path: 'e2e/results/shipping-desk.png', fullPage: true });
   await row.locator('input[type=file]').setInputFiles(fixture('product-1.png'));
   await expect(row.getByText('بوليصة الشحن ✓')).toBeVisible();
   await row.getByRole('button', { name: 'رقم شحنة أو ملاحظة' }).click();

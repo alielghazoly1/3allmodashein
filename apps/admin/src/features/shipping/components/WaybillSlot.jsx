@@ -161,7 +161,7 @@ export function WaybillSlot({ order, canEdit, onView, className }) {
         {busy && <UploadOverlay progress={preparing ? null : progress} compact />}
       </span>
       <span className="min-w-0">
-        <span className="block text-sm font-bold text-ink">{busy ? 'بنرفع البوليصة…' : 'ارفع صورة البوليصة'}</span>
+        <span className="block text-sm font-bold text-ink">{busy ? 'بنرفع البوليصة…' : 'صورة البوليصة (اختياري)'}</span>
         <span className="flex items-center gap-1 text-xs text-ink-muted">
           <ClipboardPaste className="size-3.5 shrink-0" aria-hidden />
           اسحبها هنا، أو دوس على المربع والزقها (Ctrl+V)

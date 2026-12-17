@@ -3,12 +3,14 @@ import { z } from 'zod';
 import {
   ACTIVITY,
   BATCH_STAGE,
+  EG_GOVERNORATES,
   ORDER_STATUS,
   ORDER_STATUS_LIST,
   STATUS_ACTIVITY,
   canPriceOrder,
   isReadyToBuy,
   objectIdSchema,
+  orderBalance,
   previousStatus,
 } from '@3allmoda/shared';
 import { Order } from '../../../models/Order.js';
@@ -38,6 +40,8 @@ export const ordersQuery = cursorQuery.extend({
   handledSince: z.coerce.date().optional().catch(undefined),
   /** The orders of one GSH. */
   batch: objectIdSchema.optional().catch(undefined),
+  /** The orders shipped to one governorate (the shipping desk). */
+  governorate: z.enum(EG_GOVERNORATES).optional().catch(undefined),
 });
 
 /**
@@ -117,9 +121,10 @@ const logStep = (admin, order, status, details) =>
 
 /** Newest first, `limit` at a time (infinite scroll — see cursorPage). */
 export async function listOrders(req, res) {
-  const { cursor, limit, status, q, handledBy, handledSince, batch } = req.validated.query;
+  const { cursor, limit, status, q, handledBy, handledSince, batch, governorate } = req.validated.query;
   const filter = {
     ...(status && { status }),
+    ...(governorate && { 'address.governorate': governorate }),
     ...(batch && { batch: new mongoose.Types.ObjectId(String(batch)) }),
     ...(await handledByFilter(handledBy, handledSince)),
     ...(q && (await orderSearchFilter(q))),
@@ -332,6 +337,35 @@ export async function sortOrder(req, res) {
 }
 
 /* ───────────── shipping ───────────── */
+
+export const shippingSummaryQuery = z.object({ status: z.enum([S.SORTED, S.SHIPPING]).catch(S.SORTED) });
+
+/**
+ * GET /admin/orders/shipping-summary?status= — the shipping desk at a glance: how many orders wait there, what is
+ * collected for them at the door (pounds), how many were never priced, and the orders of each governorate.
+ */
+export async function shippingSummary(req, res) {
+  const { status } = req.validated.query;
+  const places = new Map();
+  let orders = 0;
+  let cents = 0;
+  let unpriced = 0;
+  const rows = Order.find({ status }).select('address.governorate payment.receivedAmount payment.orderPriceSar payment.sarRate').lean().cursor();
+  for await (const order of rows) {
+    orders += 1;
+    const balance = orderBalance(order.payment);
+    if (balance) cents += Math.round(balance.remaining * 100);
+    else unpriced += 1;
+    const place = order.address?.governorate;
+    if (place) places.set(place, (places.get(place) ?? 0) + 1);
+  }
+  res.json({
+    orders,
+    remaining: cents / 100,
+    unpriced,
+    governorates: [...places].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ar')),
+  });
+}
 
 /** Orders whose waybill can be added or changed: ready for the courier, with it, or delivered. */
 const WAYBILL_STATUSES = [S.SORTED, S.SHIPPING, S.DELIVERED];

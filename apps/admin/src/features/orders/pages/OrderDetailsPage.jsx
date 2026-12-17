@@ -30,6 +30,7 @@ import { PricingCard } from '../payment/PricingCard';
 import { ShortagesCard } from '../../shortages/components/ShortagesCard';
 import { ConfirmationsPanel } from '../components/ConfirmationsPanel';
 import { WaybillSlot } from '../../shipping/components/WaybillSlot';
+import { CollectBox } from '../../shipping/components/CollectBox';
 import { ShipmentInfo } from '../../shipping/components/ShipmentInfo';
 import { GshChip } from '../../batches/components/BatchBadges';
 import { CollapsibleCard } from '../../../components/CollapsibleCard';
@@ -71,8 +72,9 @@ function ShipmentCard({ order, onView }) {
   const canShip = can(P.SHIPPING_MANAGE);
   return (
     <Card>
-      <CardHeader icon={Truck} title="الشحن" description="صورة البوليصة — العميل بيشوفها أول ما الطلب يتسلم لشركة الشحن." />
+      <CardHeader icon={Truck} title="الشحن" description="الباقي على العميل، وصورة البوليصة لو حبيت تضيفها (العميل بيشوفها أول ما الطلب يتشحن)." />
       <CardBody className="space-y-3 pt-4">
+        <CollectBox collect={order.collect} />
         <WaybillSlot order={order} canEdit={canShip} onView={onView} />
         <ShipmentInfo order={order} canEdit={canShip} />
       </CardBody>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Check, ClipboardCopy, House, ListChecks, MapPin, Phone, Truck, UserRound } from 'lucide-react';
-import { ORDERS, ORDER_STATUS as S, addressPlace, formatCount, formatPhone, formatRelative, toLocalPhone, whatsappLink } from '@3allmoda/shared';
+import { Banknote, Check, ClipboardCopy, House, ListChecks, MapPin, PackageX, Phone, Truck, UserRound } from 'lucide-react';
+import { ORDERS, ORDER_STATUS as S, addressPlace, formatCount, formatMoney, formatPhone, formatRelative, toLocalPhone, whatsappLink } from '@3allmoda/shared';
 import {
   Button,
   CopyButton,
@@ -20,16 +20,17 @@ import {
   useDocumentTitle,
   useInfiniteList,
 } from '@3allmoda/ui';
-import { useGetOrdersListInfiniteQuery, useGetOrdersSummaryQuery } from '../../orders/ordersApi';
+import { useGetOrdersListInfiniteQuery, useGetOrdersSummaryQuery, useGetShippingSummaryQuery } from '../../orders/ordersApi';
 import { BulkStatusDialog } from '../../orders/components/BulkStatusDialog';
 import { GshChip } from '../../batches/components/BatchBadges';
 import { WaybillSlot } from '../components/WaybillSlot';
+import { CollectBox } from '../components/CollectBox';
 import { ShipmentInfo } from '../components/ShipmentInfo';
 import { useUrlState } from '../../../hooks/useUrlState';
 import { useSelection } from '../../../hooks/useSelection';
 import { shippingText } from '../shippingText';
 
-const DEFAULT_FILTERS = { status: S.SORTED, q: '' };
+const DEFAULT_FILTERS = { status: S.SORTED, q: '', place: '' };
 const LIVE = { pollingInterval: 30_000, skipPollingIfUnfocused: true };
 const TABS = [
   { value: S.SORTED, label: 'جاهزة للشحن', next: S.SHIPPING, action: 'تم الشحن', icon: Truck },
@@ -52,7 +53,7 @@ function CopyLine({ icon: Icon, label, value, display, dir }) {
   );
 }
 
-/** One order on the desk: who, where (all copyable for the courier), its waybill, and the box that picks it. */
+/** One order on the desk: who, what is collected, where (all copyable for the courier), and the box that picks it. */
 function ShipmentRow({ order, picked, onPick, onView }) {
   const { copy, copied } = useClipboard();
   const { customer, address } = order;
@@ -72,8 +73,15 @@ function ShipmentRow({ order, picked, onPick, onView }) {
         </Link>
         <StatusBadge status={order.status} size="sm" />
         {order.batch && <GshChip batch={order.batch} />}
+        {order.openShortages > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[11px] font-extrabold text-white">
+            <PackageX className="size-3" aria-hidden /> فيه نواقص
+          </span>
+        )}
         <span className="ms-auto text-xs text-ink-muted">{formatRelative(order.lastStep?.at ?? order.updatedAt)}</span>
       </div>
+
+      <CollectBox collect={order.collect} className="mt-3.5" />
 
       <div className="mt-3.5 grid gap-3 sm:grid-cols-2">
         <CopyLine icon={UserRound} label="الاسم" value={customer?.name ?? ''} />
@@ -117,8 +125,9 @@ function ShipmentRow({ order, picked, onPick, onView }) {
 }
 
 /**
- * The shipping desk: the sorted orders waiting for the courier — name, phone and address one tap from the clipboard,
- * a waybill photo each — then handed over (or delivered) many at once.
+ * The shipping desk: the sorted orders waiting for the courier — what each customer still owes, their name, phone and
+ * address one tap from the clipboard, a governorate at a time — then handed over (or delivered) many at once. The
+ * waybill photo is optional.
  */
 export default function ShippingPage() {
   useDocumentTitle('الشحن');
@@ -127,18 +136,21 @@ export default function ShippingPage() {
   const selection = useSelection();
   const [confirming, setConfirming] = useState(false);
   const [viewer, setViewer] = useState(null);
-  const orders = useInfiniteList(useGetOrdersListInfiniteQuery({ limit: 20, status: tab.value, ...(filters.q && { q: filters.q }) }, LIVE));
+  const orders = useInfiniteList(useGetOrdersListInfiniteQuery({ limit: 20, status: tab.value, ...(filters.place && { governorate: filters.place }), ...(filters.q && { q: filters.q }) }, LIVE));
   const { data: summary } = useGetOrdersSummaryQuery(undefined, LIVE);
+  const { data: desk } = useGetShippingSummaryQuery(tab.value, LIVE);
 
   const visible = orders.items ?? [];
   const allPicked = visible.length > 0 && visible.every((order) => selection.has(order.id));
-  const withoutWaybill = visible.filter((order) => !order.waybill).length;
+  const picked = visible.filter((order) => selection.has(order.id)); // fresh rows: what changed a moment ago counts
+  const places = desk?.governorates ?? [];
+  const toCollect = picked.reduce((sum, order) => sum + Math.round((order.collect?.remaining ?? 0) * 100), 0) / 100;
 
   return (
     <>
       <PageHeader
         title="الشحن"
-        description="الطلبات اللي اتفرزت وجاهزة لشركة الشحن: انسخ اسم العميل ورقمه وعنوانه، ارفع صورة البوليصة لكل طلب، وأكّد شحنهم مع بعض."
+        description="الطلبات اللي اتفرزت وجاهزة لشركة الشحن: الباقي على كل عميل، وبياناته جاهزة للنسخ، وأكّد شحنهم مع بعض."
         actions={<SearchInput defaultValue={filters.q} onSearch={(q) => setFilters({ q })} placeholder="رقم الطلب، اسم العميل أو رقمه" className="w-full sm:w-72" />}
       />
 
@@ -147,10 +159,31 @@ export default function ShippingPage() {
         value={tab.value}
         onChange={(status) => {
           selection.clear();
-          setFilters({ status });
+          setFilters({ status, place: undefined });
         }}
         className="mb-4"
       />
+
+      {desk?.orders > 0 && (
+        <section className="mb-4 space-y-3" aria-label="ملخص الشحن">
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-white px-4 py-3 text-sm ring-1 ring-line">
+            <Banknote className="size-5 text-emerald-600" aria-hidden />
+            <span className="text-ink-soft">المطلوب تحصيله من {formatCount(desk.orders, ORDERS)}</span>
+            <b className="text-base font-extrabold tabular-nums">{formatMoney(desk.remaining)}</b>
+            {desk.unpriced > 0 && <span className="text-xs font-semibold text-amber-800">({formatCount(desk.unpriced, ORDERS)} السعر مش متسجل)</span>}
+          </p>
+          {places.length > 1 && (
+            <FilterTabs
+              items={[{ value: '', label: 'كل المحافظات' }, ...places.map(({ name, count }) => ({ value: name, label: name, count }))]}
+              value={filters.place}
+              onChange={(place) => {
+                selection.clear();
+                setFilters({ place });
+              }}
+            />
+          )}
+        </section>
+      )}
 
       {orders.isError && !orders.items ? (
         <ErrorAlert error={orders.error} onRetry={orders.refetch} />
@@ -162,7 +195,7 @@ export default function ShippingPage() {
         </div>
       ) : !visible.length ? (
         <p className="rounded-3xl border border-dashed border-line px-4 py-12 text-center text-sm text-ink-muted">
-          {filters.q ? 'مفيش طلبات بالبحث ده.' : tab.value === S.SORTED ? 'مفيش طلبات مستنية الشحن دلوقتي 👌' : 'مفيش طلبات مع شركة الشحن دلوقتي.'}
+          {filters.q || filters.place ? 'مفيش طلبات بالبحث ده.' : tab.value === S.SORTED ? 'مفيش طلبات مستنية الشحن دلوقتي 👌' : 'مفيش طلبات مع شركة الشحن دلوقتي.'}
         </p>
       ) : (
         <>
@@ -171,7 +204,6 @@ export default function ShippingPage() {
               <input type="checkbox" checked={allPicked} onChange={() => selection.setMany(visible, !allPicked)} className="size-5 rounded-md accent-blush-600" />
               تحديد الكل ({visible.length})
             </label>
-            {tab.value === S.SORTED && withoutWaybill > 0 && <span className="text-xs font-semibold text-amber-800">{formatCount(withoutWaybill, ORDERS)} لسه من غير بوليصة</span>}
           </div>
           <ul className={cn('grid grid-cols-1 gap-3 transition-opacity xl:grid-cols-2', orders.isRefreshing && 'opacity-70')}>
             {visible.map((order) => (
@@ -189,6 +221,7 @@ export default function ShippingPage() {
               <ListChecks className="size-5 text-gold-300" aria-hidden />
               {formatCount(selection.count, ORDERS)} متحدد
             </span>
+            {toCollect > 0 && <span className="text-sm font-semibold text-gold-300 tabular-nums">هيتحصّل {formatMoney(toCollect)}</span>}
             <button type="button" onClick={selection.clear} className="text-sm font-semibold text-cream-50/70 underline-offset-4 hover:text-white hover:underline">
               إلغاء التحديد
             </button>
@@ -201,7 +234,7 @@ export default function ShippingPage() {
 
       {confirming && (
         <BulkStatusDialog
-          orders={visible.filter((order) => selection.has(order.id)) /* fresh rows: a waybill added a moment ago counts */}
+          orders={picked}
           status={tab.next}
           onClose={() => setConfirming(false)}
           onDone={() => {

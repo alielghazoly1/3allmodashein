@@ -18,7 +18,7 @@ const COPY = {
 export function BulkStatusDialog({ orders, status, onClose, onDone }) {
   const [bulkUpdate, { isLoading }] = useBulkUpdateStatusMutation();
   const copy = COPY[status];
-  const withoutWaybill = status === S.SHIPPING ? orders.filter((order) => !order.waybill) : [];
+  const withShortages = status === S.SHIPPING ? orders.filter((order) => order.openShortages > 0) : [];
 
   const confirm = async () => {
     try {
@@ -38,7 +38,7 @@ export function BulkStatusDialog({ orders, status, onClose, onDone }) {
     <Modal
       open
       onClose={onClose}
-      size={withoutWaybill.length ? 'md' : 'sm'}
+      size={withShortages.length ? 'md' : 'sm'}
       icon={copy.icon}
       title={copy.title}
       description={`${formatCount(orders.length, ORDERS)} — كل عميل هيشوف التحديث على طلبه.`}
@@ -53,17 +53,18 @@ export function BulkStatusDialog({ orders, status, onClose, onDone }) {
         </>
       }
     >
-      {withoutWaybill.length > 0 && (
+      {withShortages.length > 0 && (
         <p className="flex gap-2.5 rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-relaxed text-amber-900 ring-1 ring-amber-200">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
           <span>
-            {formatCount(withoutWaybill.length, ORDERS)} من غير بوليصة: {withoutWaybill.slice(0, 6).map((order, index) => (
+            {formatCount(withShortages.length, ORDERS)} لسه فيها نواقص مفتوحة:{' '}
+            {withShortages.slice(0, 6).map((order, index) => (
               <span key={order.id}>
                 {index > 0 && '، '}
                 <Ltr>{order.code}</Ltr>
               </span>
             ))}
-            {withoutWaybill.length > 6 && ' …'} — تقدر تكمل وترفعها بعدين من صفحة الشحن.
+            {withShortages.length > 6 && ' …'}
           </span>
         </p>
       )}

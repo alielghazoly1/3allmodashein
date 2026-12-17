@@ -141,6 +141,19 @@ const toPayment = (payment = {}) => ({
   verifiedBy: payment.verifiedBy?.name ?? null,
 });
 
+/** Ready for the courier, with it, or delivered. */
+const ON_SHIPPING_DESK = new Set([ORDER_STATUS.SORTED, ORDER_STATUS.SHIPPING, ORDER_STATUS.DELIVERED]);
+
+/**
+ * What the courier collects — for the shipping team, once the order is ready to ship: its total, the deposit paid and
+ * the rest in pounds (never the riyal price nor the rate). `total` / `remaining` null: the order was never priced.
+ */
+const toCollect = (order, admin) => {
+  if (!admin.permissions.includes(PERMISSIONS.SHIPPING_MANAGE) || !ON_SHIPPING_DESK.has(order.status)) return null;
+  const balance = orderBalance(order.payment);
+  return { paid: balance?.paid ?? order.payment?.receivedAmount ?? null, total: balance?.total ?? null, remaining: balance?.remaining ?? null };
+};
+
 /** The shipping team's own reference of the shipment (team only). */
 const toShipmentInfo = (shipment = {}) => ({
   reference: shipment.reference ?? '',
@@ -177,6 +190,7 @@ export const toAdminOrderRow = (order, admin) => ({
   shipment: toShipmentInfo(order.shipment),
   openShortages: order.openShortages ?? 0,
   readyToBuy: isReadyToBuy(order), // priced: may it enter a GSH
+  collect: toCollect(order, admin),
   receivedAmount: canSeeFinance(admin) ? (order.payment?.receivedAmount ?? null) : undefined,
   lastStep: lastStep(order.timeline),
   steps: staffSteps(order.timeline),
@@ -319,6 +333,7 @@ export const toAdminOrder = (order, admin) => {
     addressEditedAt: order.addressEditedAt ?? null,
     waybill: toWaybill(order.shipment?.waybill),
     shipment: toShipmentInfo(order.shipment),
+    collect: toCollect(order, admin),
     rejectionReason: order.payment?.rejectionReason ?? null,
     photos: (order.photos ?? []).map((photo) => ({ ...toImage(photo), uploadedBy: photo.uploadedBy?.name ?? null })),
     timeline: (order.timeline ?? []).map((entry) => ({

@@ -98,7 +98,7 @@ export const ROLE_META = Object.freeze({
   },
   [ROLES.SHIPPING]: {
     label: 'مسؤول الشحن',
-    description: 'تسليم الطلبات لشركة الشحن مع بوليصة الشحن، وتأكيد وصولها للعميل',
+    description: 'تسليم الطلبات لشركة الشحن، الباقي المطلوب تحصيله من كل عميل، وتأكيد وصولها',
     permissions: [P.ORDERS_READ, P.CUSTOMERS_READ, P.SUPPORT_MANAGE, P.SHORTAGES_MANAGE, P.SHIPPING_MANAGE],
   },
   [ROLES.SUPPORT]: {

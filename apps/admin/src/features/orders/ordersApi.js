@@ -36,6 +36,8 @@ export const ordersApi = api.injectEndpoints({
       query: () => '/orders/summary',
       providesTags: ['Summary'],
     }),
+    /** The shipping desk: { orders, remaining, unpriced, governorates: [{ name, count }] } */
+    getShippingSummary: build.query({ query: (status) => ({ url: '/orders/shipping-summary', params: { status } }), providesTags: ['Summary'] }),
     getOrder: build.query({
       query: (id) => `/orders/${id}`,
       transformResponse: withActivity,
@@ -109,6 +111,7 @@ export const {
   useGetOrdersQuery,
   useGetOrdersListInfiniteQuery,
   useGetOrdersSummaryQuery,
+  useGetShippingSummaryQuery,
   useGetOrderQuery,
   useGetSarRatesQuery,
   useSetDepositPlansMutation,
