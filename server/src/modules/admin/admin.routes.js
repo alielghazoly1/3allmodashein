@@ -11,6 +11,7 @@ import statsRoutes from './stats/stats.routes.js';
 import settingsRoutes from './settings/settings.routes.js';
 import activityRoutes from './activity/activity.routes.js';
 import batchRoutes from './batches/batches.routes.js';
+import shortageRoutes from './shortages/shortages.routes.js';
 import sheinRoutes from './shein/shein.routes.js';
 import { globalSearch, globalSearchQuery } from './search/search.controller.js';
 import { systemStatus } from './system/system.controller.js';
@@ -25,6 +26,7 @@ router.get('/search', requirePermission(P.ORDERS_READ, P.CUSTOMERS_READ), valida
 router.get('/system', systemStatus);
 router.use('/orders', orderRoutes);
 router.use('/batches', batchRoutes); // GSH: paid orders bought on SHEIN together, then one bag (tracking, arrival)
+router.use('/shortages', shortageRoutes); // «النواقص»: the orders with something missing — the whole team
 router.use('/customers', customerRoutes);
 router.use('/support', supportRoutes);
 router.use('/team', teamRoutes);

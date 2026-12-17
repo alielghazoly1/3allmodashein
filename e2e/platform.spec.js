@@ -368,6 +368,32 @@ test('a customer confirms an order and follows it until delivery', async ({ brow
   await sorter.getByRole('dialog').getByRole('button', { name: /تأكيد الفرز ورفع صورتين/ }).click();
   await expect(sorter.getByRole('heading', { name: 'صور الفرز' })).toBeVisible();
 
+  // «النواقص» — a page of its own in the menu: the sorter writes one for this order…
+  await sorter.goto(`${ADMIN}/orders`);
+  await expect(sorter.getByRole('button', { name: /فيها نواقص/ })).toHaveCount(0); // not on the orders page any more
+  await sorter.getByRole('link', { name: /^النواقص/ }).click();
+  await expect(sorter.getByText('مفيش نواقص مفتوحة')).toBeVisible();
+  await sorter.getByRole('button', { name: 'سجّل نقص' }).click();
+  await sorter.getByLabel('دوّر على الطلب').fill(code);
+  await sorter.getByRole('dialog').getByRole('button', { name: new RegExp(code) }).click();
+  await sorter.fill('#shortage-what', 'الحزام بتاع الفستان مجاش');
+  await sorter.getByRole('dialog').getByRole('button', { name: 'سجّل النقص' }).click();
+  const missing = sorter.getByRole('main').getByRole('listitem').filter({ hasText: code });
+  await expect(missing.getByText('الحزام بتاع الفستان مجاش')).toBeVisible();
+  await expect(missing.getByText(/سجّله Omar Sorter/)).toBeVisible();
+
+  // …and someone from another team sees it, can't delete it, and settles it with how
+  await tracker.getByRole('link', { name: /^النواقص/ }).click();
+  const theirs = tracker.getByRole('main').getByRole('listitem').filter({ hasText: code });
+  await expect(theirs.getByText('الحزام بتاع الفستان مجاش')).toBeVisible();
+  await expect(theirs.getByRole('button', { name: 'اتسجل غلط' })).toHaveCount(0);
+  await theirs.getByRole('button', { name: 'اتحل', exact: true }).click();
+  await tracker.getByRole('dialog').getByRole('button', { name: 'لقيناها في المخزن' }).click();
+  await tracker.getByRole('dialog').locator('form').evaluate((form) => form.requestSubmit());
+  await expect(tracker.getByText('مفيش نواقص مفتوحة')).toBeVisible();
+  await tracker.getByRole('tab', { name: /^اتحلت/ }).click();
+  await expect(theirs.getByText('لقيناها في المخزن')).toBeVisible();
+
   // Shipping desk: name, phone and address to copy, the waybill photo, then shipped
   const shipper = await adminLogin(browser, 'shipper', errors);
   await shipper.getByRole('link', { name: /^الشحن/ }).click(); // the menu (its badge counts the orders ready)

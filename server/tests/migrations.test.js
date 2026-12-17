@@ -5,6 +5,7 @@ import { Admin } from '../src/models/Admin.js';
 import { runMigrations } from '../src/migrations/index.js';
 import pricedStage from '../src/migrations/2026-12-17-priced-stage.js';
 import gshPurchases from '../src/migrations/2026-12-17-gsh-purchases.js';
+import resolvedShortages from '../src/migrations/2026-12-17-resolved-shortages.js';
 import { Batch } from '../src/models/Batch.js';
 import { adminClient, client, createOrder, orderInGsh, registerCustomer } from './helpers.js';
 
@@ -46,7 +47,7 @@ describe('data changes a new version needs (migrations)', () => {
     const buyer = await adminClient(['purchasing'], 'abdelrahman');
     expect((await orderInGsh(buyer, [alreadyOrdered])).status).toBe(201);
 
-    expect(await runMigrations()).toEqual(['2026-12-17-priced-stage', '2026-12-17-gsh-purchases']);
+    expect(await runMigrations()).toEqual(['2026-12-17-priced-stage', '2026-12-17-gsh-purchases', '2026-12-17-resolved-shortages']);
 
     const after = Object.fromEntries((await Order.find().select('status timeline payment').lean()).map((order) => [String(order._id), order]));
     expect(after[pending].status).toBe('pending');
@@ -106,6 +107,26 @@ describe('data changes a new version needs (migrations)', () => {
     expect((await tracker.delete(`/api/admin/batches/${batch.id}/trackings/${read.trackings[0].id}`)).status).toBe(200);
 
     expect(await gshPurchases.up()).toEqual({ batches: 0 }); // again: nothing more to change
+  });
+
+  it('orders of before get their count of settled shortages — the shortages page lists them', async () => {
+    const [, id] = await paidOrders(2);
+    const at = new Date();
+    const shortage = (what, resolved) => ({
+      _id: new mongoose.Types.ObjectId(),
+      what,
+      qty: 1,
+      at,
+      ...(resolved && { resolvedAt: at, resolution: 'اتحل' }),
+    });
+    await Order.collection.updateOne(
+      { _id: new mongoose.Types.ObjectId(id) },
+      { $set: { shortages: [shortage('فستان', true), shortage('شنطة', true), shortage('حزام', false)], openShortages: 1 }, $unset: { resolvedShortages: 1 } },
+    );
+
+    expect(await resolvedShortages.up()).toEqual({ orders: 1 });
+    expect(await Order.collection.findOne({ _id: new mongoose.Types.ObjectId(id) })).toMatchObject({ openShortages: 1, resolvedShortages: 2 });
+    expect(await resolvedShortages.up()).toEqual({ orders: 0 }); // again: nothing more to change
   });
 
   it('two servers starting together: one of them runs it', async () => {

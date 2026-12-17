@@ -6,7 +6,7 @@ import { usePermissions } from '../../auth/useAuth';
 import { orderRowDelay } from '../lateness';
 import { StaffSteps } from './StaffSteps';
 import { GshChip } from '../../batches/components/BatchBadges';
-import { ShortageChip } from '../shortages/ShortageChip';
+import { ShortageChip } from '../../shortages/components/ShortageChip';
 
 /** The box that picks a row (bulk actions). Its own click never opens the order. */
 function PickBox({ checked, disabled, label, onChange, className }) {

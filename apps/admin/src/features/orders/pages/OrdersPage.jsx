@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
-import { Boxes, House, ListChecks, PackagePlus, PackageX, Truck, UserRound, Warehouse, X } from 'lucide-react';
+import { Boxes, House, ListChecks, PackagePlus, Truck, UserRound, Warehouse, X } from 'lucide-react';
 import { ORDERS, ORDER_STATUS as S, ORDER_STATUS_LIST, PERMISSIONS as P, formatCount, formatNumber, statusLabel } from '@3allmoda/shared';
 import { Button, Card, ErrorAlert, FilterTabs, LoadMore, PageHeader, SearchInput, cn, notifyError, useDocumentTitle, useInfiniteList } from '@3allmoda/ui';
 import { useGetOrdersListInfiniteQuery, useGetOrdersSummaryQuery } from '../ordersApi';
@@ -17,7 +17,7 @@ import { useSelection } from '../../../hooks/useSelection';
 import { usePermissions } from '../../auth/useAuth';
 
 /** The tab that opens first: what needs the team first (new orders waiting for their payment check). */
-const DEFAULT_FILTERS = { status: S.PENDING, q: '', by: '', select: '', batch: '', shortage: '' };
+const DEFAULT_FILTERS = { status: S.PENDING, q: '', by: '', select: '', batch: '' };
 const ALL = 'all';
 const LIVE = { pollingInterval: 30_000, skipPollingIfUnfocused: true };
 const PAGE_SIZE = 25;
@@ -98,7 +98,6 @@ export default function OrdersPage() {
   const canFilterByMember = can(P.ADMINS_MANAGE);
   const by = canFilterByMember ? filters.by : '';
   const status = filters.status === ALL ? '' : filters.status;
-  const shortagesOnly = filters.shortage === '1';
   const canBulk = Object.values(BULK).some((step) => can(step.permission));
   const picking = canBulk && filters.select === '1';
   const { data: targetBatch } = useGetBatchQuery(filters.batch, { skip: !filters.batch || !can(P.BATCHES_MANAGE) });
@@ -111,7 +110,6 @@ export default function OrdersPage() {
         ...(status && { status }),
         ...(filters.q && { q: filters.q }),
         ...(by && { handledBy: by }),
-        ...(shortagesOnly && { shortage: 'open' }),
       },
       LIVE,
     ),
@@ -186,27 +184,6 @@ export default function OrdersPage() {
 
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <FilterTabs items={tabs} value={filters.status} onChange={setTab} className="min-w-0" />
-        {(shortagesOnly || summary?.shortages > 0) && (
-          <button
-            type="button"
-            onClick={() => {
-              selection.clear();
-              setFilters({ shortage: shortagesOnly ? undefined : '1' });
-            }}
-            aria-pressed={shortagesOnly}
-            className={cn(
-              'inline-flex shrink-0 items-center gap-1.5 self-start rounded-full px-3.5 py-2 text-sm font-bold ring-1 transition lg:self-auto',
-              shortagesOnly ? 'bg-rose-600 text-white ring-rose-600 hover:bg-rose-700' : 'bg-white text-rose-700 ring-rose-200 hover:bg-rose-50',
-            )}
-          >
-            <PackageX className="size-4" aria-hidden />
-            فيها نواقص
-            {summary?.shortages > 0 && (
-              <span className={cn('rounded-full px-1.5 text-xs tabular-nums', shortagesOnly ? 'bg-white/20' : 'bg-rose-100')}>{formatNumber(summary.shortages)}</span>
-            )}
-            {shortagesOnly && <X className="size-3.5" aria-hidden />}
-          </button>
-        )}
         {canFilterByMember && (
           <MemberSelect
             value={by}

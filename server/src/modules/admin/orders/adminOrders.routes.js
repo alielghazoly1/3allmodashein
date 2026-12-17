@@ -15,7 +15,7 @@ import {
   verifyPaymentSchema,
 } from '@3allmoda/shared';
 import { validate } from '../../../middlewares/validate.js';
-import { requireAnyPermission, requirePermission } from '../../../middlewares/auth.js';
+import { requirePermission } from '../../../middlewares/auth.js';
 import { imageUpload, imagesUpload } from '../../../middlewares/upload.js';
 import { staffUploadLimiter } from '../../../middlewares/rateLimit.js';
 import { idParams } from '../../../core/http.js';
@@ -60,15 +60,16 @@ router.patch(
 // writes the amount only). Saved, the order can be bought.
 router.put('/:id/pricing', requirePermission(P.ORDERS_PRICE), validate({ ...byId, body: orderPricingSchema }), orders.setPricing);
 
-// «النواقص» (team only): the sorting team writes them; it, or whoever reviews payments (a refund), settles them.
-router.post('/:id/shortages', requirePermission(P.WAREHOUSE_MANAGE), validate({ ...byId, body: shortageSchema }), orders.createShortage);
+// «النواقص» (team only): anyone working in the company writes, settles or reopens them; a mistake is deleted by
+// whoever wrote it, or the owner (checked by the service)
+router.post('/:id/shortages', requirePermission(P.SHORTAGES_MANAGE), validate({ ...byId, body: shortageSchema }), orders.createShortage);
 router.patch(
   '/:id/shortages/:shortageId',
-  requireAnyPermission(P.WAREHOUSE_MANAGE, P.PAYMENTS_REVIEW),
+  requirePermission(P.SHORTAGES_MANAGE),
   validate({ params: orders.shortageParams, body: shortageResolveSchema }),
   orders.updateShortage,
 );
-router.delete('/:id/shortages/:shortageId', requirePermission(P.WAREHOUSE_MANAGE), validate({ params: orders.shortageParams }), orders.deleteShortage);
+router.delete('/:id/shortages/:shortageId', requirePermission(P.SHORTAGES_MANAGE), validate({ params: orders.shortageParams }), orders.deleteShortage);
 
 // Permission depends on the target status — checked by the order state machine.
 router.post('/:id/status', validate({ ...byId, body: updateStatusSchema }), orders.updateStatus);

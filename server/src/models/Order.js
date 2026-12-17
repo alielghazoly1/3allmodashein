@@ -155,13 +155,17 @@ const orderSchema = new mongoose.Schema(
     },
     /** Photos taken by the sorting team to reassure the customer. */
     photos: { type: [imageSchema], default: [] },
-    /** «النواقص» (team only), and how many are still open — the orders list filters and marks on it. */
+    /**
+     * «النواقص» (team only), how many are still open and how many are settled — kept with every change, in the same
+     * write: the shortages page lists the orders by them (and the orders list marks the open ones).
+     */
     shortages: {
       type: [shortageSchema],
       default: [],
       validate: { validator: (list) => list.length <= SHORTAGE_LIMITS.maxPerOrder, message: 'Too many shortages' },
     },
     openShortages: { type: Number, default: 0, min: 0 },
+    resolvedShortages: { type: Number, default: 0, min: 0 },
     timeline: { type: [timelineEntrySchema], default: [] },
   },
   { timestamps: true },
@@ -180,5 +184,6 @@ orderSchema.index({ batch: 1, createdAt: -1, _id: -1 }, { partialFilterExpressio
 orderSchema.index({ 'payment.verifiedAt': -1 });
 // «فيها نواقص»: only the orders with an open shortage are in it
 orderSchema.index({ openShortages: 1, createdAt: -1, _id: -1 }, { partialFilterExpression: { openShortages: { $gt: 0 } } });
+orderSchema.index({ resolvedShortages: 1, createdAt: -1, _id: -1 }, { partialFilterExpression: { resolvedShortages: { $gt: 0 } } });
 
 export const Order = mongoose.model('Order', orderSchema);

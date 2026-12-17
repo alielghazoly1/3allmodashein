@@ -1,12 +1,13 @@
 import mongoose from 'mongoose';
-import { ACTIVITY, SHORTAGE_LIMITS, SHORTAGE_STATUSES, canReportShortage } from '@3allmoda/shared';
+import { ACTIVITY, SHORTAGE_LIMITS, SHORTAGE_STATUSES, canDeleteShortage, canReportShortage } from '@3allmoda/shared';
 import { Order } from '../../../models/Order.js';
 import { ApiError } from '../../../core/ApiError.js';
 import { logActivity } from '../../../services/activity.js';
 
 /**
- * «النواقص» (packages/shared/src/shortages.js) — team only.
- * Every change is one atomic update (two members at once never undo each other), and is logged with who did it.
+ * «النواقص» (packages/shared/src/shortages.js) — team only, for anyone working in the company.
+ * Every change is one atomic update that also keeps the order's counts (open / settled) — two members at once never
+ * undo each other — and is logged with who did it.
  */
 
 async function orderFor(id, select) {
@@ -48,9 +49,12 @@ export async function resolveShortage({ orderId, shortageId, admin, resolved, re
   const update = resolved
     ? {
         $set: { 'shortages.$.resolution': resolution, 'shortages.$.resolvedBy': admin._id, 'shortages.$.resolvedAt': new Date() },
-        ...(open && { $inc: { openShortages: -1 } }),
+        ...(open && { $inc: { openShortages: -1, resolvedShortages: 1 } }),
       }
-    : { $unset: { 'shortages.$.resolution': 1, 'shortages.$.resolvedBy': 1, 'shortages.$.resolvedAt': 1 }, $inc: { openShortages: 1 } };
+    : {
+        $unset: { 'shortages.$.resolution': 1, 'shortages.$.resolvedBy': 1, 'shortages.$.resolvedAt': 1 },
+        $inc: { openShortages: 1, resolvedShortages: -1 },
+      };
   const updated = await Order.updateOne(match, update, { runValidators: true });
   if (!updated.modifiedCount) throw ApiError.conflict('حد تاني غيّر النقص ده من شوية — حدّث الصفحة', undefined, 'SHORTAGE_CHANGED');
 
@@ -61,16 +65,19 @@ export async function resolveShortage({ orderId, shortageId, admin, resolved, re
   });
 }
 
-/** A shortage written by mistake. */
+/** A shortage written by mistake — by whoever wrote it, or the owner (the others settle it instead). */
 export async function removeShortage({ orderId, shortageId, admin }) {
   const order = await orderFor(orderId, 'shortages');
   const shortage = (order.shortages ?? []).find((entry) => String(entry._id) === shortageId);
   if (!shortage) throw shortageGone();
+  if (!canDeleteShortage({ id: String(admin._id), roles: admin.roles }, { byId: shortage.by })) {
+    throw ApiError.forbidden('النقص ده يمسحه اللي سجّله أو المالك بس — لو اتحل اكتب اتحل إزاي', 'NOT_YOUR_SHORTAGE');
+  }
   const open = !shortage.resolvedAt;
 
   const updated = await Order.updateOne(
     { _id: order._id, shortages: { $elemMatch: { _id: shortage._id, resolvedAt: open ? { $exists: false } : { $exists: true } } } },
-    { $pull: { shortages: { _id: shortage._id } }, ...(open && { $inc: { openShortages: -1 } }) },
+    { $pull: { shortages: { _id: shortage._id } }, $inc: open ? { openShortages: -1 } : { resolvedShortages: -1 } },
   );
   if (!updated.modifiedCount) throw ApiError.conflict('حد تاني غيّر النقص ده من شوية — حدّث الصفحة', undefined, 'SHORTAGE_CHANGED');
   await logActivity(admin, ACTIVITY.SHORTAGE_REMOVED, { order, customer: order.customer, details: { what: shortage.what } });

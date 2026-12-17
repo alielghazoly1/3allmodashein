@@ -35,8 +35,6 @@ export const ordersQuery = cursorQuery.extend({
   handledSince: z.coerce.date().optional().catch(undefined),
   /** The orders of one GSH. */
   batch: objectIdSchema.optional().catch(undefined),
-  /** «فيها نواقص»: only the orders with a shortage still open. */
-  shortage: z.enum(['open']).optional().catch(undefined),
 });
 
 /**
@@ -113,10 +111,9 @@ const logStep = (admin, order, status, details) =>
 
 /** Newest first, `limit` at a time (infinite scroll — see cursorPage). */
 export async function listOrders(req, res) {
-  const { cursor, limit, status, q, handledBy, handledSince, batch, shortage } = req.validated.query;
+  const { cursor, limit, status, q, handledBy, handledSince, batch } = req.validated.query;
   const filter = {
     ...(status && { status }),
-    ...(shortage === 'open' && { openShortages: { $gt: 0 } }),
     ...(batch && { batch: new mongoose.Types.ObjectId(String(batch)) }),
     ...(await handledByFilter(handledBy, handledSince)),
     ...(q && (await orderSearchFilter(q))),
@@ -126,10 +123,9 @@ export async function listOrders(req, res) {
   res.json(cursorResponse(page.rows.map((order) => toAdminOrderRow(order, req.admin)), page));
 }
 
-/** Number of orders in every status (tabs badges + work queues), and of the orders with a shortage still open. */
+/** Number of orders in every status (tabs badges + work queues) — the shortages have their own page and counts. */
 export async function ordersSummary(_req, res) {
-  const [byStatus, shortages] = await Promise.all([countByStatus(Order, ORDER_STATUS_LIST), Order.countDocuments({ openShortages: { $gt: 0 } })]);
-  res.json({ ...byStatus, shortages });
+  res.json(await countByStatus(Order, ORDER_STATUS_LIST));
 }
 
 export async function getOrder(req, res) {

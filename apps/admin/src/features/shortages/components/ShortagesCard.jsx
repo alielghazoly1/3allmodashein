@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { CircleCheck, ExternalLink, PackageCheck, PackageX, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { PERMISSIONS as P, SHORTAGES, canReportShortage, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
+import { SHORTAGES, formatCount, formatDateTime, formatRelative } from '@3allmoda/shared';
 import { Button, Card, cn, notifyError } from '@3allmoda/ui';
-import { usePermissions } from '../../auth/useAuth';
-import { useRemoveShortageMutation, useUpdateShortageMutation } from '../ordersApi';
+import { openFirst, useShortageRights } from '../useShortageRights';
+import { useRemoveShortageMutation, useUpdateShortageMutation } from '../../orders/ordersApi';
 import { AddShortageDialog } from './AddShortageDialog';
 import { ResolveShortageDialog } from './ResolveShortageDialog';
 
@@ -18,7 +18,11 @@ function ShortageProduct({ shortage }) {
   );
 }
 
-function ShortageItem({ order, shortage, canResolve, canDelete, onResolve }) {
+/**
+ * One shortage: what is missing, how many, who wrote it and when — settled: how, by whom. Its buttons: «اتحل» /
+ * «افتحه تاني» (anyone in the company), «اتسجل غلط» (whoever wrote it, or the owner).
+ */
+export function ShortageItem({ order, shortage, canResolve, canDelete, onResolve }) {
   const [updateShortage, { isLoading: reopening }] = useUpdateShortageMutation();
   const [removeShortage, { isLoading: removing }] = useRemoveShortageMutation();
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -113,21 +117,19 @@ function ShortageItem({ order, shortage, canResolve, canDelete, onResolve }) {
 }
 
 /**
- * «النواقص» — what is missing from the order (team only). The sorting team writes them when the bag is opened, or
- * later (even once delivered); the sorting team or the payments reviewer settles each one with how. Open ones first.
- * Hidden for members who can't add one while the order has none.
+ * «النواقص» — what is missing from the order (team only). Anyone in the company writes them, from the moment the bag
+ * reaches our warehouse (even once delivered), and settles each one with how; a mistake is deleted by whoever wrote it,
+ * or the owner. Open ones first. Hidden for members who can't add one while the order has none.
  */
 export function ShortagesCard({ order }) {
-  const { can } = usePermissions();
+  const { canAdd, canResolve, canDelete } = useShortageRights(order);
   const [adding, setAdding] = useState(false);
   const [resolving, setResolving] = useState(null);
-  const canAdd = can(P.WAREHOUSE_MANAGE) && canReportShortage(order.status);
-  const canResolve = can(P.WAREHOUSE_MANAGE) || can(P.PAYMENTS_REVIEW);
   const { shortages } = order;
   if (!shortages.length && !canAdd) return null;
 
   const open = shortages.filter((item) => !item.resolved);
-  const sorted = [...open, ...shortages.filter((item) => item.resolved)];
+  const sorted = openFirst(shortages);
 
   return (
     <Card id="order-shortages" className={cn('scroll-mt-28', open.length > 0 && 'ring-2 ring-rose-200')}>
@@ -151,7 +153,7 @@ export function ShortagesCard({ order }) {
               ? `${formatCount(open.length, SHORTAGES)} لسه متحلش · للفريق بس`
               : shortages.length
                 ? 'كل النواقص اتحلت'
-                : 'لو حاجة ناقصة وانت بتفرز، سجّلها هنا — حتى بعد التسليم.'}
+                : 'لو حاجة ناقصة من الطلب، سجّلها هنا — حتى بعد التسليم.'}
           </p>
         </div>
         {canAdd && (
@@ -170,7 +172,7 @@ export function ShortagesCard({ order }) {
                 order={order}
                 shortage={shortage}
                 canResolve={canResolve}
-                canDelete={can(P.WAREHOUSE_MANAGE)}
+                canDelete={canDelete(shortage)}
                 onResolve={setResolving}
               />
             ))}

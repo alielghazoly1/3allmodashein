@@ -1,14 +1,17 @@
 import { z } from 'zod';
 import { ORDER_STATUS as S } from './orderStatus.js';
+import { ROLES } from './roles.js';
 import { sanitizeText } from './text.js';
 import { toLatinDigits } from './phone.js';
 
 /**
- * «النواقص» — something missing from an order, found by the sorting team (مسؤول الفرز) when the bag is opened, or
- * later (even once delivered: the customer says a piece is missing). Team only: the customer never sees it.
+ * «النواقص» — something missing from an order, found when the bag is opened, or later (even once delivered: the
+ * customer says a piece is missing). Team only: the customer never sees it. Anyone working in the company sees them
+ * on their own page and writes, settles or reopens them; a shortage written by mistake is deleted by whoever wrote it,
+ * or the owner.
  *
- * Each shortage is one line: what is missing and how many pieces. It stays open until someone writes how it was settled (refunded, sent
- * later…); a mistake can be reopened or deleted. Every change is in the activity log with who did it.
+ * Each shortage is one line: what is missing and how many pieces. It stays open until someone writes how it was
+ * settled (refunded, sent later…). Every change is in the activity log with who did it.
  */
 
 export const SHORTAGE_LIMITS = Object.freeze({
@@ -24,6 +27,16 @@ export const SHORTAGE_STATUSES = Object.freeze([S.IN_WAREHOUSE, S.SORTED, S.SHIP
 export const canReportShortage = (status) => SHORTAGE_STATUSES.includes(status);
 
 export const SHORTAGES = Object.freeze({ zero: 'مفيش نواقص', one: 'نقص واحد', two: 'نقصين', few: 'نواقص', many: 'نقص' });
+
+/** The shortages page's tabs: orders with one still open · orders whose shortages are all settled. */
+export const SHORTAGE_STATES = Object.freeze(['open', 'resolved']);
+
+/**
+ * A shortage written by mistake: deleted by whoever wrote it, or the owner (the others settle it instead).
+ *   canDeleteShortage({ id: member.id, roles: member.roles }, { byId })
+ */
+export const canDeleteShortage = (member, shortage) =>
+  Boolean(member?.roles?.includes(ROLES.OWNER) || (shortage?.byId && member?.id && String(shortage.byId) === String(member.id)));
 
 const text = (max, required, tooLong) =>
   z

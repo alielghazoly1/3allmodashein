@@ -1,12 +1,13 @@
 import { Suspense, useMemo } from 'react';
 import { NavLink, Outlet } from 'react-router';
-import { Boxes, Calculator, Headset, History, LayoutDashboard, LogOut, Menu, Package, Radar, Settings2, Truck, UserCog, UserRound, Users, X } from 'lucide-react';
+import { Boxes, Calculator, Headset, History, LayoutDashboard, LogOut, Menu, Package, PackageX, Radar, Settings2, Truck, UserCog, UserRound, Users, X } from 'lucide-react';
 import { BATCH_STAGE, ORDER_STATUS, ORDER_STATUS_LIST, PERMISSIONS as P, ROLE_META, availableTransitions } from '@3allmoda/shared';
 import { Avatar, BrandName, LogoMark, PageLoader, cn, useDisclosure } from '@3allmoda/ui';
 import { useAuth, useLogout, usePermissions } from '../../features/auth/useAuth';
 import { useGetOrdersSummaryQuery } from '../../features/orders/ordersApi';
 import { useGetTicketsSummaryQuery } from '../../features/support/supportApi';
 import { useGetBatchesSummaryQuery } from '../../features/batches/batchesApi';
+import { useGetShortagesSummaryQuery } from '../../features/shortages/shortagesApi';
 import { GlobalSearch } from '../../features/search/GlobalSearch';
 import { SystemBanner } from '../../features/system/SystemBanner';
 import { LOGO_URL } from '../../config';
@@ -16,6 +17,7 @@ const NAV = [
   { to: '/orders', label: 'الطلبات', icon: Package, permission: P.ORDERS_READ, badge: 'orders' },
   { to: '/gsh', label: 'GSH', icon: Boxes, permission: P.BATCHES_READ },
   { to: '/tracking', label: 'التراك', icon: Radar, permission: P.BATCHES_READ, badge: 'tracking' },
+  { to: '/shortages', label: 'النواقص', icon: PackageX, permission: P.SHORTAGES_MANAGE, badge: 'shortages' },
   { to: '/shipping', label: 'الشحن', icon: Truck, permission: P.SHIPPING_MANAGE, badge: 'shipping' },
   { to: '/shein', label: 'تسعير شي إن', icon: Calculator, permission: P.SHEIN_LOOKUP },
   { to: '/support', label: 'الدعم', icon: Headset, permission: P.SUPPORT_MANAGE, badge: 'support' },
@@ -33,11 +35,12 @@ const BADGE_TITLES = {
   support: 'رسايل مستنية رد',
   tracking: 'GSH مستنية منك تراك أو تأكيد وصول السعودية',
   shipping: 'طلبات اتفرزت وجاهزة للشحن',
+  shortages: 'طلبات فيها نواقص لسه متحلتش',
 };
 
 /**
  * Badges: orders waiting for an action this admin can take, conversations waiting for a reply, GSH waiting for their
- * tracking number, orders ready for the courier. Orders that have their own desk (the shipping page) are counted there.
+ * tracking number, orders ready for the courier, orders with a shortage still open. Orders that have their own desk (the shipping page) are counted there.
  */
 function useBadges() {
   const { permissions, can } = usePermissions();
@@ -47,6 +50,7 @@ function useBadges() {
   const canTrack = can(P.TRACKING_MANAGE);
   const canSaudi = can(P.SAUDI_RECEIVE);
   const { data: batches } = useGetBatchesSummaryQuery(undefined, { ...LIVE, skip: !canTrack && !canSaudi });
+  const { data: shortages } = useGetShortagesSummaryQuery(undefined, { ...LIVE, skip: !can(P.SHORTAGES_MANAGE) });
 
   return useMemo(
     () => ({
@@ -57,8 +61,9 @@ function useBadges() {
       // what this member does next on the tracking page: tracking numbers, and/or bags reaching Saudi Arabia
       tracking: (canTrack ? (batches?.counts[BATCH_STAGE.ORDERED] ?? 0) : 0) + (canSaudi ? (batches?.counts[BATCH_STAGE.IN_TRANSIT] ?? 0) : 0),
       shipping: canShip ? (orders?.counts[ORDER_STATUS.SORTED] ?? 0) : 0,
+      shortages: shortages?.open ?? 0,
     }),
-    [orders, tickets, batches, permissions, canShip, canTrack, canSaudi],
+    [orders, tickets, batches, shortages, permissions, canShip, canTrack, canSaudi],
   );
 }
 

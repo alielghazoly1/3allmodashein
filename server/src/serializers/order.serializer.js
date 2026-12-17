@@ -178,11 +178,29 @@ const toShortage = (shortage) => ({
   what: shortage.what,
   qty: shortage.qty ?? 1,
   by: shortage.by?.name ?? null,
+  /** Who wrote it — they (or the owner) may delete it. */
+  byId: shortage.by ? idOf(shortage.by) : null,
   at: shortage.at ?? null,
   resolved: Boolean(shortage.resolvedAt),
   resolution: shortage.resolution ?? null,
   resolvedBy: shortage.resolvedBy?.name ?? null,
   resolvedAt: shortage.resolvedAt ?? null,
+});
+
+/**
+ * An order on the shortages page («النواقص»): who it is for, where it stands, its GSH and its shortages — never money.
+ */
+export const toShortageOrder = (order) => ({
+  id: idOf(order),
+  code: order.code,
+  status: order.status,
+  customer: customerRef(order.customer),
+  batch: batchRef(order.batch),
+  itemsCount: order.payment?.itemsCount ?? null,
+  openShortages: order.openShortages ?? 0,
+  shortages: (order.shortages ?? []).map(toShortage),
+  createdAt: order.createdAt,
+  updatedAt: order.updatedAt,
 });
 
 /**

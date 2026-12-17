@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { CircleCheck } from 'lucide-react';
 import { SHORTAGE_LIMITS, shortageResolveSchema } from '@3allmoda/shared';
 import { Button, Field, Modal, TextArea, applyServerErrors, notifyError } from '@3allmoda/ui';
-import { useUpdateShortageMutation } from '../ordersApi';
+import { useUpdateShortageMutation } from '../../orders/ordersApi';
 
 const QUICK = ['رجّعنا تمن القطعة للعميل', 'هتتبعت مع طلب جاي', 'لقيناها في المخزن', 'العميل وافق على بديل', 'العميل متنازل عنها'];
 
@@ -21,8 +21,8 @@ export function ResolveShortageDialog({ order, shortage, onClose }) {
 
   const onSubmit = handleSubmit(async (values) => {
     try {
-      await updateShortage({ id: order.id, shortageId: shortage.id, ...values }).unwrap();
-      toast.success('اتقفل النقص');
+      const updated = await updateShortage({ id: order.id, shortageId: shortage.id, ...values }).unwrap();
+      toast.success(updated.openShortages > 0 ? 'اتقفل النقص' : 'اتقفل النقص — كل نواقص الطلب اتحلت');
       onClose();
     } catch (err) {
       if (!applyServerErrors(err, setError, ['resolution'])) notifyError(err);

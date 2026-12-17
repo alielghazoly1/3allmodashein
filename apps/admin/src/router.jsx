@@ -14,6 +14,7 @@ const OrderDetailsPage = lazy(() => import('./features/orders/pages/OrderDetails
 const BatchesPage = lazy(() => import('./features/batches/pages/BatchesPage'));
 const BatchDetailsPage = lazy(() => import('./features/batches/pages/BatchDetailsPage'));
 const TrackingPage = lazy(() => import('./features/batches/pages/TrackingPage'));
+const ShortagesPage = lazy(() => import('./features/shortages/pages/ShortagesPage'));
 const ShippingPage = lazy(() => import('./features/shipping/pages/ShippingPage'));
 const CustomersPage = lazy(() => import('./features/customers/pages/CustomersPage'));
 const CustomerDetailsPage = lazy(() => import('./features/customers/pages/CustomerDetailsPage'));
@@ -61,6 +62,7 @@ export const router = createBrowserRouter([
               { path: 'gsh', element: guard(P.BATCHES_READ, <BatchesPage />) },
               { path: 'gsh/:id', element: guard(P.BATCHES_READ, <BatchDetailsPage />) },
               { path: 'tracking', element: guard(P.BATCHES_READ, <TrackingPage />) },
+              { path: 'shortages', element: guard(P.SHORTAGES_MANAGE, <ShortagesPage />) },
               { path: 'shipping', element: guard(P.SHIPPING_MANAGE, <ShippingPage />) },
               { path: 'shein', element: guard(P.SHEIN_LOOKUP, <SheinPage />) },
               { path: 'shein/customer', element: guard(P.SHEIN_LOOKUP, <SheinCustomerPage />) },

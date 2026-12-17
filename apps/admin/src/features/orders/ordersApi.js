@@ -28,7 +28,7 @@ export const ordersApi = api.injectEndpoints({
       query: (params) => ({ url: '/orders', params }),
       providesTags: (result) => [...(result?.items ?? []).map(({ id }) => ({ type: 'Order', id })), LIST],
     }),
-    /** Infinite scroll. arg: { limit, status, q, handledBy, handledSince, batch, shortage } */
+    /** Infinite scroll. arg: { limit, status, q, handledBy, handledSince, batch } */
     getOrdersList: build.infiniteQuery({ ...cursorPages('/orders'), providesTags: listTags('Order') }),
     getOrdersSummary: build.query({
       query: () => '/orders/summary',
@@ -83,9 +83,14 @@ export const ordersApi = api.injectEndpoints({
     // the shipping team's own reference (the courier's number, a note) — team only
     updateShipment: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/shipment`, method: 'PATCH', body })),
     // «النواقص» (team only): written by the sorting team, settled with how — or deleted when written by mistake
-    addShortage: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/shortages`, method: 'POST', body })),
-    updateShortage: orderAction(build, ({ id, shortageId, ...body }) => ({ url: `/orders/${id}/shortages/${shortageId}`, method: 'PATCH', body })),
-    removeShortage: orderAction(build, ({ id, shortageId }) => ({ url: `/orders/${id}/shortages/${shortageId}`, method: 'DELETE' })),
+    // «النواقص» (anyone in the company): the order's page and the shortages page (its rows are orders: refreshed by LIST)
+    addShortage: orderAction(build, ({ id, ...body }) => ({ url: `/orders/${id}/shortages`, method: 'POST', body }), ['ShortageSummary']),
+    updateShortage: orderAction(
+      build,
+      ({ id, shortageId, ...body }) => ({ url: `/orders/${id}/shortages/${shortageId}`, method: 'PATCH', body }),
+      ['ShortageSummary'],
+    ),
+    removeShortage: orderAction(build, ({ id, shortageId }) => ({ url: `/orders/${id}/shortages/${shortageId}`, method: 'DELETE' }), ['ShortageSummary']),
 
     /** Many orders, one step → { moved, skipped: [{ id, code, status }] } */
     bulkUpdateStatus: build.mutation({

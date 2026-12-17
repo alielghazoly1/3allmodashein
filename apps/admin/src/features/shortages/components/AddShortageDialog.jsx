@@ -4,12 +4,12 @@ import { toast } from 'sonner';
 import { PackageX } from 'lucide-react';
 import { SHORTAGE_LIMITS, shortageSchema } from '@3allmoda/shared';
 import { Button, Field, Input, Modal, TextArea, applyServerErrors, notifyError } from '@3allmoda/ui';
-import { useAddShortageMutation } from '../ordersApi';
+import { useAddShortageMutation } from '../../orders/ordersApi';
 
 const QUICK = ['القطعة مجتش خالص', 'جت ناقصة قطعة', 'جت بمقاس غلط', 'جت بلون غلط', 'جت تالفة'];
 
 /**
- * «سجّل نقص» — the sorting team writes what is missing and how many pieces. Team only: the customer never sees it.
+ * «سجّل نقص» — anyone in the company writes what is missing and how many pieces. Team only: the customer never sees it.
  */
 export function AddShortageDialog({ order, open, onClose }) {
   const [addShortage] = useAddShortageMutation();
@@ -42,7 +42,7 @@ export function AddShortageDialog({ order, open, onClose }) {
       open={open}
       onClose={close}
       icon={PackageX}
-      title="تسجيل نقص في الطلب"
+      title={`تسجيل نقص في طلب ${order.code}`}
       description="للفريق بس — العميل مش بيشوفه. بيفضل ظاهر على الطلب لحد ما حد يكتب اتحل إزاي."
       footer={
         <>

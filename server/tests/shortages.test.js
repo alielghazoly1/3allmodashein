@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Order } from '../src/models/Order.js';
 import { adminClient, client, createOrder, gshToSaudi, orderInGsh, registerCustomer } from './helpers.js';
 
 /** A paid order — and the team around it. */
@@ -26,31 +27,45 @@ async function arrivedOrder() {
 }
 
 describe('«النواقص» — what is missing from an order (team only)', () => {
-  it('the sorting team marks what is missing, and it is settled with who and how', async () => {
-    const { customer, order, accountant, sorter, shipper } = await arrivedOrder();
+  it('anyone in the company marks what is missing; it is settled with who and how — a mistake deleted by its writer or the owner', async () => {
+    const { customer, order, accountant, sorter, shipper, owner } = await arrivedOrder();
     const url = `/api/admin/orders/${order.id}/shortages`;
 
-    // only the sorting team writes them
-    expect((await shipper.post(url).send({ what: 'فستان', qty: 1 })).status).toBe(403);
-
+    // the whole team writes them — the shipping team too (a customer says a piece is missing)
     const added = await sorter.post(url).send({ what: 'قطعة من الفستان مجتش', qty: '١' });
     expect(added.status).toBe(200);
     expect(added.body.order.openShortages).toBe(1);
     expect(added.body.order.shortages).toEqual([
-      expect.objectContaining({ productLink: null, what: 'قطعة من الفستان مجتش', qty: 1, by: 'Omar Sorting', resolved: false }),
+      expect.objectContaining({ productLink: null, what: 'قطعة من الفستان مجتش', qty: 1, by: 'Omar Sorting', byId: expect.any(String), resolved: false }),
     ]);
     expect(added.body.activity[0]).toMatchObject({ action: 'order.shortage_added', actor: { name: 'Omar Sorting' } });
-
-    // another one; there is no product list to point at any more
-    expect((await sorter.post(url).send({ what: 'الشنطة الهدية', qty: 1 })).body.order.openShortages).toBe(2);
+    expect((await shipper.post(url).send({ what: 'الشنطة الهدية', qty: 1 })).body.order.openShortages).toBe(2);
     expect((await sorter.post(url).send({ product: '0123456789abcdef01234567', what: 'x' })).status).toBe(422);
     expect((await sorter.post(url).send({ what: '   ' })).status).toBe(422);
 
-    // the orders list: «فيها نواقص»
-    expect((await sorter.get('/api/admin/orders/summary')).body.shortages).toBe(1);
-    const list = (await sorter.get('/api/admin/orders?shortage=open')).body.items;
-    expect(list.map((row) => row.id)).toEqual([order.id]);
-    expect(list[0].openShortages).toBe(2);
+    // their own page: the orders with a shortage still open — for everyone working in the company
+    for (const roles of [['tracking'], ['saudi'], ['support'], ['editor'], ['splitter'], ['purchasing']]) {
+      const member = await adminClient(roles, `short-${roles[0]}`);
+      const page = await member.get('/api/admin/shortages');
+      expect(page.status).toBe(200);
+      expect(page.body.items.map((row) => row.code)).toEqual([order.code]);
+    }
+    const open = (await sorter.get('/api/admin/shortages?state=open')).body;
+    expect(open.items[0]).toMatchObject({
+      id: order.id,
+      code: order.code,
+      status: 'in_warehouse',
+      customer: { name: expect.any(String) },
+      batch: { number: expect.any(String) },
+      openShortages: 2,
+      shortages: [{ what: 'قطعة من الفستان مجتش', by: 'Omar Sorting' }, { what: 'الشنطة الهدية', by: 'Admin User' }],
+    });
+    expect(JSON.stringify(open.items[0])).not.toMatch(/receivedAmount|orderPriceSar|sarRate/); // never money
+    expect((await sorter.get('/api/admin/shortages/summary')).body).toEqual({ open: 1, resolved: 0 });
+    expect((await sorter.get('/api/admin/shortages?q=الشنطة')).body.items).toHaveLength(1);
+    expect((await sorter.get(`/api/admin/shortages?q=${order.code.toLowerCase()}`)).body.items).toHaveLength(1);
+    expect((await sorter.get('/api/admin/shortages?q=مش موجود')).body.items).toHaveLength(0);
+    expect((await sorter.get('/api/admin/orders/summary')).body).not.toHaveProperty('shortages'); // not on the orders page any more
 
     // settled by the payments reviewer (a refund), with how — and opened again
     const [first, second] = (await sorter.get(`/api/admin/orders/${order.id}`)).body.order.shortages;
@@ -65,17 +80,41 @@ describe('«النواقص» — what is missing from an order (team only)', () 
     expect(reopened.body.order.shortages[0]).toMatchObject({ resolved: false, resolution: null, resolvedBy: null });
     expect(reopened.body.activity[0].action).toBe('order.shortage_reopened');
 
-    // a mistake is deleted (only by the sorting team)
-    expect((await accountant.delete(`${url}/${second.id}`)).status).toBe(403);
-    const removed = await sorter.delete(`${url}/${second.id}`);
+    // a mistake is deleted by whoever wrote it, or the owner — the others settle it
+    expect((await accountant.delete(`${url}/${second.id}`)).body.code).toBe('NOT_YOUR_SHORTAGE');
+    expect((await sorter.delete(`${url}/${second.id}`)).status).toBe(403); // written by the shipping team
+    const removed = await shipper.delete(`${url}/${second.id}`);
     expect(removed.body.order.shortages).toHaveLength(1);
     expect(removed.body.order.openShortages).toBe(1);
-    expect((await sorter.delete(`${url}/${second.id}`)).status).toBe(404);
+    expect((await shipper.delete(`${url}/${second.id}`)).status).toBe(404);
+
+    // all settled: the order moves to «اتحلت»; the owner deletes anyone's
+    await sorter.patch(`${url}/${first.id}`).send({ resolved: true, resolution: 'اتبعتت مع الطلب الجاي' });
+    expect((await sorter.get('/api/admin/shortages/summary')).body).toEqual({ open: 0, resolved: 1 });
+    expect((await sorter.get('/api/admin/shortages')).body.items).toHaveLength(0);
+    expect((await sorter.get('/api/admin/shortages?state=resolved')).body.items.map((row) => row.code)).toEqual([order.code]);
+    const byOwner = await owner.delete(`${url}/${first.id}`);
+    expect(byOwner.status).toBe(200);
+    expect(byOwner.body.order).toMatchObject({ openShortages: 0, shortages: [] });
+    expect((await sorter.get('/api/admin/shortages/summary')).body).toEqual({ open: 0, resolved: 0 });
 
     // the customer never sees them
     const mine = (await customer.get(`/api/orders/${order.id}`)).body.order;
     expect(mine.shortages).toBeUndefined();
     expect(mine.openShortages).toBeUndefined();
+  });
+
+  it('two people settling the same shortage at once: the counts stay right', async () => {
+    const { order, sorter, accountant } = await arrivedOrder();
+    const url = `/api/admin/orders/${order.id}/shortages`;
+    const { shortages } = (await sorter.post(url).send({ what: 'فستان', qty: 2 })).body.order;
+    const both = await Promise.all([
+      sorter.patch(`${url}/${shortages[0].id}`).send({ resolved: true, resolution: 'اتبعت' }),
+      accountant.patch(`${url}/${shortages[0].id}`).send({ resolved: true, resolution: 'رجعنا الفلوس' }),
+    ]);
+    expect(both.every((res) => [200, 409].includes(res.status))).toBe(true);
+    const saved = await Order.findById(order.id).lean();
+    expect(saved).toMatchObject({ openShortages: 0, resolvedShortages: 1 });
   });
 
   it('starts once the order is in the warehouse — and still works after delivery', async () => {

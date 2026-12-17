@@ -27,7 +27,7 @@ import { PaymentCard } from '../components/PaymentCard';
 import { RequestCard } from '../components/RequestCard';
 import { OrderLinks } from '../components/OrderLinks';
 import { PricingCard } from '../payment/PricingCard';
-import { ShortagesCard } from '../shortages/ShortagesCard';
+import { ShortagesCard } from '../../shortages/components/ShortagesCard';
 import { ConfirmationsPanel } from '../components/ConfirmationsPanel';
 import { WaybillSlot } from '../../shipping/components/WaybillSlot';
 import { ShipmentInfo } from '../../shipping/components/ShipmentInfo';
